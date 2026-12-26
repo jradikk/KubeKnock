@@ -5,8 +5,8 @@ Last update: 2026-12-26
 | Milestone | State |
 |---|---|
 | M0 | Done. 261 of 261 checks passed in three rounds on three profiles; see `docs/m0-report.md` |
-| M1 to M5 | Written. Each part has passed on `flannel` at least once, except the sidecar mode, which has not run yet. No gate has been run |
-| M6 | Written: programs, integration guide, two servers, air-gapped profile, upgrade and rollback, performance test, OTLP export, install guide. Not run on a cluster yet, except the program lookup |
+| M1 to M5 | Written. Each part has passed on `flannel` at least once. No gate has been run |
+| M6 | Written: programs, integration guide, two servers, air-gapped profile, upgrade and rollback, performance test, OTLP export, install guide. Run once on `flannel`: programs, two servers, upgrade and rollback, OTLP export, performance (all targets met). Not run yet: air-gapped profile, install guide |
 
 ## Next steps
 
