@@ -1,8 +1,10 @@
 package rules
 
 import (
+	"fmt"
 	"math/rand/v2"
 	"net/netip"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -214,4 +216,28 @@ func BenchmarkDecide5000Rules(b *testing.B) {
 	for b.Loop() {
 		s.Decide(c, now, Restrictive, OnUnmatchedHold)
 	}
+}
+
+// Every pod of a node has its own set. With a copy of the rules in each, 100 pods and
+// 5,000 rules once took more memory than the agent may use.
+func TestSetsShareTheRules(t *testing.T) {
+	all := make([]Rule, 5000)
+	for i := range all {
+		all[i] = Rule{ID: fmt.Sprint(i), Name: "r", Direction: Egress, Action: Allow, Peer: PeerSpec{CIDR: netip.MustParsePrefix("10.0.0.0/8")}}
+	}
+	memory := func() uint64 { var m runtime.MemStats; runtime.GC(); runtime.ReadMemStats(&m); return m.HeapAlloc }
+	before := memory()
+	var sets []*Set
+	for range 100 {
+		s, err := Compile(all, sub)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sets = append(sets, s)
+	}
+	if used := int64(memory()-before) >> 20; used > 15 {
+		t.Errorf("100 sets take %d MB", used)
+	}
+	runtime.KeepAlive(sets)
+	runtime.KeepAlive(all)
 }

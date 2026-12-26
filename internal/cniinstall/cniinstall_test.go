@@ -3,11 +3,14 @@ package cniinstall
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/fsnotify/fsnotify"
 )
 
 const flannel = `{"cniVersion":"1.0.0","name":"cbr0","big":12345678901234567890,"plugins":[{"type":"flannel","delegate":{"mtu":1450}},{"type":"portmap"}]}`
@@ -111,6 +114,17 @@ func TestSingleConfIsAnError(t *testing.T) {
 }
 
 func TestRunRestoresTheEntry(t *testing.T) {
+	t.Run("watched", restores)
+	t.Run("no inotify left", func(t *testing.T) {
+		w, u := newWatcher, unwatched
+		defer func() { newWatcher, unwatched = w, u }()
+		newWatcher = func() (*fsnotify.Watcher, error) { return nil, errors.New("too many open files") }
+		unwatched = 50 * time.Millisecond
+		restores(t)
+	})
+}
+
+func restores(t *testing.T) {
 	i := setup(t)
 	path := filepath.Join(i.ConfDir, "10-a.conflist")
 	put(t, path, flannel)

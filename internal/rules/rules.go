@@ -260,15 +260,17 @@ func (r *Rule) matches(c *Conn, now time.Time) bool {
 	return r.Peer.matches(&c.Peer)
 }
 
-// Set is the immutable list of rules that apply to one subject.
-type Set struct{ deny, allow []Rule }
+// Set is the immutable list of rules that apply to one subject. It points to the rules
+// that it was compiled from, so that many subjects do not multiply them.
+type Set struct{ deny, allow []*Rule }
 
 // Compile keeps the rules that select the subject. It fails on an invalid rule,
-// so that a rule the agent does not understand is never silently ignored.
+// so that a rule the agent does not understand is never silently ignored. The rules
+// must not be changed afterwards.
 func Compile(all []Rule, sub *Subject) (*Set, error) {
 	s := &Set{}
 	for i := range all {
-		r := all[i]
+		r := &all[i]
 		if err := r.Validate(); err != nil {
 			return nil, fmt.Errorf("rule %q: %w", r.ID, err)
 		}
@@ -288,10 +290,10 @@ func Compile(all []Rule, sub *Subject) (*Set, error) {
 // Deny beats allow. If several rules with the same action match, the one with
 // the lowest ID is returned, so that the order of the rules never matters.
 func (s *Set) Match(c *Conn, now time.Time) *Rule {
-	for _, list := range [][]Rule{s.deny, s.allow} {
+	for _, list := range [][]*Rule{s.deny, s.allow} {
 		var best *Rule
-		for i := range list {
-			if r := &list[i]; (best == nil || r.ID < best.ID) && r.matches(c, now) {
+		for _, r := range list {
+			if (best == nil || r.ID < best.ID) && r.matches(c, now) {
 				best = r
 			}
 		}

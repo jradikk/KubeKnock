@@ -33,17 +33,30 @@ type Installer struct {
 	OnState         func(error)    // called after every check; nil means installed
 }
 
+// unwatched is the time between checks without a watch.
+var unwatched = 5 * time.Second
+
+// newWatcher fails when the node has used up its inotify instances, which many pods
+// can do together.
+var newWatcher = fsnotify.NewWatcher
+
 // Run installs the plugin and watches the directory until the context ends.
 func (i *Installer) Run(ctx context.Context) error {
-	w, err := fsnotify.NewWatcher()
+	every := recheck
+	var events <-chan fsnotify.Event // nil without a watch, and then never ready
+	var errs <-chan error
+	w, err := newWatcher()
+	if err == nil {
+		defer w.Close()
+		err = w.Add(i.ConfDir)
+	}
 	if err != nil {
-		return err
+		slog.Warn("cannot watch the CNI directory; checking it regularly instead", "directory", i.ConfDir, "every", unwatched, "error", err)
+		every = unwatched
+	} else {
+		events, errs = w.Events, w.Errors
 	}
-	defer w.Close()
-	if err := w.Add(i.ConfDir); err != nil {
-		return fmt.Errorf("watch %s: %w", i.ConfDir, err)
-	}
-	t := time.NewTicker(recheck)
+	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
 		changed, err := i.Install()
@@ -57,14 +70,14 @@ func (i *Installer) Run(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-w.Events:
-		case err := <-w.Errors:
+		case <-events:
+		case err := <-errs:
 			slog.Warn("CNI directory watch", "error", err)
 		case <-t.C:
 		}
 		time.Sleep(settle) // a file is often written in several steps
-		for len(w.Events) > 0 {
-			<-w.Events
+		for len(events) > 0 {
+			<-events
 		}
 	}
 }
