@@ -125,6 +125,8 @@ message Update {
   // The pods that the rules were selected for; always complete. In restrictive mode
   // a pod that is missing here may still get more rules.
   repeated string pod_uids = 6;
+  // As for modes.
+  repeated api.v1.ExemptionSetting exemptions = 7;
 }
 
 // InventoryService receives the pods and Services of a cluster from its controller.

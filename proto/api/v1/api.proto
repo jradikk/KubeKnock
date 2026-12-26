@@ -54,6 +54,12 @@ service RuleService {
   rpc SetMode(SetModeRequest) returns (SetModeResponse) {
     option (google.api.http) = {put: "/api/v1/modes" body: "*"};
   }
+  rpc ListExemptions(ListExemptionsRequest) returns (ListExemptionsResponse) {
+    option (google.api.http) = {get: "/api/v1/exemptions"};
+  }
+  rpc SetExemption(SetExemptionRequest) returns (SetExemptionResponse) {
+    option (google.api.http) = {put: "/api/v1/exemptions" body: "*"};
+  }
 }
 
 service ClusterService {
@@ -195,6 +201,7 @@ message ImportRulesResponse {
   repeated string updated = 2;
   uint32 unchanged = 3;
   uint32 modes = 4;
+  uint32 exemptions = 5;
 }
 message ExportRulesRequest {
   string cluster = 1;
@@ -213,6 +220,25 @@ message SetModeRequest {
   string comment = 2;
 }
 message SetModeResponse {}
+message ListExemptionsRequest {
+  string cluster = 1;
+}
+message ListExemptionsResponse {
+  // What is allowed without a rule.
+  repeated BuiltinExemption builtin = 1;
+  repeated ExemptionSetting settings = 2;
+}
+message BuiltinExemption {
+  string name = 1;
+  string description = 2;
+}
+message SetExemptionRequest {
+  ExemptionSetting setting = 1;
+  // Remove the setting, so that the next wider one applies.
+  bool remove = 2;
+  string comment = 3;
+}
+message SetExemptionResponse {}
 
 message Cluster {
   string name = 1;

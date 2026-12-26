@@ -54,5 +54,13 @@ data:
     {{- fail "nobody could log in: set oidc.issuer or bootstrapAdmin.enabled" }}
     {{- end }}
     {{- end }}
+    {{- with .Values.webhooks }}
+    webhooks:
+      {{- range . }}
+      - name: {{ .name | quote }}
+        url: {{ .url | quote }}
+        secretFile: /etc/webhooks/{{ .name }}/secret
+      {{- end }}
+    {{- end }}
     metrics:
       address: ":{{ .Values.metrics.port }}"

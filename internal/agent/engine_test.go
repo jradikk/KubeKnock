@@ -15,6 +15,7 @@ import (
 	"kubeknock/internal/ocsf"
 	"kubeknock/internal/packet"
 	"kubeknock/internal/policy"
+	"kubeknock/internal/product"
 	"kubeknock/internal/rules"
 )
 
@@ -250,5 +251,20 @@ func TestUnenforcedNamespaces(t *testing.T) {
 		if !e.NewPod(app).Update(app).Enforce {
 			t.Error("other namespaces must stay enforced")
 		}
+	}
+}
+
+func TestNarrowedExemption(t *testing.T) {
+	f := setup(t, rules.Restrictive, `
+apiVersion: `+product.APIVersion+`
+kind: ExemptionSetting
+metadata: {name: no-dns}
+spec: {exemption: cluster-dns, enabled: false}
+`)
+	if got := await(t, f.PodEngine, tcp("10.42.0.5:5000", "10.43.0.10:53", udp)); got != datapath.Deny {
+		t.Errorf("DNS without its exemption: verdict %d", got)
+	}
+	if got := await(t, f.PodEngine, tcp("10.42.0.1:5000", "10.42.0.5:8080", ingress)); got != datapath.Allow {
+		t.Errorf("the other exemptions must stay: verdict %d", got)
 	}
 }

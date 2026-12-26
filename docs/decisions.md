@@ -85,3 +85,7 @@ Choices made while building KubeKnock that the specification left open, and smal
 **40. "What would have been blocked" is asked with the rules of now**, not with those of the time of the connection. The answer then shrinks as rules are added, which is what somebody who prepares restrictive mode needs.
 
 **41. At most 1,000 separate peers per workload and hour are counted.** Further ones share one row, so clients from the internet cannot fill the database.
+
+**42. "Narrowing" a built-in exemption means switching it off in a place** (cluster, namespace or workload). The same traffic then needs a rule, and that rule can be as narrow as wanted. This keeps one rule language. KubeKnock's own connections cannot be switched off. This is a setting of the server, next to modes, and has its own kind `ExemptionSetting` in rule files.
+
+**43. Webhooks follow the Standard Webhooks specification** (`webhook-id`, `webhook-timestamp`, `webhook-signature`), so receivers can use existing libraries. Events are stored in the same transaction as the change and repeated for three days. A receiver can get one twice, with the same ID.

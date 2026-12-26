@@ -211,3 +211,17 @@ func Attempt(a *hold.Attempt) *agentv1.Attempt {
 	out.Peer = p
 	return out
 }
+
+// Exemption reads the setting of a built-in exemption.
+func Exemption(p *apiv1.ExemptionSetting) (policy.ExemptionSetting, error) {
+	if err := known(p.ProtoReflect()); err != nil {
+		return policy.ExemptionSetting{}, err
+	}
+	e := policy.ExemptionSetting{Exemption: p.GetExemption(), Cluster: p.GetCluster(), Namespace: p.GetNamespace(), Workload: workload(p.GetWorkload()), Enabled: p.GetEnabled()}
+	return e, e.Validate()
+}
+
+// FromExemption writes the setting of a built-in exemption.
+func FromExemption(e *policy.ExemptionSetting) *apiv1.ExemptionSetting {
+	return &apiv1.ExemptionSetting{Exemption: e.Exemption, Cluster: e.Cluster, Namespace: e.Namespace, Workload: fromWorkload(e.Workload), Enabled: e.Enabled}
+}

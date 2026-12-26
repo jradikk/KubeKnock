@@ -182,7 +182,7 @@ var errDryRun = errors.New("dry run")
 // Import creates or updates rules by cluster, namespace and name, and sets modes.
 // Everything happens in one transaction. A dry run goes the same way and is then
 // undone, so it finds the same errors.
-func (s *Store) Import(ctx context.Context, by Actor, rs []*apiv1.Rule, ms []*apiv1.ModeSetting, dry bool) (*Imported, error) {
+func (s *Store) Import(ctx context.Context, by Actor, rs []*apiv1.Rule, ms []*apiv1.ModeSetting, es []*apiv1.ExemptionSetting, dry bool) (*Imported, error) {
 	out := &Imported{}
 	err := s.changeRules(ctx, by, "", func(tx pgx.Tx) error {
 		for _, r := range rs {
@@ -223,6 +223,11 @@ func (s *Store) Import(ctx context.Context, by Actor, rs []*apiv1.Rule, ms []*ap
 		}
 		for _, m := range ms {
 			if err := setMode(ctx, tx, by, m); err != nil {
+				return err
+			}
+		}
+		for _, e := range es {
+			if err := setExemption(ctx, tx, by, e, false); err != nil {
 				return err
 			}
 		}

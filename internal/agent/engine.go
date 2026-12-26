@@ -102,7 +102,8 @@ type view struct {
 	pod     *inventory.Pod
 	set     *rules.Set
 	mode    rules.Mode
-	invalid error // the rules could not be compiled
+	invalid error    // the rules could not be compiled
+	off     []string // built-in exemptions that do not apply
 }
 
 // PodEngine decides the connections of one pod. It implements datapath.Handler.
@@ -133,6 +134,11 @@ func (x *PodEngine) Update(p *inventory.Pod) datapath.Mode {
 	if v.set, v.invalid = rules.Compile(pol.Rules, sub); v.invalid != nil {
 		v.set = &rules.Set{}
 		slog.Error("rules are invalid; the pod has none", "pod", p.Namespace+"/"+p.Name, "error", v.invalid)
+	}
+	for _, n := range policy.Exemptions {
+		if !pol.Exempt(n, sub) {
+			v.off = append(v.off, n)
+		}
 	}
 	x.view.Store(v)
 	return datapath.Mode{Enforce: v.mode == rules.Restrictive, FailOpen: x.e.set.FailOpen != nil && x.e.set.FailOpen(p.Namespace)}
@@ -236,6 +242,9 @@ func (x *PodEngine) decide(c *datapath.Connection, start time.Time) datapath.Ver
 
 func (x *PodEngine) builtin(v *view, c *datapath.Connection) (rules.Outcome, bool) {
 	name := x.exempt(v, c)
+	if slices.Contains(v.off, name) {
+		name = ""
+	}
 	return rules.Outcome{Action: rules.Allow, WouldBe: rules.Allow, Rule: &rules.Rule{ID: "builtin/" + name, Name: "built-in: " + name}}, name != ""
 }
 
@@ -270,17 +279,17 @@ func (x *PodEngine) peer(c *datapath.Connection) (rules.Peer, bool) {
 func (x *PodEngine) exempt(v *view, c *datapath.Connection) string {
 	src, dst := c.Src.Addr().Unmap(), c.Dst.Addr().Unmap()
 	if c.Loopback && x.own(v, src) && x.own(v, dst) {
-		return "loopback"
+		return policy.Loopback
 	}
 	if c.Ingress {
 		if c.Protocol == uint8(rules.TCP) && slices.Contains(v.pod.ProbePorts, c.Dst.Port()) &&
 			(slices.Contains(*x.e.nodeAddrs.Load(), src) || src == istioProbeAddr && x.e.mesh.Present()) {
-			return "health-probe"
+			return policy.HealthProbe
 		}
 		return ""
 	}
 	if c.Dst.Port() == dnsPort && x.isResolver(c.Protocol, dst) {
-		return "cluster-dns"
+		return policy.ClusterDNS
 	}
 	return ""
 }

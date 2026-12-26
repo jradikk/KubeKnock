@@ -286,14 +286,21 @@ func (a *API) ImportRules(ctx context.Context, q *apiv1.ImportRulesRequest) (*ap
 		}
 		ms = append(ms, convert.FromMode(&p.Modes[i]))
 	}
-	if len(rs)+len(ms) == 0 {
-		return nil, invalid("the file has no rules and no modes")
+	var es []*apiv1.ExemptionSetting
+	for i := range p.Exemptions {
+		if err := need(ctx, access.Admin, p.Exemptions[i].Cluster, p.Exemptions[i].Namespace); err != nil {
+			return nil, err
+		}
+		es = append(es, convert.FromExemption(&p.Exemptions[i]))
 	}
-	res, err := a.Store.Import(ctx, by, rs, ms, q.DryRun)
+	if len(rs)+len(ms)+len(es) == 0 {
+		return nil, invalid("the file has no rules and no settings")
+	}
+	res, err := a.Store.Import(ctx, by, rs, ms, es, q.DryRun)
 	if err != nil {
 		return nil, fail(err)
 	}
-	return &apiv1.ImportRulesResponse{Created: res.Created, Updated: res.Updated, Unchanged: uint32(res.Unchanged), Modes: uint32(len(ms))}, nil
+	return &apiv1.ImportRulesResponse{Created: res.Created, Updated: res.Updated, Unchanged: uint32(res.Unchanged), Modes: uint32(len(ms)), Exemptions: uint32(len(es))}, nil
 }
 
 // ExportRules implements RuleService.
@@ -305,6 +312,7 @@ func (a *API) ExportRules(ctx context.Context, q *apiv1.ExportRulesRequest) (*ap
 	who := principalFrom(ctx)
 	p.Rules = slices.DeleteFunc(p.Rules, func(r rules.Rule) bool { return !who.Sees(r.Scope.Cluster, r.Scope.Namespace) })
 	p.Modes = slices.DeleteFunc(p.Modes, func(m policy.ModeSetting) bool { return !who.Sees(m.Cluster, m.Namespace) })
+	p.Exemptions = slices.DeleteFunc(p.Exemptions, func(e policy.ExemptionSetting) bool { return !who.Sees(e.Cluster, e.Namespace) })
 	b, err := policy.Format(p)
 	return &apiv1.ExportRulesResponse{Content: string(b)}, fail(err)
 }
@@ -333,7 +341,49 @@ func (a *API) policy(ctx context.Context, cluster string) (*policy.Policy, error
 		}
 		p.Modes = append(p.Modes, c)
 	}
+	es, err := a.Store.Exemptions(ctx, cluster)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range es {
+		c, err := convert.Exemption(e)
+		if err != nil {
+			return nil, err
+		}
+		p.Exemptions = append(p.Exemptions, c)
+	}
 	return p, nil
+}
+
+var builtin = []*apiv1.BuiltinExemption{
+	{Name: policy.Loopback, Description: "Connections of a pod to itself"},
+	{Name: policy.HealthProbe, Description: "Probes of the kubelet: from an address of the node to a declared probe port"},
+	{Name: policy.ClusterDNS, Description: "DNS to the resolvers of the cluster"},
+}
+
+// ListExemptions implements RuleService.
+func (a *API) ListExemptions(ctx context.Context, q *apiv1.ListExemptionsRequest) (*apiv1.ListExemptionsResponse, error) {
+	l, err := a.Store.Exemptions(ctx, q.Cluster)
+	l = slices.DeleteFunc(l, func(e *apiv1.ExemptionSetting) bool { return !principalFrom(ctx).Sees(e.Cluster, e.Namespace) })
+	return &apiv1.ListExemptionsResponse{Builtin: builtin, Settings: l}, fail(err)
+}
+
+// SetExemption implements RuleService.
+func (a *API) SetExemption(ctx context.Context, q *apiv1.SetExemptionRequest) (*apiv1.SetExemptionResponse, error) {
+	by, err := actor(ctx, "api", q.Comment)
+	if err != nil {
+		return nil, err
+	}
+	if q.Setting == nil {
+		return nil, invalid("the setting is missing")
+	}
+	if err := need(ctx, access.Admin, q.Setting.Cluster, q.Setting.Namespace); err != nil {
+		return nil, err
+	}
+	if _, err := convert.Exemption(q.Setting); err != nil {
+		return nil, invalid("%s", err)
+	}
+	return &apiv1.SetExemptionResponse{}, fail(a.Store.SetExemption(ctx, by, q.Setting, q.Remove))
 }
 
 // ListModes implements RuleService.

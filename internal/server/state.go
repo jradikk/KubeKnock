@@ -31,6 +31,7 @@ const (
 type clusterState struct {
 	rules  []*apiv1.Rule
 	modes  []*apiv1.ModeSetting
+	exempt []*apiv1.ExemptionSetting
 	byNode map[string][]*agentv1.Pod
 	gone   map[string]gonePod // by UID
 }
@@ -122,6 +123,9 @@ func (s *State) load(ctx context.Context, cluster string) (*clusterState, error)
 	if n.modes, err = s.st.Modes(ctx, cluster); err != nil {
 		return nil, err
 	}
+	if n.exempt, err = s.st.Exemptions(ctx, cluster); err != nil {
+		return nil, err
+	}
 	pods, err := s.st.Pods(ctx, cluster, "")
 	if err != nil {
 		return nil, err
@@ -170,6 +174,7 @@ type view struct {
 	rules    map[string]*apiv1.Rule
 	modes    []*apiv1.ModeSetting
 	pods     []string
+	exempt   []*apiv1.ExemptionSetting
 }
 
 // viewFor selects the rules for one agent. The identity comes from its certificate,
@@ -179,7 +184,7 @@ func (c *clusterState) viewFor(id identity.ID) *view {
 	if id.Kind == identity.NodeAgent {
 		pods = c.byNode[id.Node]
 	}
-	v := &view{rules: map[string]*apiv1.Rule{}, modes: c.modes}
+	v := &view{rules: map[string]*apiv1.Rule{}, modes: c.modes, exempt: c.exempt}
 	for _, p := range pods {
 		v.pods = append(v.pods, p.Uid)
 	}
@@ -195,6 +200,9 @@ func (c *clusterState) viewFor(id identity.ID) *view {
 	}
 	for _, m := range v.modes {
 		fmt.Fprintf(h, "m %q %q %q %q %d\n", m.Cluster, m.Namespace, m.GetWorkload().GetKind(), m.GetWorkload().GetName(), m.Mode)
+	}
+	for _, e := range v.exempt {
+		fmt.Fprintf(h, "e %q %q %q %q %q %t\n", e.Exemption, e.Cluster, e.Namespace, e.GetWorkload().GetKind(), e.GetWorkload().GetName(), e.Enabled)
 	}
 	fmt.Fprintf(h, "p %q\n", v.pods)
 	v.revision = hex.EncodeToString(h.Sum(nil)[:16])
@@ -222,7 +230,7 @@ func sortedKeys(m map[string]*apiv1.Rule) []string {
 
 // diff returns the update from old to v. old is nil for a snapshot.
 func (v *view) diff(old *view) *agentv1.Update {
-	u := &agentv1.Update{Revision: v.revision, Modes: v.modes, PodUids: v.pods}
+	u := &agentv1.Update{Revision: v.revision, Modes: v.modes, Exemptions: v.exempt, PodUids: v.pods}
 	if old != nil {
 		u.Base = old.revision
 		for _, k := range sortedKeys(old.rules) {

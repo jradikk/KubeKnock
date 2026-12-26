@@ -25,6 +25,8 @@ import (
 const (
 	KindRule = "ConnectionRule"
 	KindMode = "ModeSetting"
+	// KindExemption switches a built-in exemption.
+	KindExemption = "ExemptionSetting"
 )
 
 type meta struct {
@@ -94,6 +96,71 @@ type modeDoc struct {
 	} `json:"spec"`
 }
 
+type exemptionDoc struct {
+	header `json:",inline"`
+	Spec   struct {
+		Exemption string    `json:"exemption"`
+		Cluster   string    `json:"cluster,omitempty"`
+		Namespace string    `json:"namespace,omitempty"`
+		Workload  *workload `json:"workload,omitempty"`
+		Enabled   *bool     `json:"enabled"`
+	} `json:"spec"`
+}
+
+// The built-in exemptions that can be switched off.
+const (
+	Loopback    = "loopback"
+	HealthProbe = "health-probe"
+	ClusterDNS  = "cluster-dns"
+)
+
+// Exemptions are the names of all exemptions that can be switched off.
+var Exemptions = []string{Loopback, HealthProbe, ClusterDNS}
+
+// ExemptionSetting switches a built-in exemption for a cluster, a namespace or a
+// workload.
+type ExemptionSetting struct {
+	Exemption          string
+	Cluster, Namespace string
+	Workload           *rules.Workload
+	Enabled            bool
+}
+
+// Validate finds settings that would silently do nothing.
+func (e *ExemptionSetting) Validate() error {
+	if !slices.Contains(Exemptions, e.Exemption) {
+		return fmt.Errorf("unknown exemption %q, want one of %s", e.Exemption, strings.Join(Exemptions, ", "))
+	}
+	if w := e.Workload; w != nil && (e.Namespace == "" || w.Kind == "" || w.Name == "") {
+		return errors.New("a workload needs a namespace, a kind and a name")
+	}
+	return nil
+}
+
+// Exempt reports whether an exemption applies to a subject. The most specific
+// setting decides; of two equal ones, the one that is off.
+func (p *Policy) Exempt(name string, s *rules.Subject) bool {
+	best, on := 0, true
+	for i := range p.Exemptions {
+		e := &p.Exemptions[i]
+		if e.Exemption != name || e.Cluster != "" && e.Cluster != s.Cluster || e.Namespace != "" && e.Namespace != s.Namespace || e.Workload != nil && *e.Workload != s.Workload {
+			continue
+		}
+		rank := 1
+		if e.Workload != nil {
+			rank = 3
+		} else if e.Namespace != "" {
+			rank = 2
+		}
+		if rank > best {
+			best, on = rank, e.Enabled
+		} else if rank == best {
+			on = on && e.Enabled
+		}
+	}
+	return on
+}
+
 // ModeSetting sets the mode of a cluster, a namespace or a workload.
 type ModeSetting struct {
 	Cluster, Namespace string
@@ -103,8 +170,9 @@ type ModeSetting struct {
 
 // Policy is everything needed to decide the connections of a cluster.
 type Policy struct {
-	Rules []rules.Rule
-	Modes []ModeSetting
+	Rules      []rules.Rule
+	Modes      []ModeSetting
+	Exemptions []ExemptionSetting
 }
 
 // Mode resolves the mode of a subject. fallback applies if nothing is set.
@@ -216,6 +284,22 @@ func (p *Policy) add(b []byte) error {
 			m.Workload = &rules.Workload{Kind: w.Kind, Name: w.Name}
 		}
 		p.Modes = append(p.Modes, m)
+	case KindExemption:
+		var d exemptionDoc
+		if err := yaml.UnmarshalStrict(b, &d); err != nil {
+			return err
+		}
+		if d.Spec.Enabled == nil {
+			return fmt.Errorf("%s: enabled is missing", h.Metadata.Name)
+		}
+		e := ExemptionSetting{Exemption: d.Spec.Exemption, Cluster: d.Spec.Cluster, Namespace: d.Spec.Namespace, Enabled: *d.Spec.Enabled}
+		if w := d.Spec.Workload; w != nil {
+			e.Workload = &rules.Workload{Kind: w.Kind, Name: w.Name}
+		}
+		if err := e.Validate(); err != nil {
+			return fmt.Errorf("%s: %w", h.Metadata.Name, err)
+		}
+		p.Exemptions = append(p.Exemptions, e)
 	default:
 		return fmt.Errorf("unknown kind %q", h.Kind)
 	}
@@ -284,8 +368,16 @@ func Format(p *Policy) ([]byte, error) {
 	}
 	for i := range p.Modes {
 		m := &p.Modes[i]
-		d := modeDoc{header: header{product.APIVersion, KindMode, meta{modeName(m)}}}
+		d := modeDoc{header: header{product.APIVersion, KindMode, meta{settingName("mode", m.Cluster, m.Namespace, m.Workload)}}}
 		d.Spec.Cluster, d.Spec.Namespace, d.Spec.Workload, d.Spec.Mode = m.Cluster, m.Namespace, toWorkload(m.Workload), string(m.Mode)
+		if err := write(d); err != nil {
+			return nil, err
+		}
+	}
+	for i := range p.Exemptions {
+		e := &p.Exemptions[i]
+		d := exemptionDoc{header: header{product.APIVersion, KindExemption, meta{settingName(e.Exemption, e.Cluster, e.Namespace, e.Workload)}}}
+		d.Spec.Exemption, d.Spec.Cluster, d.Spec.Namespace, d.Spec.Workload, d.Spec.Enabled = e.Exemption, e.Cluster, e.Namespace, toWorkload(e.Workload), &e.Enabled
 		if err := write(d); err != nil {
 			return nil, err
 		}
@@ -319,16 +411,16 @@ func Format(p *Policy) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-func modeName(m *ModeSetting) string {
-	n := []string{"mode"}
-	if m.Cluster != "" {
-		n = append(n, m.Cluster)
+func settingName(what, cluster, namespace string, w *rules.Workload) string {
+	n := []string{what}
+	if cluster != "" {
+		n = append(n, cluster)
 	}
-	if m.Namespace != "" {
-		n = append(n, m.Namespace)
+	if namespace != "" {
+		n = append(n, namespace)
 	}
-	if m.Workload != nil {
-		n = append(n, strings.ToLower(m.Workload.Kind), m.Workload.Name)
+	if w != nil {
+		n = append(n, strings.ToLower(w.Kind), w.Name)
 	}
 	return strings.Join(n, "-")
 }

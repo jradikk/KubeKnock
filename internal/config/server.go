@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 
 	"sigs.k8s.io/yaml"
@@ -49,9 +50,18 @@ type Server struct {
 		GroupsClaim      string   `json:"groupsClaim"`
 		URL              string   `json:"url"` // of the UI
 	} `json:"oidc"`
-	Metrics struct {
+	// Webhooks hear about new and resolved requests.
+	Webhooks []Webhook `json:"webhooks"`
+	Metrics  struct {
 		Address string `json:"address"`
 	} `json:"metrics"`
+}
+
+// Webhook is one receiver of events.
+type Webhook struct {
+	Name       string `json:"name"`
+	URL        string `json:"url"`
+	SecretFile string `json:"secretFile"` // at least 24 bytes, or whsec_ and base64
 }
 
 // LoadServer reads and checks a file. Unknown fields are errors.
@@ -91,6 +101,14 @@ func parseServer(b []byte) (*Server, error) {
 	}
 	if o := c.OIDC; o.Issuer != "" && (o.ClientID == "" || o.URL == "") {
 		errs = append(errs, errors.New("oidc.clientID and oidc.url are required with oidc.issuer"))
+	}
+	names := map[string]bool{}
+	for _, w := range c.Webhooks {
+		u, err := url.Parse(w.URL)
+		if w.Name == "" || names[w.Name] || w.SecretFile == "" || err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
+			errs = append(errs, fmt.Errorf("webhook %q needs a name of its own, an http or https address and a secretFile", w.Name))
+		}
+		names[w.Name] = true
 	}
 	if (c.API.CertFile == "") != (c.API.KeyFile == "") {
 		errs = append(errs, errors.New("api.certFile and api.keyFile belong together"))

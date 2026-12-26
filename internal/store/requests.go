@@ -161,10 +161,14 @@ func addAttempt(ctx context.Context, tx pgx.Tx, sets *ruleSets, a *Attempt) erro
 	if labels == nil {
 		labels = map[string]string{}
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO requests (cluster, namespace, workload_kind, workload_name, direction, protocol, port, peer, peer_info, service_account, labels, attempts, first_seen, last_seen)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-		a.Subject.Cluster, a.Subject.Namespace, a.Subject.Workload.Kind, a.Subject.Workload.Name, int16(a.Direction), int16(proto), int32(port), peer, info, a.Subject.ServiceAccount, labels, int64(a.Count), a.First, a.Last)
-	return err
+	var id string
+	err = tx.QueryRow(ctx, `INSERT INTO requests (cluster, namespace, workload_kind, workload_name, direction, protocol, port, peer, peer_info, service_account, labels, attempts, first_seen, last_seen)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id::text`,
+		a.Subject.Cluster, a.Subject.Namespace, a.Subject.Workload.Kind, a.Subject.Workload.Name, int16(a.Direction), int16(proto), int32(port), peer, info, a.Subject.ServiceAccount, labels, int64(a.Count), a.First, a.Last).Scan(&id)
+	if err != nil {
+		return err
+	}
+	return announce(ctx, tx, RequestCreated, id)
 }
 
 func peerInfo(a *Attempt) *apiv1.PeerInfo {
@@ -329,6 +333,9 @@ func closeCovered(ctx context.Context, tx pgx.Tx, by Actor) error {
 
 func closeRequest(ctx context.Context, tx pgx.Tx, by Actor, r *requestRow, state apiv1.RequestState, rule string) error {
 	if _, err := tx.Exec(ctx, "UPDATE requests SET state = $2, decided_by = $3, decided_at = now(), comment = $4, rule_id = $5 WHERE id::text = $1", r.Id, int16(state), by.Name, by.Reason, rule); err != nil {
+		return err
+	}
+	if err := announce(ctx, tx, RequestResolved, r.Id); err != nil {
 		return err
 	}
 	return audit(ctx, tx, by, "request.close", r.Cluster+"/"+r.Namespace+"/"+r.Workload.Kind+"/"+r.Workload.Name,

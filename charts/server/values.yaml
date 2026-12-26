@@ -52,6 +52,13 @@ oidc:
   # Further clients of the provider whose tokens the API accepts.
   audiences: []
 
+# Addresses that hear about new and resolved approval requests, for example
+#   - name: chat
+#     url: https://hooks.example.com/kubeknock
+#     existingSecret: chat-hook   # with the key "secret", at least 24 characters
+# The messages are signed as the Standard Webhooks specification describes.
+webhooks: []
+
 agents:
   # Further DNS names or addresses under which agents reach this server from other
   # clusters. The names of the Service are always included.

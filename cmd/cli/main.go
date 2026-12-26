@@ -513,7 +513,7 @@ func (c *client) importFile(ctx context.Context, name string, stdin io.Reader, d
 			fmt.Fprintln(c.out, what, clean(x))
 		}
 	}
-	fmt.Fprintf(c.out, "%d created, %d updated, %d unchanged, %d modes\n", len(r.Created), len(r.Updated), r.Unchanged, r.Modes)
+	fmt.Fprintf(c.out, "%d created, %d updated, %d unchanged, %d modes, %d exemptions\n", len(r.Created), len(r.Updated), r.Unchanged, r.Modes, r.Exemptions)
 	if dry {
 		fmt.Fprintln(c.out, "nothing was changed (dry run)")
 	}

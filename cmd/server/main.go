@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
@@ -159,6 +160,27 @@ func logins(c *config.Server, st *store.Store) (auth server.Authenticators, rout
 	return append(auth, x), []func(*http.ServeMux){x.Routes}, nil
 }
 
+func webhooks(c *config.Server, st *store.Store) (*server.Webhooks, error) {
+	w := &server.Webhooks{Store: st, Client: server.NewWebhookClient()}
+	for _, h := range c.Webhooks {
+		s, err := secret(h.SecretFile)
+		if err != nil {
+			return nil, err
+		}
+		key := []byte(s)
+		if b, ok := strings.CutPrefix(s, "whsec_"); ok { // as other senders of Standard Webhooks write it
+			if key, err = base64.StdEncoding.DecodeString(b); err != nil {
+				return nil, fmt.Errorf("webhook %s: the secret is not valid base64", h.Name)
+			}
+		}
+		if len(key) < 24 {
+			return nil, fmt.Errorf("webhook %s: the secret must have at least 24 bytes", h.Name)
+		}
+		w.Hooks = append(w.Hooks, server.Webhook{Name: h.Name, URL: h.URL, Secret: key})
+	}
+	return w, nil
+}
+
 func run(ctx context.Context, path string) error {
 	c, err := config.LoadServer(path)
 	if err != nil {
@@ -204,6 +226,10 @@ func run(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
+	hooks, err := webhooks(c, st)
+	if err != nil {
+		return err
+	}
 	api := &http.Server{Addr: c.API.Address, Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: time.Minute, WriteTimeout: time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10}
 	mm := http.NewServeMux()
 	mm.Handle("GET /metrics", promhttp.Handler())
@@ -220,6 +246,7 @@ func run(ctx context.Context, path string) error {
 		})
 	}
 	start("changes", func() error { state.Run(ctx); return nil })
+	start("webhooks", func() error { hooks.Run(ctx); return nil })
 	start("statistics", func() error { server.CleanStats(ctx, st); return nil })
 	start("agents", func() error { return g.Serve(l) })
 	start("API", func() error {

@@ -531,6 +531,95 @@
         }
       }
     },
+    "/api/v1/exemptions": {
+      "get": {
+        "tags": [
+          "RuleService"
+        ],
+        "operationId": "RuleService_ListExemptions",
+        "parameters": [
+          {
+            "name": "cluster",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.ListExemptionsResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "RuleService"
+        ],
+        "operationId": "RuleService_SetExemption",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "comment": {
+                    "type": "string"
+                  },
+                  "remove": {
+                    "type": "boolean",
+                    "description": "Remove the setting, so that the next wider one applies."
+                  },
+                  "setting": {
+                    "$ref": "#/components/schemas/api.v1.ExemptionSetting"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.SetExemptionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/clusters": {
       "get": {
         "tags": [
@@ -1531,6 +1620,17 @@
           }
         }
       },
+      "api.v1.BuiltinExemption": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "api.v1.Cluster": {
         "type": "object",
         "properties": {
@@ -1668,6 +1768,28 @@
           "DIRECTION_INGRESS"
         ]
       },
+      "api.v1.ExemptionSetting": {
+        "type": "object",
+        "description": "ExemptionSetting switches a built-in exemption off, or on again in a narrower\nplace. Without the exemption, the same traffic needs a rule. The most specific\nsetting applies, as for modes.",
+        "properties": {
+          "cluster": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "exemption": {
+            "type": "string",
+            "description": "\"loopback\", \"health-probe\" or \"cluster-dns\"."
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "workload": {
+            "$ref": "#/components/schemas/api.v1.Workload"
+          }
+        }
+      },
       "api.v1.ExportRulesResponse": {
         "type": "object",
         "properties": {
@@ -1759,6 +1881,10 @@
               "type": "string"
             }
           },
+          "exemptions": {
+            "type": "integer",
+            "format": "int64"
+          },
           "modes": {
             "type": "integer",
             "format": "int64"
@@ -1820,6 +1946,24 @@
           "more": {
             "type": "boolean",
             "description": "There are more than the limit."
+          }
+        }
+      },
+      "api.v1.ListExemptionsResponse": {
+        "type": "object",
+        "properties": {
+          "builtin": {
+            "type": "array",
+            "description": "What is allowed without a rule.",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.BuiltinExemption"
+            }
+          },
+          "settings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.ExemptionSetting"
+            }
           }
         }
       },
@@ -2256,6 +2400,9 @@
             "$ref": "#/components/schemas/api.v1.Workload"
           }
         }
+      },
+      "api.v1.SetExemptionResponse": {
+        "type": "object"
       },
       "api.v1.SetModeResponse": {
         "type": "object"

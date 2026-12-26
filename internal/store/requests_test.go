@@ -112,12 +112,12 @@ func testRequests(t *testing.T, a, b *Store) {
 		x.Peer, x.Action = &apiv1.Peer{Kind: &apiv1.Peer_Cidr{Cidr: c}}, act
 		return x
 	}
-	_, err = b.Import(ctx, alice, []*apiv1.Rule{cidr("a", "192.0.2.0/24", apiv1.Action_ACTION_ALLOW), cidr("b", "192.0.2.9/32", apiv1.Action_ACTION_DENY)}, nil, true)
+	_, err = b.Import(ctx, alice, []*apiv1.Rule{cidr("a", "192.0.2.0/24", apiv1.Action_ACTION_ALLOW), cidr("b", "192.0.2.9/32", apiv1.Action_ACTION_DENY)}, nil, nil, true)
 	ok(err)
 	if n := len(list(isPending)); n != 3 {
 		t.Errorf("a dry run closed requests: %d left", n)
 	}
-	_, err = b.Import(ctx, alice, []*apiv1.Rule{cidr("a", "192.0.2.0/24", apiv1.Action_ACTION_ALLOW), cidr("b", "192.0.2.9/32", apiv1.Action_ACTION_DENY)}, nil, false)
+	_, err = b.Import(ctx, alice, []*apiv1.Rule{cidr("a", "192.0.2.0/24", apiv1.Action_ACTION_ALLOW), cidr("b", "192.0.2.9/32", apiv1.Action_ACTION_DENY)}, nil, nil, false)
 	ok(err)
 	if got := list(isPending); len(got) != 1 || got["api 198.51.100.1:80"] == nil {
 		t.Errorf("left: %v", got)

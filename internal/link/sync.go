@@ -223,7 +223,7 @@ func (s *Syncer) update(u *agentv1.Update, save bool) error {
 		next[r.Id] = r
 	}
 	snap := &Snapshot{Revision: u.Revision, Policy: &policy.Policy{}, Pods: map[string]bool{}}
-	full := &agentv1.Update{Revision: u.Revision, Modes: u.Modes, PodUids: u.PodUids}
+	full := &agentv1.Update{Revision: u.Revision, Modes: u.Modes, Exemptions: u.Exemptions, PodUids: u.PodUids}
 	for _, r := range next {
 		c, err := convert.Rule(r)
 		if err != nil {
@@ -237,6 +237,13 @@ func (s *Syncer) update(u *agentv1.Update, save bool) error {
 			return err
 		}
 		snap.Policy.Modes = append(snap.Policy.Modes, c)
+	}
+	for _, e := range u.Exemptions {
+		c, err := convert.Exemption(e)
+		if err != nil {
+			return err
+		}
+		snap.Policy.Exemptions = append(snap.Policy.Exemptions, c)
 	}
 	for _, p := range u.PodUids {
 		snap.Pods[p] = true

@@ -159,7 +159,7 @@ func testImport(t *testing.T, s *Store) {
 	mode := []*apiv1.ModeSetting{{Cluster: "c5", Mode: apiv1.Mode_MODE_RESTRICTIVE}}
 	do := func(dry bool, created, updated, same int) {
 		t.Helper()
-		r, err := s.Import(ctx, alice, set, mode, dry)
+		r, err := s.Import(ctx, alice, set, mode, nil, dry)
 		if err != nil || len(r.Created) != created || len(r.Updated) != updated || r.Unchanged != same {
 			t.Errorf("import: %+v %v", r, err)
 		}
@@ -175,7 +175,7 @@ func testImport(t *testing.T, s *Store) {
 	set[1].Action = apiv1.Action_ACTION_DENY
 	do(false, 0, 1, 1)
 	do(false, 0, 0, 2)
-	if _, err := s.Import(ctx, alice, []*apiv1.Rule{rule("i3", "c5"), {Name: "bad"}}, nil, false); err == nil || count() != full {
+	if _, err := s.Import(ctx, alice, []*apiv1.Rule{rule("i3", "c5"), {Name: "bad"}}, nil, nil, false); err == nil || count() != full {
 		t.Error("half of a bad import was stored", err)
 	}
 }

@@ -115,6 +115,18 @@ message ModeSetting {
   Mode mode = 4;
 }
 
+// ExemptionSetting switches a built-in exemption off, or on again in a narrower
+// place. Without the exemption, the same traffic needs a rule. The most specific
+// setting applies, as for modes.
+message ExemptionSetting {
+  // "loopback", "health-probe" or "cluster-dns".
+  string exemption = 1;
+  string cluster = 2;
+  string namespace = 3;
+  Workload workload = 4;
+  bool enabled = 5;
+}
+
 // PeerInfo is everything known about the other side of a real connection.
 message PeerInfo {
   string address = 1;

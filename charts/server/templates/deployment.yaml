@@ -12,7 +12,7 @@ spec:
     metadata:
       labels: {{- include "server.labels" . | nindent 8 }}
       annotations:
-        checksum/config: {{ list .Values.trustDomain .Values.agents.names .Values.api.tlsSecret .Values.metrics .Values.oidc .Values.bootstrapAdmin | toJson | sha256sum }}
+        checksum/config: {{ list .Values.trustDomain .Values.agents.names .Values.api.tlsSecret .Values.metrics .Values.oidc .Values.bootstrapAdmin .Values.webhooks | toJson | sha256sum }}
     spec:
       # The server never talks to the Kubernetes API.
       automountServiceAccountToken: false
@@ -91,6 +91,9 @@ spec:
             {{- if and .Values.oidc.issuer .Values.oidc.caConfigMap }}
             - {name: oidc-ca, mountPath: /etc/oidc-ca, readOnly: true}
             {{- end }}
+            {{- range $i, $w := .Values.webhooks }}
+            - {name: webhook-{{ $i }}, mountPath: /etc/webhooks/{{ $w.name }}, readOnly: true}
+            {{- end }}
             {{- if .Values.api.tlsSecret }}
             - {name: api, mountPath: /etc/api, readOnly: true}
             {{- end }}
@@ -122,6 +125,12 @@ spec:
         - name: oidc-ca
           configMap:
             name: {{ .Values.oidc.caConfigMap }}
+        {{- end }}
+        {{- range $i, $w := .Values.webhooks }}
+        - name: webhook-{{ $i }}
+          secret:
+            secretName: {{ required "a webhook needs existingSecret" $w.existingSecret }}
+            defaultMode: 0440
         {{- end }}
         {{- if .Values.api.tlsSecret }}
         - name: api

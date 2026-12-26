@@ -11,10 +11,14 @@ import (
 	"errors"
 	"fmt"
 	"google.golang.org/protobuf/types/known/durationpb"
+	"io"
 	"kubeknock/internal/access"
 	"kubeknock/internal/hold"
 	"kubeknock/internal/rules"
+	"maps"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -612,5 +616,82 @@ func TestStatistics(t *testing.T) {
 	}
 	if _, err := api.ListConnections(ctx, &apiv1.ListConnectionsRequest{Since: durationpb.New(1000 * time.Hour)}); err == nil {
 		t.Error("accepted a period that is too long")
+	}
+}
+
+// TestWebhooks checks delivery, signatures and what happens while a receiver is down.
+func TestWebhooks(t *testing.T) {
+	w := newWorld(t)
+	secret := []byte("a secret of enough bytes!")
+	var mu sync.Mutex
+	broken, got := true, map[string]string{}
+	calls := 0
+	rcv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		b, _ := io.ReadAll(r.Body)
+		calls++
+		if r.Header.Get("webhook-signature") != signWebhook(secret, r.Header.Get("webhook-id"), r.Header.Get("webhook-timestamp"), b) {
+			t.Error("wrong signature")
+		}
+		if broken {
+			http.Redirect(rw, r, "/elsewhere", http.StatusTemporaryRedirect)
+			return
+		}
+		var m struct {
+			Type string
+			Data struct{ State, Namespace string }
+		}
+		if err := json.Unmarshal(b, &m); err != nil {
+			t.Error(err)
+		}
+		if got[r.Header.Get("webhook-id")] != "" {
+			t.Error("delivered twice")
+		}
+		got[r.Header.Get("webhook-id")] = m.Type + " " + m.Data.State + " " + m.Data.Namespace
+	}))
+	defer rcv.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	var wg sync.WaitGroup
+	defer func() { cancel(); wg.Wait() }()
+	for range 2 { // replicas
+		x := &Webhooks{Store: w.st, Hooks: []Webhook{{Name: "one", URL: rcv.URL, Secret: secret}}, Client: NewWebhookClient()}
+		wg.Go(func() { x.Run(ctx) })
+	}
+	wait := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+			mu.Lock()
+			done := ok()
+			mu.Unlock()
+			if done {
+				return
+			}
+			if time.Now().After(end) {
+				t.Fatal(what, got)
+			}
+		}
+	}
+	time.Sleep(500 * time.Millisecond) // until the webhook is registered
+	if err := w.st.AddAttempts(ctx, "c1", []store.Attempt{{Subject: rules.Subject{Cluster: "c1", Namespace: "shop", Workload: rules.Workload{Kind: "Pod", Name: "a"}}, Direction: apiv1.Direction_DIRECTION_EGRESS, Protocol: apiv1.Protocol_PROTOCOL_TCP, Port: 1,
+		Peer: &apiv1.PeerInfo{Address: "10.0.0.1"}, Count: 1, First: time.Now(), Last: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
+	wait("no attempt", func() bool { return calls > 0 })
+	mu.Lock()
+	broken = false
+	mu.Unlock()
+	wait("not repeated", func() bool { return len(got) == 1 })
+	l, _, err := w.st.Requests(ctx, nil, "c1", apiv1.RequestState_REQUEST_STATE_PENDING, 10)
+	if err != nil || len(l) != 1 {
+		t.Fatal(l, err)
+	}
+	if _, err := w.st.Dismiss(ctx, store.Actor{Name: "ann"}, l[0].Id); err != nil {
+		t.Fatal(err)
+	}
+	wait("not resolved", func() bool { return len(got) == 2 })
+	all := strings.Join(slices.Sorted(maps.Values(got)), ",")
+	if all != "request.created REQUEST_STATE_PENDING shop,request.resolved REQUEST_STATE_DISMISSED shop" {
+		t.Error(all)
 	}
 }

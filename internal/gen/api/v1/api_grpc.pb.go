@@ -33,6 +33,8 @@ const (
 	RuleService_ExportRules_FullMethodName       = "/api.v1.RuleService/ExportRules"
 	RuleService_ListModes_FullMethodName         = "/api.v1.RuleService/ListModes"
 	RuleService_SetMode_FullMethodName           = "/api.v1.RuleService/SetMode"
+	RuleService_ListExemptions_FullMethodName    = "/api.v1.RuleService/ListExemptions"
+	RuleService_SetExemption_FullMethodName      = "/api.v1.RuleService/SetExemption"
 )
 
 // RuleServiceClient is the client API for RuleService service.
@@ -58,6 +60,8 @@ type RuleServiceClient interface {
 	ListModes(ctx context.Context, in *ListModesRequest, opts ...grpc.CallOption) (*ListModesResponse, error)
 	// MODE_UNSPECIFIED removes the setting, so that the next wider one applies.
 	SetMode(ctx context.Context, in *SetModeRequest, opts ...grpc.CallOption) (*SetModeResponse, error)
+	ListExemptions(ctx context.Context, in *ListExemptionsRequest, opts ...grpc.CallOption) (*ListExemptionsResponse, error)
+	SetExemption(ctx context.Context, in *SetExemptionRequest, opts ...grpc.CallOption) (*SetExemptionResponse, error)
 }
 
 type ruleServiceClient struct {
@@ -178,6 +182,26 @@ func (c *ruleServiceClient) SetMode(ctx context.Context, in *SetModeRequest, opt
 	return out, nil
 }
 
+func (c *ruleServiceClient) ListExemptions(ctx context.Context, in *ListExemptionsRequest, opts ...grpc.CallOption) (*ListExemptionsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListExemptionsResponse)
+	err := c.cc.Invoke(ctx, RuleService_ListExemptions_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *ruleServiceClient) SetExemption(ctx context.Context, in *SetExemptionRequest, opts ...grpc.CallOption) (*SetExemptionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetExemptionResponse)
+	err := c.cc.Invoke(ctx, RuleService_SetExemption_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // RuleServiceServer is the server API for RuleService service.
 // All implementations must embed UnimplementedRuleServiceServer
 // for forward compatibility.
@@ -201,6 +225,8 @@ type RuleServiceServer interface {
 	ListModes(context.Context, *ListModesRequest) (*ListModesResponse, error)
 	// MODE_UNSPECIFIED removes the setting, so that the next wider one applies.
 	SetMode(context.Context, *SetModeRequest) (*SetModeResponse, error)
+	ListExemptions(context.Context, *ListExemptionsRequest) (*ListExemptionsResponse, error)
+	SetExemption(context.Context, *SetExemptionRequest) (*SetExemptionResponse, error)
 	mustEmbedUnimplementedRuleServiceServer()
 }
 
@@ -243,6 +269,12 @@ func (UnimplementedRuleServiceServer) ListModes(context.Context, *ListModesReque
 }
 func (UnimplementedRuleServiceServer) SetMode(context.Context, *SetModeRequest) (*SetModeResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SetMode not implemented")
+}
+func (UnimplementedRuleServiceServer) ListExemptions(context.Context, *ListExemptionsRequest) (*ListExemptionsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListExemptions not implemented")
+}
+func (UnimplementedRuleServiceServer) SetExemption(context.Context, *SetExemptionRequest) (*SetExemptionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetExemption not implemented")
 }
 func (UnimplementedRuleServiceServer) mustEmbedUnimplementedRuleServiceServer() {}
 func (UnimplementedRuleServiceServer) testEmbeddedByValue()                     {}
@@ -463,6 +495,42 @@ func _RuleService_SetMode_Handler(srv interface{}, ctx context.Context, dec func
 	return interceptor(ctx, in, info, handler)
 }
 
+func _RuleService_ListExemptions_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListExemptionsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RuleServiceServer).ListExemptions(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RuleService_ListExemptions_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RuleServiceServer).ListExemptions(ctx, req.(*ListExemptionsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _RuleService_SetExemption_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetExemptionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RuleServiceServer).SetExemption(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RuleService_SetExemption_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RuleServiceServer).SetExemption(ctx, req.(*SetExemptionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // RuleService_ServiceDesc is the grpc.ServiceDesc for RuleService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -513,6 +581,14 @@ var RuleService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SetMode",
 			Handler:    _RuleService_SetMode_Handler,
+		},
+		{
+			MethodName: "ListExemptions",
+			Handler:    _RuleService_ListExemptions_Handler,
+		},
+		{
+			MethodName: "SetExemption",
+			Handler:    _RuleService_SetExemption_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

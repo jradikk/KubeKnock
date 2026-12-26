@@ -816,7 +816,9 @@ type Update struct {
 	Modes []*v1.ModeSetting `protobuf:"bytes,5,rep,name=modes,proto3" json:"modes,omitempty"`
 	// The pods that the rules were selected for; always complete. In restrictive mode
 	// a pod that is missing here may still get more rules.
-	PodUids       []string `protobuf:"bytes,6,rep,name=pod_uids,json=podUids,proto3" json:"pod_uids,omitempty"`
+	PodUids []string `protobuf:"bytes,6,rep,name=pod_uids,json=podUids,proto3" json:"pod_uids,omitempty"`
+	// As for modes.
+	Exemptions    []*v1.ExemptionSetting `protobuf:"bytes,7,rep,name=exemptions,proto3" json:"exemptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -889,6 +891,13 @@ func (x *Update) GetModes() []*v1.ModeSetting {
 func (x *Update) GetPodUids() []string {
 	if x != nil {
 		return x.PodUids
+	}
+	return nil
+}
+
+func (x *Update) GetExemptions() []*v1.ExemptionSetting {
+	if x != nil {
+		return x.Exemptions
 	}
 	return nil
 }
@@ -1251,14 +1260,17 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\averdict\x18\t \x01(\x0e2\x0f.api.v1.VerdictR\averdict\x12\x17\n" +
 	"\arule_id\x18\n" +
 	" \x01(\tR\x06ruleId\"\r\n" +
-	"\vNotModified\"\xcc\x01\n" +
+	"\vNotModified\"\x86\x02\n" +
 	"\x06Update\x12\x12\n" +
 	"\x04base\x18\x01 \x01(\tR\x04base\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\tR\brevision\x12\"\n" +
 	"\x05rules\x18\x03 \x03(\v2\f.api.v1.RuleR\x05rules\x12(\n" +
 	"\x10removed_rule_ids\x18\x04 \x03(\tR\x0eremovedRuleIds\x12)\n" +
 	"\x05modes\x18\x05 \x03(\v2\x13.api.v1.ModeSettingR\x05modes\x12\x19\n" +
-	"\bpod_uids\x18\x06 \x03(\tR\apodUids\"\xa4\x02\n" +
+	"\bpod_uids\x18\x06 \x03(\tR\apodUids\x128\n" +
+	"\n" +
+	"exemptions\x18\a \x03(\v2\x18.api.v1.ExemptionSettingR\n" +
+	"exemptions\"\xa4\x02\n" +
 	"\rReportRequest\x12\x1a\n" +
 	"\bsequence\x18\x01 \x01(\x04R\bsequence\x12\x1a\n" +
 	"\bsnapshot\x18\x02 \x01(\bR\bsnapshot\x12!\n" +
@@ -1337,8 +1349,9 @@ var file_agent_v1_agent_proto_goTypes = []any{
 	(v1.Verdict)(0),               // 21: api.v1.Verdict
 	(*v1.Rule)(nil),               // 22: api.v1.Rule
 	(*v1.ModeSetting)(nil),        // 23: api.v1.ModeSetting
-	(*v1.ObjectRef)(nil),          // 24: api.v1.ObjectRef
-	(*v1.Workload)(nil),           // 25: api.v1.Workload
+	(*v1.ExemptionSetting)(nil),   // 24: api.v1.ExemptionSetting
+	(*v1.ObjectRef)(nil),          // 25: api.v1.ObjectRef
+	(*v1.Workload)(nil),           // 26: api.v1.Workload
 }
 var file_agent_v1_agent_proto_depIdxs = []int32{
 	0,  // 0: agent.v1.EnrollRequest.role:type_name -> agent.v1.Role
@@ -1359,22 +1372,23 @@ var file_agent_v1_agent_proto_depIdxs = []int32{
 	21, // 15: agent.v1.Attempt.verdict:type_name -> api.v1.Verdict
 	22, // 16: agent.v1.Update.rules:type_name -> api.v1.Rule
 	23, // 17: agent.v1.Update.modes:type_name -> api.v1.ModeSetting
-	14, // 18: agent.v1.ReportRequest.pods:type_name -> agent.v1.Pod
-	15, // 19: agent.v1.ReportRequest.services:type_name -> agent.v1.Service
-	24, // 20: agent.v1.ReportRequest.removed_services:type_name -> api.v1.ObjectRef
-	25, // 21: agent.v1.Pod.workload:type_name -> api.v1.Workload
-	16, // 22: agent.v1.Pod.labels:type_name -> agent.v1.Pod.LabelsEntry
-	1,  // 23: agent.v1.EnrollmentService.Enroll:input_type -> agent.v1.EnrollRequest
-	3,  // 24: agent.v1.AgentService.Sync:input_type -> agent.v1.SyncRequest
-	12, // 25: agent.v1.InventoryService.Report:input_type -> agent.v1.ReportRequest
-	2,  // 26: agent.v1.EnrollmentService.Enroll:output_type -> agent.v1.EnrollResponse
-	6,  // 27: agent.v1.AgentService.Sync:output_type -> agent.v1.SyncResponse
-	13, // 28: agent.v1.InventoryService.Report:output_type -> agent.v1.ReportResponse
-	26, // [26:29] is the sub-list for method output_type
-	23, // [23:26] is the sub-list for method input_type
-	23, // [23:23] is the sub-list for extension type_name
-	23, // [23:23] is the sub-list for extension extendee
-	0,  // [0:23] is the sub-list for field type_name
+	24, // 18: agent.v1.Update.exemptions:type_name -> api.v1.ExemptionSetting
+	14, // 19: agent.v1.ReportRequest.pods:type_name -> agent.v1.Pod
+	15, // 20: agent.v1.ReportRequest.services:type_name -> agent.v1.Service
+	25, // 21: agent.v1.ReportRequest.removed_services:type_name -> api.v1.ObjectRef
+	26, // 22: agent.v1.Pod.workload:type_name -> api.v1.Workload
+	16, // 23: agent.v1.Pod.labels:type_name -> agent.v1.Pod.LabelsEntry
+	1,  // 24: agent.v1.EnrollmentService.Enroll:input_type -> agent.v1.EnrollRequest
+	3,  // 25: agent.v1.AgentService.Sync:input_type -> agent.v1.SyncRequest
+	12, // 26: agent.v1.InventoryService.Report:input_type -> agent.v1.ReportRequest
+	2,  // 27: agent.v1.EnrollmentService.Enroll:output_type -> agent.v1.EnrollResponse
+	6,  // 28: agent.v1.AgentService.Sync:output_type -> agent.v1.SyncResponse
+	13, // 29: agent.v1.InventoryService.Report:output_type -> agent.v1.ReportResponse
+	27, // [27:30] is the sub-list for method output_type
+	24, // [24:27] is the sub-list for method input_type
+	24, // [24:24] is the sub-list for extension type_name
+	24, // [24:24] is the sub-list for extension extendee
+	0,  // [0:24] is the sub-list for field type_name
 }
 
 func init() { file_agent_v1_agent_proto_init() }
