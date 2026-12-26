@@ -156,6 +156,64 @@ deny() { # a denied connection must fail at once, in both directions, over TCP a
   stop_agent
 }
 
+cni_paths() { # read the real paths from the running containerd
+  local cfg=/var/lib/rancher/k3s/agent/etc/containerd/config.toml
+  CNI_BIN=$(sudo sed -n 's/.*bin_dirs* = \[*"\([^"]*\)".*/\1/p' $cfg | head -1); CNI_CONF=$(sudo sed -n 's/.*conf_dir = "\([^"]*\)".*/\1/p' $cfg | head -1)
+}
+burst() { # name prefix, count: pods whose very first action is a connection to a denied port
+  local ip; ip=$(podip server)
+  for i in $(seq "$2"); do cat <<Y
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: $1-$i, namespace: m0, labels: {burst: "$1"}}
+spec:
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 0
+  containers:
+    - name: c
+      image: docker.io/library/busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+      command: ["/m0/m0", "connect", "-addr", "$ip:7300", "-timeout", "3s"]
+      volumeMounts: [{name: bin, mountPath: /m0, readOnly: true}]
+  volumes: [{name: bin, hostPath: {path: "$ROOT/bin"}}]
+Y
+  done | k apply -f - >/dev/null
+  k wait --for=jsonpath='{.status.phase}'=Succeeded pod -l burst="$1" --timeout=120s >/dev/null || k get pod -l burst="$1"
+  k logs -l burst="$1" --tail=-1 --prefix=false | grep -oE 'CONNECTED|FAILED.*(refused|timeout)' | sed 's/after.*: //' | sort | uniq -c
+  k delete pod -l burst="$1" --wait=true >/dev/null
+}
+cni() { # check 5: chain the plugin and catch the first packet of a new pod
+  cni_paths; echo "containerd uses bin_dir=$CNI_BIN conf_dir=$CNI_CONF"
+  local f; f=$(sudo sh -c "ls $CNI_CONF/*.conflist | head -1"); echo "active CNI config: $f"
+  section "without the plugin: 10 pods connect to port 7300 at once"; burst before 10
+  sudo install -m755 "$M0" "$CNI_BIN/kubeknock-m0"
+  start_agent "$RUN/cni.log" -cni /run/m0-cni.sock -deny 7300
+  sudo cp "$f" "$RUN/conflist.orig"
+  sudo jq '.plugins += [{"type":"kubeknock-m0","socket":"/run/m0-cni.sock"}]' "$f" | sudo tee "$f.tmp" >/dev/null; sudo mv "$f.tmp" "$f"
+  section "chained config"; sudo jq -c '.cniVersion, .plugins[]' "$f"; sleep 3
+  section "with the plugin: 10 pods connect to port 7300 at once"; burst after 10
+  section "time the plugin added to pod setup"; grep cni_attach "$RUN/cni.log" | jq -r '[.netns, (.ms*10|round/10), .err]|@tsv'
+  section "does the entry survive?"; sleep 5; sudo grep -c kubeknock-m0 "$f" || true
+  echo "after a restart of the CNI owner:"
+  if [ "$PROFILE" = cilium ]; then k -n kube-system rollout restart ds/cilium >/dev/null; k -n kube-system rollout status ds/cilium --timeout=180s >/dev/null
+  else sudo systemctl restart k3s; sleep 20; fi
+  f=$(sudo sh -c "ls $CNI_CONF/*.conflist | head -1"); echo "$f contains the plugin: $(sudo grep -c kubeknock-m0 "$f" || true)"
+  sudo sh -c "ls -la $CNI_CONF"
+  sudo jq 'del(.plugins[]|select(.type=="kubeknock-m0"))' "$f" | sudo tee "$f.tmp" >/dev/null; sudo mv "$f.tmp" "$f"; sudo rm "$CNI_BIN/kubeknock-m0"
+  stop_agent
+}
+perf() { # check 6. Indicative only: small shared VM.
+  local ip s; ip=$(podip server); s=$(svc)
+  b() { c bench -addr "$ip:8080" -workers 1 -for 5s; c bench -addr "$ip:8080" -workers 32 -for 8s; c bench -addr "$s:8080" -workers 32 -for 8s; }
+  k exec client -- true; echo "CPUs: $(nproc), load before: $(cut -d' ' -f1-3 /proc/loadavg)"
+  section "no agent: one worker to the pod, 32 workers to the pod, 32 workers to the Service"; b
+  start_agent "$RUN/perf1.log" -netns "$(ns client client)" -quiet; section "agent on the client pod"; b; ctl stats; ps -o rss= -p "$(pgrep -n -x m0)" | awk '{print "agent RSS MB:", $1/1024}'; stop_agent; sleep 1
+  start_agent "$RUN/perf2.log" -netns "$(ns client client),$(ns server server)" -quiet; section "agent on both pods"; b; ctl stats
+  section "queue drops (field 6 and 7 of nfnetlink_queue) in the client pod"; inpod client client cat /proc/net/netfilter/nfnetlink_queue
+  section "established traffic with the agent"; tput; stop_agent; section "established traffic without the agent"; tput
+}
+tput() { for _ in 1 2 3; do c stream -addr "$(podip server):8080" -for 5s -every 1ms | sed 's/.*established_p50/established round trip p50/'; done; }
+
 all() { for t in "$@"; do log "$PROFILE: $t"; { echo "# $t on $PROFILE, $(date -Is), kernel $(uname -r)"; $t; } 2>&1 | tee "$OUT/$t.txt"; done; }
 trap 'stop_agent 2>/dev/null || true' EXIT
 AGENT=0
