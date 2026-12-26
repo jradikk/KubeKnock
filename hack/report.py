@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write the milestone reports from the raw results of verify.sh.
 
-report.py <directory with results.tsv and runs.tsv>
+report.py <directory with results.tsv, runs.tsv and performance-<profile>.md>
 
 Every number in a report comes from these files. A test that is missing from them is
 shown as missing. The hand-written part of a report, below the marker, is kept.
@@ -92,6 +92,13 @@ def main():
     for what, proofs in ACCEPTANCE:
         out += [f"## {what}", "", *table("Test", [(words(t), t) for t in proofs]), ""]
     (ROOT / "docs/reports/acceptance.md").write_text("\n".join(out))
+    out = ["# Performance", "", "The targets of section 14 of [SPEC.md](../../SPEC.md), measured by `hack/perf.sh` in the first round of each profile. The numbers are indicative only: client, server,",
+           "agent, database and Kubernetes share one virtual machine with 4 CPUs and 4 GB of memory. The memory of a sidecar is measured in the test Sidecar / Memory instead.", ""]
+    for p in profiles:
+        f = src / f"performance-{p}.md"
+        if f.exists():
+            out += [f"## {p}", "", f.read_text().strip(), ""]
+    (ROOT / "docs/reports/performance.md").write_text("\n".join(out))
 
 
 main()
