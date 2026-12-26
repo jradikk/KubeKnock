@@ -121,6 +121,19 @@ func (s *Store) dropPod(uid string) {
 // Pod returns the pod with this UID, or nil.
 func (s *Store) Pod(uid string) *Pod { s.mu.RLock(); defer s.mu.RUnlock(); return s.pods[uid] }
 
+// All lists every pod and Service. The caller must not change them.
+func (s *Store) All() (pods []*Pod, services []*Service) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, p := range s.pods {
+		pods = append(pods, p)
+	}
+	for _, v := range s.services {
+		services = append(services, v)
+	}
+	return pods, services
+}
+
 // PodsOnNode lists the pods of a node.
 func (s *Store) PodsOnNode(node string) (out []*Pod) {
 	s.mu.RLock()

@@ -8,9 +8,12 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -25,6 +28,7 @@ import (
 	agentv1 "kubeknock/internal/gen/agent/v1"
 	apiv1 "kubeknock/internal/gen/api/v1"
 	"kubeknock/internal/identity"
+	"kubeknock/internal/inventory"
 	"kubeknock/internal/link"
 	"kubeknock/internal/store"
 	"kubeknock/internal/store/pgtest"
@@ -268,6 +272,47 @@ func TestServerOutage(t *testing.T) {
 	if ok, err := w.agent("n1", cache).LoadCache(); ok || err == nil {
 		t.Error("a damaged cache was used")
 	}
+}
+
+func TestReporter(t *testing.T) {
+	w := newWorld(t)
+	inv := inventory.New()
+	const n = 1200 // more than two parts
+	for i := range n {
+		inv.SetPod(&inventory.Pod{UID: fmt.Sprint(i), Namespace: "a", Name: fmt.Sprint(i), Node: fmt.Sprint("n", i%3)})
+	}
+	inv.SetService(&inventory.Service{Namespace: "a", Name: "s", IPs: []netip.Addr{netip.MustParseAddr("10.0.0.1")}})
+	w.pods(&agentv1.Pod{Uid: "old", Node: "n1"}) // from a time before the controller restarted
+	r := &link.Reporter{Creds: w.creds("c1", "controller", "n1", agentv1.Role_ROLE_CONTROLLER), Inv: inv}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go r.Run(ctx)
+	wait := func(what string, want int) {
+		t.Helper()
+		for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			l, err := w.st.Pods(ctx, "c1", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			old := slices.ContainsFunc(l, func(p *agentv1.Pod) bool { return p.Uid == "old" })
+			if len(l) == want && !old {
+				return
+			}
+			if time.Now().After(end) {
+				t.Fatalf("%s: %d pods, want %d, old pod still there: %v", what, len(l), want, old)
+			}
+		}
+	}
+	wait("snapshot", n)
+	inv.DeletePod("5")
+	inv.DeletePod("6")
+	inv.SetPod(&inventory.Pod{UID: "new", Node: "n1"})
+	wait("changes", n-1)
+	addr := w.addr
+	w.stop()
+	inv.DeletePod("7") // while the server is down
+	w.run(addr)
+	wait("after an outage", n-2)
 }
 
 func TestWhoMayConnect(t *testing.T) {

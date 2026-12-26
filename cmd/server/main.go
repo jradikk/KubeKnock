@@ -1,0 +1,207 @@
+// Command server is the central server: rules, history, identities and the API.
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/keepalive"
+
+	"kubeknock/internal/config"
+	agentv1 "kubeknock/internal/gen/agent/v1"
+	"kubeknock/internal/identity"
+	"kubeknock/internal/link"
+	"kubeknock/internal/product"
+	"kubeknock/internal/server"
+	"kubeknock/internal/store"
+)
+
+const (
+	startLimit = 2 * time.Minute // for the database to become reachable
+	stopLimit  = 10 * time.Second
+)
+
+func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	path := flag.String("config", "/etc/"+product.Slug()+"/server.yaml", "configuration file")
+	version := flag.Bool("version", false, "print the version")
+	flag.Parse()
+	if *version {
+		fmt.Println(product.Name, product.Version)
+		return
+	}
+	if err := run(ctx, *path); err != nil {
+		slog.Error("stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+func secret(path string) (string, error) {
+	b, err := os.ReadFile(path)
+	return string(bytes.TrimSpace(b)), err
+}
+
+func loadCA(c *config.Server) (*identity.CA, error) {
+	cert, err := os.ReadFile(c.CA.CertFile)
+	if err != nil {
+		return nil, err
+	}
+	key, err := os.ReadFile(c.CA.KeyFile)
+	if err != nil {
+		return nil, err
+	}
+	var bundle []byte
+	if c.CA.BundleFile != "" {
+		if bundle, err = os.ReadFile(c.CA.BundleFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+	}
+	return identity.NewCA(c.TrustDomain, cert, key, bundle, time.Now)
+}
+
+func openStore(ctx context.Context, url string) (*store.Store, error) {
+	ctx, cancel := context.WithTimeout(ctx, startLimit)
+	defer cancel()
+	for {
+		st, err := store.Open(ctx, url)
+		if err == nil {
+			return st, nil
+		}
+		slog.Warn("the database is not ready", "error", err)
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+// ownCertificate returns the server's certificate and replaces it at half its life.
+func ownCertificate(ca *identity.CA, names []string) func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	var mu sync.Mutex
+	var cur *tls.Certificate
+	return func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if cur != nil && time.Until(cur.Leaf.NotAfter) > identity.LeafLifetime/2 {
+			return cur, nil
+		}
+		n, err := ca.ServerCertificate(names)
+		if err != nil {
+			if cur != nil && time.Now().Before(cur.Leaf.NotAfter) {
+				slog.Error("cannot renew the server's certificate", "error", err)
+				return cur, nil
+			}
+			return nil, err
+		}
+		cur = n
+		return cur, nil
+	}
+}
+
+func run(ctx context.Context, path string) error {
+	c, err := config.LoadServer(path)
+	if err != nil {
+		return err
+	}
+	url, err := secret(c.Database.URLFile)
+	if err != nil {
+		return err
+	}
+	token, err := secret(c.BootstrapAdmin.TokenFile)
+	if err != nil {
+		return err
+	}
+	auth, err := server.NewBootstrapAdmin(token)
+	if err != nil {
+		return err
+	}
+	ca, err := loadCA(c)
+	if err != nil {
+		return err
+	}
+	st, err := openStore(ctx, url)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	acc := server.NewAccess(st, c.TrustDomain)
+	if err := acc.Reload(ctx); err != nil {
+		return err
+	}
+	state := server.NewState(st, acc)
+
+	g := grpc.NewServer(grpc.Creds(credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS13, GetCertificate: ownCertificate(ca, c.Agents.Names),
+		// Enrolment works without a certificate. Every other call checks for one.
+		ClientAuth: tls.VerifyClientCertIfGiven, ClientCAs: ca.Roots()})),
+		grpc.MaxRecvMsgSize(link.MaxMessage), grpc.MaxSendMsgSize(link.MaxMessage), grpc.MaxConcurrentStreams(16),
+		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 10 * time.Second}),
+		grpc.KeepaliveParams(keepalive.ServerParameters{Time: 30 * time.Second, Timeout: 10 * time.Second}))
+	agentv1.RegisterEnrollmentServiceServer(g, &server.Enrollment{Access: acc, CA: ca, Now: time.Now})
+	agentv1.RegisterAgentServiceServer(g, &server.Agents{Access: acc, State: state, Store: st, Now: time.Now})
+	agentv1.RegisterInventoryServiceServer(g, &server.Inventory{Access: acc, Store: st, Now: time.Now})
+	l, err := net.Listen("tcp", c.Agents.Address)
+	if err != nil {
+		return err
+	}
+	h, err := server.NewHandler(ctx, &server.API{Store: st}, auth, st.Ping)
+	if err != nil {
+		return err
+	}
+	api := &http.Server{Addr: c.API.Address, Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: time.Minute, WriteTimeout: time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10}
+	mm := http.NewServeMux()
+	mm.Handle("GET /metrics", promhttp.Handler())
+	metrics := &http.Server{Addr: c.Metrics.Address, Handler: mm, ReadHeaderTimeout: 5 * time.Second}
+
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	var wg sync.WaitGroup
+	start := func(what string, fn func() error) {
+		wg.Go(func() {
+			if err := fn(); err != nil && !errors.Is(err, http.ErrServerClosed) && ctx.Err() == nil {
+				cancel(fmt.Errorf("%s: %w", what, err))
+			}
+		})
+	}
+	start("changes", func() error { state.Run(ctx); return nil })
+	start("agents", func() error { return g.Serve(l) })
+	start("API", func() error {
+		if c.API.CertFile != "" {
+			return api.ListenAndServeTLS(c.API.CertFile, c.API.KeyFile)
+		}
+		return api.ListenAndServe()
+	})
+	start("metrics", metrics.ListenAndServe)
+	slog.Info("started", "version", product.Version, "agents", c.Agents.Address, "api", c.API.Address, "names", strings.Join(c.Agents.Names, ","))
+	<-ctx.Done()
+	slog.Info("stopping")
+	// Agents hold their streams open for ever, so waiting for them makes no sense.
+	// They connect to another replica at once.
+	g.Stop()
+	sctx, scancel := context.WithTimeout(context.WithoutCancel(ctx), stopLimit)
+	defer scancel()
+	err = errors.Join(api.Shutdown(sctx), metrics.Shutdown(sctx))
+	wg.Wait()
+	if cause := context.Cause(ctx); !errors.Is(cause, context.Canceled) {
+		err = errors.Join(cause, err)
+	}
+	return err
+}
