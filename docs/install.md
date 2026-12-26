@@ -63,6 +63,7 @@ The server accepts only agents whose token is signed by a cluster that it knows.
 
 ```sh
 export KUBEKNOCK_SERVER="https://$NODE:30080" KUBEKNOCK_CA_FILE=/tmp/kubeknock.crt
+curl -sS -o /dev/null --retry 30 --retry-delay 1 --retry-connrefused --cacert "$KUBEKNOCK_CA_FILE" "$KUBEKNOCK_SERVER/"   # a new node port may take a moment
 export KUBEKNOCK_TOKEN="$(kubectl -n kubeknock get secret kubeknock-server-admin -o jsonpath='{.data.token}' | base64 -d)"
 kubectl get --raw /openid/v1/jwks > /tmp/jwks.json
 bin/kubeknock register -name "$CLUSTER" -jwks /tmp/jwks.json \

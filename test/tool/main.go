@@ -28,7 +28,7 @@ func check(err error) {
 func main() {
 	log.SetFlags(0)
 	if len(os.Args) < 2 {
-		log.Fatal("usage: tool serve|dial|stream|raw|enroll|scan|flood|flush|hook|bcrypt [flags]")
+		log.Fatal("usage: tool serve|dial|stream|bench|raw|enroll|scan|flood|flush|hook|bcrypt [flags]")
 	}
 	switch a := os.Args[2:]; os.Args[1] {
 	case "serve":
@@ -37,6 +37,8 @@ func main() {
 		dialMain(a)
 	case "stream":
 		streamMain(a)
+	case "bench":
+		benchMain(a)
 	case "raw":
 		rawMain(a)
 	case "enroll":
@@ -63,6 +65,7 @@ func serveMain(args []string) {
 	tcp := fs.String("tcp", "8080", "ports")
 	udp := fs.String("udp", "", "ports")
 	web := fs.String("http", "", "port for health checks")
+	quiet := fs.Bool("quiet", false, "do not print connections")
 	first := fs.String("first", "", "host:port to connect to before anything else")
 	check(fs.Parse(args))
 	if *first != "" {
@@ -97,7 +100,9 @@ func serveMain(args []string) {
 				check(err)
 				go func() {
 					defer c.Close()
-					fmt.Printf("tcp %s %s\n", p, c.RemoteAddr())
+					if !*quiet {
+						fmt.Printf("tcp %s %s\n", p, c.RemoteAddr())
+					}
 					fmt.Fprintln(c, c.RemoteAddr())
 					_, _ = io.Copy(c, c)
 				}()

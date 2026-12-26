@@ -34,6 +34,10 @@ leftovers)
     for f in /run/$NAME /var/lib/$NAME; do sudo test -e "$r$f" && echo "$n: $f"; done
   done
   sudo bpftool -j prog 2>/dev/null | jq -r '.[].name // empty' | grep '^kk_' || true;;
+drops) # packets that the queues of all pods lost since the pods started
+  for n in $(nodes); do r="$(root "$n")"
+    for p in $(sudo ls "$r/run/netns" 2>/dev/null); do sudo nsenter --net="$r/run/netns/$p" cat /proc/net/netfilter/nfnetlink_queue 2>/dev/null || true; done
+  done | awk '{ n += $6 + $7 } END { print n + 0 }';;
 cache-mode) for n in $(nodes); do sudo stat -c %a "$(root "$n")/var/lib/$NAME/rules"; done | sort -u;;
 wait-cni) # on every node
   for n in $(nodes); do
@@ -61,5 +65,5 @@ restart-node) # stops every container and clears the runtime state, as a reboot 
     sudo systemctl start k3s
   fi
   "$ROOT/hack/netguard.sh" cancel; wait_api;;
-*) die "usage: node.sh rules|leftovers|cache-mode|wait-cni TEXT|kill-agent|pause-agent|resume-agent|restart-k3s|restart-node";;
+*) die "usage: node.sh rules|leftovers|drops|cache-mode|wait-cni TEXT|kill-agent|pause-agent|resume-agent|restart-k3s|restart-node";;
 esac

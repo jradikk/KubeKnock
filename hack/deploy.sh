@@ -73,6 +73,8 @@ $K -n kubeknock-idp rollout status deployment/dex --timeout=180s >/dev/null
 # 3. The server.
 $H upgrade --install kubeknock-server "$ROOT/charts/server" -n kubeknock --reset-values -f "$T/values-server.yaml" "${SERVER[@]}" \
   --set "oidc.issuer=https://$node:30556/dex" --set "oidc.url=https://$node:30080" --set "agents.names={$node}" --wait --timeout 6m >/dev/null
+# The Pod is ready a moment before kube-proxy forwards the node port to it.
+curl -sS -o /dev/null -m 60 --retry 30 --retry-delay 1 --retry-connrefused --cacert "$STATE/$PROFILE/ca.crt" "https://$node:30080/" || die "the API does not answer"
 mode=daemonset; [ "$MODE" = sidecar ] && mode=sidecar
 connect() { # kubeconfig, name of the cluster, address of the server
   # 4. Register the cluster: the server accepts only tokens signed with these keys.

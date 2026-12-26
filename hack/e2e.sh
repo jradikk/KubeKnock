@@ -16,7 +16,7 @@ done; KUBECONFIG="${all%% *}"
 "$ROOT/hack/hostsnap.sh" save "$STATE/$PROFILE/e2e-before"
 (cd "$ROOT/ui" && PLAYWRIGHT_BROWSERS_PATH="$TOOLS/browsers" npx playwright install --only-shell chromium >/dev/null)
 cd "$ROOT/test/e2e"
-rc=0; go test -tags e2e -count=1 -timeout 40m -v "$@" . || rc=$?
+rc=0; go test -tags "${TAGS:-e2e}" -count=1 -timeout 40m -v "$@" . || rc=$?
 "$ROOT/hack/hostsnap.sh" save "$STATE/$PROFILE/e2e-after"
 "$ROOT/hack/hostsnap.sh" diff "$STATE/$PROFILE/e2e-before" "$STATE/$PROFILE/e2e-after" || { log "ERROR: the tests changed the host outside the pods"; rc=1; }
 exit $rc

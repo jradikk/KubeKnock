@@ -5,7 +5,7 @@ export PATH := $(CURDIR)/.tools/bin:$(CURDIR)/.tools/go/bin:$(PATH)
 
 VERSION ?= dev
 
-.PHONY: help verify setup-host tools check-host cluster-up cluster-down test lint generate ui images deploy e2e spike
+.PHONY: help verify setup-host tools check-host cluster-up cluster-down test lint generate ui images deploy e2e perf spike
 help: ## List the targets
 	@grep -hE '^[a-z0-9-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/' | expand -t 18
 setup-host: ## Install OS packages and add swap
@@ -27,7 +27,7 @@ lint: tools ## Check scripts, chart and test code
 	helm lint charts/agent --set cluster.name=lint,server.address=s:8443,server.caCert=x
 	helm lint charts/agent --set cluster.name=lint,server.address=s:8443,server.caCert=x,agentMode.default=sidecar
 	helm lint charts/server --set database.existingSecret=lint
-	go vet -tags e2e ./test/e2e
+	go vet -tags e2e,perf ./test/e2e
 generate: tools ## Regenerate the code from proto/
 	@hack/generate.sh
 ui: ## Build the web interface, which the server embeds
@@ -38,6 +38,8 @@ deploy: images ## Build the images and install the product into the cluster for 
 	@hack/deploy.sh $(PROFILE)
 e2e: ## Run the end-to-end tests against the installed product
 	@hack/e2e.sh $(PROFILE)
+perf: ## Measure the performance targets on a fresh cluster
+	@hack/perf.sh $(PROFILE)
 spike: tools ## Build the M0 spike
 	CGO_ENABLED=0 go build -o bin/m0 ./spike/m0
 verify: tools ## Run everything for every profile from nothing, then clean up
