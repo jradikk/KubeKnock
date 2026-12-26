@@ -1,0 +1,10 @@
+/.tools/
+/.state/
+/bin/
+/dist/
+node_modules/
+*.kubeconfig
+*.pem
+*.key
+*.crt
+*.tar

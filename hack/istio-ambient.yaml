@@ -1,0 +1,12 @@
+apiVersion: install.istio.io/v1alpha1
+kind: IstioOperator
+spec:
+  profile: ambient
+  values:
+    global:
+      platform: k3s
+    pilot:
+      resources:
+        requests:
+          cpu: 50m
+          memory: 128Mi

@@ -1,0 +1,15 @@
+# Cilium replaces kube-proxy here, which turns on its socket load balancer. This is
+# the hardest case for KubeKnock, because it can hide the Service address.
+kubeProxyReplacement: true
+k8sServicePort: 6443
+ipam:
+  mode: kubernetes
+ipv6:
+  enabled: true
+operator:
+  replicas: 1
+hubble:
+  enabled: false
+envoy:
+  enabled: false
+l7Proxy: false

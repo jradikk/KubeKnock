@@ -1,0 +1,34 @@
+# Shared helpers. Source this file; do not run it.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=hack/versions.env
+source "$ROOT/hack/versions.env"
+STATE="$ROOT/.state"
+TOOLS="$ROOT/.tools"
+export PATH="$TOOLS/bin:$TOOLS/go/bin:$PATH"
+# Never pick up a kubeconfig or context that belongs to someone else.
+unset KUBECONFIG
+export HELM_CACHE_HOME="$STATE/helm/cache" HELM_CONFIG_HOME="$STATE/helm/config" HELM_DATA_HOME="$STATE/helm/data"
+
+# Root-owned record of the cluster these scripts created on this machine.
+OWNER_FILE=/var/lib/kubeknock-test/owner.env
+PROFILES="flannel ambient cilium multinode multi airgap"
+
+log()  { printf '%s [%s] %s\n' "$(date +%H:%M:%S)" "$(basename "$0" .sh)" "$*" >&2; }
+die()  { log "ERROR: $*"; exit 1; }
+
+require_profile() {
+  case " $PROFILES " in *" ${1:-} "*) ;; *) die "PROFILE must be one of: $PROFILES" ;; esac
+}
+kubeconfig_for() { echo "$STATE/$1/kubeconfig"; }
+
+# Refuse to continue unless the live cluster carries the ID we wrote at creation.
+assert_owned() {
+  local profile=$1 kc id live
+  kc="$(kubeconfig_for "$profile")"
+  [ -s "$kc" ] || die "no kubeconfig for profile $profile; run make cluster-up"
+  id="$(sudo sed -n 's/^ID=//p' "$OWNER_FILE" 2>/dev/null || true)"
+  [ -n "$id" ] || die "no owner record at $OWNER_FILE: refusing to touch a cluster these scripts did not create"
+  live="$(kubectl --kubeconfig "$kc" -n kube-system get configmap kubeknock-test-owner -o jsonpath='{.data.id}' 2>/dev/null || true)"
+  [ "$live" = "$id" ] || die "cluster owner ID does not match $OWNER_FILE: refusing to touch it"
+}
