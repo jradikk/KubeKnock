@@ -8,7 +8,7 @@ import (
 const head = "apiVersion: kubeknock.io/v1alpha1\nkind: AgentConfig\ncluster: {name: c1, resolvers: [10.43.0.10]}\n"
 
 func TestParse(t *testing.T) {
-	c, err := parse([]byte(head + "defaults: {mode: restrictive}\nlogging: {level: all, aggregationInterval: 5s}\n"))
+	c, err := Parse([]byte(head + "defaults: {mode: restrictive}\nlogging: {level: all, aggregationInterval: 5s}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -18,11 +18,11 @@ func TestParse(t *testing.T) {
 	for _, bad := range []string{"defaults: {mode: strict}", "defaults: {onUnmatched: hold}", "typo: 1", "logging: {level: loud}", "logging: {aggregationInterval: 1ms}",
 		"cni: {onAgentUnavailable: maybe}", "datapath: {conntrackMarkMask: x}", "defaults: {failurePolicy: ajar}", "agent: {mode: other}",
 		"server: {address: 's:1'}", "server: {address: 's:1', caFile: a, tokenFile: b}\nagent: {rulesDir: /x}", "sync: {interval: 1h}", "defaults: {namespaceFailurePolicy: {a: maybe}}", "agent: {stateDir: /}", "agent: {stateDir: ''}", "agent: {stateDir: var/lib}", "agent: {stateDir: /var/lib/../..}"} {
-		if _, err := parse([]byte(head + bad)); err == nil {
+		if _, err := Parse([]byte(head + bad)); err == nil {
 			t.Errorf("accepted: %s", bad)
 		}
 	}
-	if _, err := parse([]byte(strings.Replace(head, "name: c1, ", "", 1))); err == nil {
+	if _, err := Parse([]byte(strings.Replace(head, "name: c1, ", "", 1))); err == nil {
 		t.Error("accepted a cluster without a name")
 	}
 }
@@ -35,6 +35,23 @@ func TestParseServer(t *testing.T) {
 	for _, bad := range []string{strings.Replace(good, "names: [x]", "names: []", 1), strings.Replace(good, "trustDomain: t\n", "", 1), good + "typo: 1\n", good + "api: {certFile: x}\n", strings.Replace(good, "ServerConfig", "AgentConfig", 1)} {
 		if _, err := parseServer([]byte(bad)); err == nil {
 			t.Errorf("accepted:\n%s", bad)
+		}
+	}
+}
+
+func TestAgentModes(t *testing.T) {
+	const server = "server: {address: \"s:1\", caFile: /ca, tokenFile: /t}\n"
+	base := head
+	c, err := Parse([]byte(base + server + "agent: {mode: daemonset, namespaceModes: {a: sidecar}}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Agent.ModeOf("a") != Sidecar || c.Agent.ModeOf("b") != DaemonSet {
+		t.Error(c.Agent)
+	}
+	for _, bad := range []string{server + "agent: {mode: other}\n", server + "agent: {namespaceModes: {a: other}}\n", "agent: {rulesDir: /r, namespaceModes: {a: sidecar}}\n"} {
+		if _, err := Parse([]byte(base + bad)); err == nil {
+			t.Errorf("accepted %q", bad)
 		}
 	}
 }

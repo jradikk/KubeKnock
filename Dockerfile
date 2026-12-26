@@ -3,6 +3,7 @@ FROM scratch AS agent
 ARG TARGETARCH
 COPY bin/linux-${TARGETARCH}/agent /agent
 COPY bin/linux-${TARGETARCH}/cni /usr/local/bin/cni-plugin
+COPY bin/linux-${TARGETARCH}/sidecar /sidecar
 ENTRYPOINT ["/agent"]
 
 FROM scratch AS server

@@ -16,6 +16,66 @@ helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
 {{- define "agent.controllerImage" -}}
 {{ with .Values.controller.image }}{{ .repository }}{{ if .digest }}@{{ .digest }}{{ else }}:{{ .tag | default $.Chart.AppVersion }}{{ end }}{{ end }}
 {{- end }}
+{{- /* Not empty if any namespace uses this mode. */ -}}
+{{- define "agent.sidecars" -}}
+{{- if or (eq .Values.agentMode.default "sidecar") (has "sidecar" (values .Values.agentMode.namespaces)) }}yes{{ end }}
+{{- end }}
+{{- define "agent.daemonset" -}}
+{{- if or (ne .Values.agentMode.default "sidecar") (has "daemonset" (values .Values.agentMode.namespaces)) }}yes{{ end }}
+{{- end }}
+{{- define "agent.sidecarNamespaces" -}}
+{{- $listed := list }}
+{{- range $ns, $mode := .Values.agentMode.namespaces }}
+{{- if and (eq $mode "sidecar") (or (eq $ns "kube-system") (eq $ns $.Release.Namespace)) }}
+{{- fail (printf "agentMode.namespaces: %s never gets sidecars" $ns) }}
+{{- end }}
+{{- if ne $mode $.Values.agentMode.default }}{{ $listed = append $listed $ns }}{{ end }}
+{{- end }}
+matchExpressions:
+  - key: kubernetes.io/metadata.name
+    {{- if eq .Values.agentMode.default "sidecar" }}
+    operator: NotIn
+    values: {{ concat (list "kube-system" .Release.Namespace) $listed | uniq | toJson }}
+    {{- else }}
+    operator: In
+    values: {{ $listed | toJson }}
+    {{- end }}
+{{- end }}
+{{- /* The settings that both kinds of agent share. */ -}}
+{{- define "agent.config" -}}
+apiVersion: {{ include "agent.apiVersion" . }}
+kind: AgentConfig
+cluster:
+  name: {{ required "cluster.name is required" .Values.cluster.name | quote }}
+  resolvers: {{ toJson .Values.cluster.resolvers }}
+agent:
+  mode: {{ .Values.agentMode.default }}
+  namespaceModes: {{ toJson .Values.agentMode.namespaces }}
+  {{- if .Values.server.address }}
+  {{- if or .Values.rules .Values.existingRulesConfigMap }}
+  {{- fail "rules and existingRulesConfigMap cannot be used with server.address" }}
+  {{- end }}
+server:
+  address: {{ .Values.server.address | quote }}
+  caFile: /etc/server-ca/ca.crt
+  tokenFile: /var/run/secrets/server/token
+sync:
+  interval: {{ .Values.server.syncInterval }}
+  {{- else }}
+  rulesDir: /etc/rules
+  {{- end }}
+defaults:
+  mode: {{ .Values.defaults.mode }}
+  onUnmatched: {{ .Values.defaults.onUnmatched | quote }}
+  failurePolicy: {{ .Values.defaults.failurePolicy }}
+  namespaceFailurePolicy: {{ toJson .Values.defaults.namespaceFailurePolicy }}
+hold: {{ toJson .Values.hold }}
+datapath:
+  conntrackMarkMask: {{ .Values.datapath.conntrackMarkMask | quote }}
+logging:
+  level: {{ .Values.logging.level }}
+  aggregationInterval: {{ .Values.logging.aggregationInterval }}
+{{- end }}
 {{- define "agent.serverMounts" -}}
 - name: server-ca
   mountPath: /etc/server-ca

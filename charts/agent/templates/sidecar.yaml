@@ -1,0 +1,112 @@
+{{- if include "agent.sidecars" . }}
+{{- if not .Values.server.address }}
+{{- fail "agentMode sidecar needs server.address: only a server can tell a sidecar who its peers are" }}
+{{- end }}
+{{- $name := printf "%s-webhook" (include "agent.name" .) }}
+{{- $ca := .Values.sidecar.webhook.caCert }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "agent.name" . }}-sidecar
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "agent.labels" . | nindent 4 }}
+data:
+  template.yaml: |-
+    image: {{ include "agent.image" . | quote }}
+    pullPolicy: {{ .Values.image.pullPolicy }}
+    resources: {{ toJson .Values.sidecar.resources }}
+    config: |
+      {{- include "agent.config" . | nindent 6 }}
+---
+{{- if .Values.sidecar.webhook.existingSecret }}
+{{- $ca = required "sidecar.webhook.caCert is required with existingSecret" $ca }}
+{{- else }}
+{{- $old := lookup "v1" "Secret" .Release.Namespace $name }}
+{{- $data := dict }}
+{{- if $old }}
+{{- $data = $old.data }}
+{{- else }}
+{{- $root := genCA (printf "%s root" $name) 3650 }}
+{{- $dns := printf "%s.%s.svc" $name .Release.Namespace }}
+{{- $cert := genSignedCert $dns nil (list $dns) 3650 $root }}
+{{- $data = dict "tls.crt" (b64enc $cert.Cert) "tls.key" (b64enc $cert.Key) "ca.crt" (b64enc $root.Cert) }}
+{{- end }}
+{{- $ca = index $data "ca.crt" | b64dec }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "agent.labels" . | nindent 4 }}
+type: kubernetes.io/tls
+data: {{- toYaml $data | nindent 2 }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "agent.labels" . | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/name: {{ .Chart.Name }}-controller
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: webhook
+      port: 443
+      targetPort: webhook
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: {{ include "agent.name" . }}-{{ .Release.Namespace }}
+  labels: {{- include "agent.labels" . | nindent 4 }}
+webhooks:
+  - name: inject.{{ include "agent.apiVersion" . | dir }}
+    admissionReviewVersions: [v1]
+    sideEffects: None
+    # A pod must not start without its agent because the controller is away.
+    failurePolicy: Fail
+    # Again if a later webhook adds containers, because the agent must be the first.
+    reinvocationPolicy: IfNeeded
+    timeoutSeconds: 10
+    clientConfig:
+      service:
+        name: {{ $name }}
+        namespace: {{ .Release.Namespace }}
+        path: /mutate
+      caBundle: {{ b64enc $ca }}
+    namespaceSelector: {{- include "agent.sidecarNamespaces" . | nindent 6 }}
+    rules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [pods]
+        scope: Namespaced
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: {{ include "agent.name" . }}-{{ .Release.Namespace }}
+  labels: {{- include "agent.labels" . | nindent 4 }}
+webhooks:
+  - name: check.{{ include "agent.apiVersion" . | dir }}
+    admissionReviewVersions: [v1]
+    sideEffects: None
+    failurePolicy: Fail
+    timeoutSeconds: 10
+    clientConfig:
+      service:
+        name: {{ $name }}
+        namespace: {{ .Release.Namespace }}
+        path: /validate
+      caBundle: {{ b64enc $ca }}
+    namespaceSelector: {{- include "agent.sidecarNamespaces" . | nindent 6 }}
+    rules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+        scope: Namespaced
+{{- end }}

@@ -1,9 +1,6 @@
 package main
 
 import (
-	"context"
-	"kubeknock/internal/hold"
-	"log/slog"
 	"net/http"
 	"time"
 
@@ -11,9 +8,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
-	"kubeknock/internal/eventlog"
+	"kubeknock/internal/hold"
 	"kubeknock/internal/node"
-	"kubeknock/internal/ocsf"
 	"kubeknock/internal/product"
 	"kubeknock/internal/rules"
 )
@@ -92,59 +88,4 @@ func flag01(b bool) float64 {
 		return 1
 	}
 	return 0
-}
-
-// sink writes events in the background, so that a slow log collector never delays
-// a connection.
-type sink struct {
-	w  *ocsf.Writer
-	m  *metrics
-	ch chan *ocsf.Event
-}
-
-func newSink(w *ocsf.Writer, m *metrics) *sink {
-	return &sink{w, m, make(chan *ocsf.Event, eventBuffer)}
-}
-
-func (s *sink) add(e *ocsf.Event) {
-	select {
-	case s.ch <- e:
-	default:
-		s.m.dropped.Inc()
-	}
-}
-
-func (s *sink) write(e *ocsf.Event) {
-	if err := s.w.Write(e); err != nil {
-		s.m.dropped.Inc()
-		slog.Error("cannot write an event", "error", err)
-	}
-}
-
-func (s *sink) run(ctx context.Context, log *eventlog.Logger, interval time.Duration) error {
-	t := time.NewTicker(max(interval/10, time.Second))
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case e := <-s.ch:
-			s.write(e)
-		case now := <-t.C:
-			log.Flush(now, false)
-		}
-	}
-}
-
-// close writes what is left. Nothing else may use the sink any more.
-func (s *sink) close(log *eventlog.Logger) {
-	s.drain()
-	log.Flush(time.Now(), true)
-	s.drain()
-}
-
-func (s *sink) drain() {
-	for len(s.ch) > 0 {
-		s.write(<-s.ch)
-	}
 }

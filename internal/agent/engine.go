@@ -17,6 +17,7 @@ import (
 	"kubeknock/internal/ocsf"
 	"kubeknock/internal/packet"
 	"kubeknock/internal/policy"
+	"kubeknock/internal/product"
 	"kubeknock/internal/rules"
 )
 
@@ -45,6 +46,8 @@ type Settings struct {
 	Stats     *hold.Attempts
 	Resolvers []netip.Addr
 	DNSGrace  time.Duration
+	// Own recognises the connections of the agent itself, if it runs inside the pod.
+	Own func(protocol uint8, local netip.AddrPort) bool
 	// Unenforced namespaces are permissive unless a rule file sets the mode of the
 	// namespace, or of a workload in it, explicitly.
 	Unenforced []string
@@ -278,6 +281,9 @@ func (x *PodEngine) peer(c *datapath.Connection) (rules.Peer, bool) {
 // exempt returns the name of the built-in rule that allows the connection.
 func (x *PodEngine) exempt(v *view, c *datapath.Connection) string {
 	src, dst := c.Src.Addr().Unmap(), c.Dst.Addr().Unmap()
+	if !c.Ingress && x.e.set.Own != nil && x.e.set.Own(c.Protocol, c.Src) {
+		return product.Slug()
+	}
 	if c.Loopback && x.own(v, src) && x.own(v, dst) {
 		return policy.Loopback
 	}

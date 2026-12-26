@@ -16,7 +16,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes"
 	corelisters "k8s.io/client-go/listers/core/v1"
@@ -25,6 +24,7 @@ import (
 	"k8s.io/client-go/tools/cache"
 	"k8s.io/client-go/util/workqueue"
 
+	"kubeknock/internal/inject"
 	"kubeknock/internal/inventory"
 	"kubeknock/internal/rules"
 )
@@ -58,16 +58,18 @@ type Source struct {
 	slices  discoverylisters.EndpointSliceLister
 	synced  []cache.InformerSynced
 	queue   workqueue.TypedRateLimitingInterface[item]
+	modeOf  func(namespace string) string
 
 	mu     sync.Mutex
 	uids   map[item]string           // the UID stored for a pod name
 	owners map[string]rules.Workload // resolved controllers
 }
 
-// New returns a source. Nothing happens until Run.
-func New(client kubernetes.Interface, meta metadata.Interface, inv *inventory.Store) (*Source, error) {
+// New returns a source. Nothing happens until Run. modeOf returns the agent mode of
+// a namespace.
+func New(client kubernetes.Interface, meta metadata.Interface, inv *inventory.Store, modeOf func(namespace string) string) (*Source, error) {
 	f := informers.NewSharedInformerFactoryWithOptions(client, 0, informers.WithTransform(trim))
-	s := &Source{inv: inv, meta: meta, factory: f,
+	s := &Source{inv: inv, meta: meta, factory: f, modeOf: modeOf,
 		pods: f.Core().V1().Pods().Lister(), svcs: f.Core().V1().Services().Lister(), nodes: f.Core().V1().Nodes().Lister(),
 		slices: f.Discovery().V1().EndpointSlices().Lister(),
 		queue:  workqueue.NewTypedRateLimitingQueue(workqueue.NewTypedItemExponentialFailureRateLimiter[item](50*time.Millisecond, 30*time.Second)),
@@ -111,10 +113,15 @@ func trim(o any) (any, error) {
 		for _, l := range [][]corev1.Container{v.Spec.Containers, v.Spec.InitContainers} {
 			for i := range l {
 				c := &l[i]
-				l[i] = corev1.Container{Name: c.Name, Ports: c.Ports, LivenessProbe: c.LivenessProbe, ReadinessProbe: c.ReadinessProbe, StartupProbe: c.StartupProbe}
+				l[i] = corev1.Container{Name: c.Name, Ports: c.Ports, LivenessProbe: c.LivenessProbe, ReadinessProbe: c.ReadinessProbe, StartupProbe: c.StartupProbe,
+					RestartPolicy: c.RestartPolicy, SecurityContext: c.SecurityContext}
 			}
 		}
-		v.Spec = corev1.PodSpec{Containers: v.Spec.Containers, InitContainers: v.Spec.InitContainers, NodeName: v.Spec.NodeName,
+		for i := range v.Spec.EphemeralContainers {
+			c := &v.Spec.EphemeralContainers[i].EphemeralContainerCommon
+			*c = corev1.EphemeralContainerCommon{Name: c.Name, SecurityContext: c.SecurityContext}
+		}
+		v.Spec = corev1.PodSpec{Containers: v.Spec.Containers, InitContainers: v.Spec.InitContainers, EphemeralContainers: v.Spec.EphemeralContainers, NodeName: v.Spec.NodeName,
 			ServiceAccountName: v.Spec.ServiceAccountName, HostNetwork: v.Spec.HostNetwork}
 		v.Status = corev1.PodStatus{Phase: v.Status.Phase, PodIP: v.Status.PodIP, PodIPs: v.Status.PodIPs}
 	case *corev1.Node:
@@ -214,12 +221,14 @@ func (s *Source) FetchPod(ctx context.Context, client kubernetes.Interface, name
 
 func (s *Source) convert(ctx context.Context, p *corev1.Pod) (*inventory.Pod, error) {
 	out := &inventory.Pod{UID: string(p.UID), Namespace: p.Namespace, Name: p.Name, Node: p.Spec.NodeName, ServiceAccount: p.Spec.ServiceAccountName,
-		Labels: p.Labels, HostNetwork: p.Spec.HostNetwork, ProbePorts: probePorts(&p.Spec)}
+		Labels: p.Labels, HostNetwork: p.Spec.HostNetwork, ProbePorts: inject.ProbePorts(&p.Spec)}
 	for _, a := range p.Status.PodIPs {
 		if ip, err := netip.ParseAddr(a.IP); err == nil {
 			out.IPs = append(out.IPs, ip.Unmap())
 		}
 	}
+	mode := s.modeOf(p.Namespace)
+	out.Sidecar, out.Unenforceable = inject.Protects(mode, p), inject.Problem(mode, p)
 	w, err := s.workload(ctx, p)
 	out.Workload = w
 	return out, err
@@ -272,45 +281,6 @@ func (s *Source) workload(ctx context.Context, p *corev1.Pod) (rules.Workload, e
 	s.owners[k] = w
 	s.mu.Unlock()
 	return w, nil
-}
-
-// probePorts lists the TCP ports that the kubelet probes.
-func probePorts(spec *corev1.PodSpec) (out []uint16) {
-	for _, l := range [][]corev1.Container{spec.InitContainers, spec.Containers} {
-		for i := range l {
-			c := &l[i]
-			for _, p := range []*corev1.Probe{c.LivenessProbe, c.ReadinessProbe, c.StartupProbe} {
-				if p == nil {
-					continue
-				}
-				var port int32
-				switch {
-				case p.HTTPGet != nil && p.HTTPGet.Host == "": // with a host set, the probe goes elsewhere
-					port = portNumber(c, p.HTTPGet.Port)
-				case p.TCPSocket != nil && p.TCPSocket.Host == "":
-					port = portNumber(c, p.TCPSocket.Port)
-				case p.GRPC != nil:
-					port = p.GRPC.Port
-				}
-				if port > 0 && port <= 65535 && !slices.Contains(out, uint16(port)) {
-					out = append(out, uint16(port))
-				}
-			}
-		}
-	}
-	return out
-}
-
-func portNumber(c *corev1.Container, p intstr.IntOrString) int32 {
-	if p.Type == intstr.Int {
-		return p.IntVal
-	}
-	for _, x := range c.Ports {
-		if x.Name == p.StrVal {
-			return x.ContainerPort
-		}
-	}
-	return int32(p.IntValue()) // a number written as text, or 0
 }
 
 func (s *Source) syncService(i item) error {

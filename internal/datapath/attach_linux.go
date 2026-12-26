@@ -58,6 +58,9 @@ type pod struct {
 // InNamespace runs fn on a thread that has entered the network namespace. The
 // thread ends with the call, so no other goroutine can run in that namespace.
 func InNamespace(nsFD int, fn func() error) error {
+	if isOwn(nsFD) { // a sidecar, which may not change namespaces
+		return fn()
+	}
 	errc := make(chan error, 1)
 	go func() {
 		runtime.LockOSThread()
@@ -68,6 +71,12 @@ func InNamespace(nsFD int, fn func() error) error {
 		errc <- fn()
 	}()
 	return <-errc
+}
+
+// isOwn reports whether the descriptor is the network namespace of this process.
+func isOwn(nsFD int) bool {
+	var a, b unix.Stat_t
+	return unix.Fstat(nsFD, &a) == nil && unix.Stat("/proc/self/ns/net", &b) == nil && a.Ino == b.Ino && a.Dev == b.Dev
 }
 
 // Attach implements Attacher.
@@ -101,7 +110,11 @@ func (a *NFTables) Attach(nsFD int, m Mode, h Handler) (Pod, error) {
 }
 
 func (p *pod) open() (err error) {
-	if p.nl, err = nftables.New(nftables.WithNetNSFd(p.ns), nftables.AsLasting()); err != nil {
+	opts := []nftables.ConnOption{nftables.AsLasting()}
+	if !isOwn(p.ns) {
+		opts = append(opts, nftables.WithNetNSFd(p.ns))
+	}
+	if p.nl, err = nftables.New(opts...); err != nil {
 		return err
 	}
 	if p.diag, err = sockdiag.Open(); err != nil {

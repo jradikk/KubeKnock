@@ -9,7 +9,8 @@ Last update: 2026-12-26
 | M2 | Written, with unit tests: server, API, controller, enrolment, rule sync, agent integration, both charts, end-to-end tests. **Not run on a cluster yet.** To do: the `multi` profile test |
 | M3 | Written, with unit tests: holding, requests, approvals, command line client, end-to-end tests. **Not run on a cluster yet** |
 | M4 | Written, with unit tests: login through OIDC, roles, statistics, suggestions, webhooks, exemptions, the UI. The browser tests pass against a server with sample data. The tests for a deployed server are written. **Not run on a cluster yet** |
-| M5, M6 | Not started |
+| M5 | Written, with unit tests: sidecar agent, injection webhooks, chart. To do: the end-to-end tests in sidecar mode. **Not run on a cluster yet** |
+| M6 | Not started |
 
 ## Next steps
 

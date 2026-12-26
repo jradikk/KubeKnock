@@ -63,6 +63,9 @@ spec:
         app.kubernetes.io/instance: {{ .Release.Name }}
       annotations:
         checksum/config: {{ list .Values.cluster .Values.server | toJson | sha256sum }}
+        {{- if include "agent.sidecars" . }}
+        checksum/sidecar: {{ list .Values.agentMode .Values.sidecar .Values.image .Values.defaults .Values.hold .Values.datapath .Values.logging | toJson | sha256sum }}
+        {{- end }}
     spec:
       serviceAccountName: {{ include "agent.name" . }}-controller
       {{- with .Values.imagePullSecrets }}
@@ -86,6 +89,11 @@ spec:
             - -ca-file=/etc/server-ca/ca.crt
             - -token-file=/var/run/secrets/server/token
             - -metrics=:{{ .Values.controller.port }}
+            {{- if include "agent.sidecars" . }}
+            - -sidecar=/etc/sidecar/template.yaml
+            - -webhook=:{{ .Values.sidecar.webhook.port }}
+            - -webhook-certs=/etc/webhook
+            {{- end }}
           env:
             - name: GOMEMLIMIT
               valueFrom:
@@ -94,6 +102,10 @@ spec:
           ports:
             - name: metrics
               containerPort: {{ .Values.controller.port }}
+            {{- if include "agent.sidecars" . }}
+            - name: webhook
+              containerPort: {{ .Values.sidecar.webhook.port }}
+            {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -111,6 +123,25 @@ spec:
               port: metrics
             periodSeconds: 5
           resources: {{- toYaml .Values.controller.resources | nindent 12 }}
-          volumeMounts: {{- include "agent.serverMounts" . | nindent 12 }}
-      volumes: {{- include "agent.serverVolumes" . | nindent 8 }}
+          volumeMounts:
+            {{- include "agent.serverMounts" . | nindent 12 }}
+            {{- if include "agent.sidecars" . }}
+            - name: sidecar
+              mountPath: /etc/sidecar
+              readOnly: true
+            - name: webhook
+              mountPath: /etc/webhook
+              readOnly: true
+            {{- end }}
+      volumes:
+        {{- include "agent.serverVolumes" . | nindent 8 }}
+        {{- if include "agent.sidecars" . }}
+        - name: sidecar
+          configMap:
+            name: {{ include "agent.name" . }}-sidecar
+        - name: webhook
+          secret:
+            secretName: {{ .Values.sidecar.webhook.existingSecret | default (printf "%s-webhook" (include "agent.name" .)) }}
+            defaultMode: 0440
+        {{- end }}
 {{- end }}

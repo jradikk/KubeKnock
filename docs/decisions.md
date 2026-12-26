@@ -97,3 +97,21 @@ Choices made while building KubeKnock that the specification left open, and smal
 **46. The approval queue is live by asking every 2 s.** This works through every proxy and needs no second protocol. The release of a held connection does not depend on it.
 
 **47. The bootstrap administrator can log in to the UI with the token**, which is then kept in the same protected cookie, for 8 hours at most.
+
+**48. The agent mode is a setting of the managed cluster's chart**, `agentMode.default` with exceptions per namespace in `agentMode.namespaces`. It decides what is installed, so it cannot come from the server. If nothing uses the DaemonSet, the chart does not install it, and nothing privileged runs on the nodes. A pod changes over when it is created again.
+
+**49. Sidecars need a server.** A sidecar must not read all pods from the Kubernetes API, because the application could use the same rights. The server sends it its own pod, the peers that its rules name, and the Services of its DNS resolvers. For attempts that a sidecar reports, the server looks up the peer itself.
+
+**50. `kube-system` and KubeKnock's own namespace never get sidecars.** The webhook would otherwise stop the cluster and itself from starting. With `agentMode.default: sidecar`, pods there are shown as not protected.
+
+**51. If the injector is not reachable, no pod starts in sidecar namespaces** (`failurePolicy: Fail`). Otherwise a pod could start without protection. Other namespaces are not affected.
+
+**52. The injector always writes its own container.** A pod that already brings one with that name gets it replaced. A second webhook, which runs last, refuses pods whose agent was changed or whose containers mount the agent's volumes. In a running pod, the image of the agent cannot be changed.
+
+**53. A sidecar knows its own connections by their local port**, which it reserves before it connects. User, mark and destination prove nothing in a network namespace that the application shares.
+
+**54. In an ambient mesh, a sidecar recognises ztunnel by its ports, once, before the application starts.** The annotation of the pod is not used, because the author of the pod can write it. Two limits follow. After a restart of ztunnel, an application that opens these three ports first is taken for the proxy. And a pod that joins the mesh while it runs has to be created again.
+
+**55. An application waits at most 10 s for the first rules from the server**, then starts with the default mode of the cluster, as under the DaemonSet. If the packet rules cannot be loaded at all, it does not start.
+
+**56. Containers with `NET_ADMIN`, `SYS_ADMIN` or `privileged` in a pod with a sidecar are reported, not refused.** They can remove the rules. Debug containers count too. Refusing them is the job of an admission policy.

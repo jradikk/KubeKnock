@@ -25,6 +25,7 @@ lint: tools ## Check scripts, chart and test code
 	shellcheck -S warning -e SC1091,SC2024,SC2148,SC2164 hack/*.sh
 	helm lint charts/agent --set cluster.name=lint
 	helm lint charts/agent --set cluster.name=lint,server.address=s:8443,server.caCert=x
+	helm lint charts/agent --set cluster.name=lint,server.address=s:8443,server.caCert=x,agentMode.default=sidecar
 	helm lint charts/server --set database.existingSecret=lint
 	go vet -tags e2e ./test/e2e
 generate: tools ## Regenerate the code from proto/

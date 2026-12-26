@@ -16,6 +16,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	metafake "k8s.io/client-go/metadata/fake"
 
+	"kubeknock/internal/config"
 	"kubeknock/internal/inventory"
 	"kubeknock/internal/rules"
 )
@@ -58,7 +59,7 @@ func TestSource(t *testing.T) {
 	objs = append(objs, &metav1.PartialObjectMetadata{TypeMeta: metav1.TypeMeta{APIVersion: "apps/v1", Kind: "ReplicaSet"},
 		ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "web-abc", UID: "uid-x", OwnerReferences: owned("Deployment", "apps/v1", "web")}})
 	inv := inventory.New()
-	src, err := New(client, metafake.NewSimpleMetadataClient(scheme, objs...), inv)
+	src, err := New(client, metafake.NewSimpleMetadataClient(scheme, objs...), inv, func(string) string { return config.DaemonSet })
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -12,7 +11,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -33,7 +31,6 @@ import (
 	"kubeknock/internal/datapath"
 	"kubeknock/internal/eventlog"
 	agentv1 "kubeknock/internal/gen/agent/v1"
-	"kubeknock/internal/hold"
 	"kubeknock/internal/inventory"
 	"kubeknock/internal/kube"
 	"kubeknock/internal/link"
@@ -41,7 +38,6 @@ import (
 	"kubeknock/internal/ocsf"
 	"kubeknock/internal/policy"
 	"kubeknock/internal/product"
-	"kubeknock/internal/rules"
 )
 
 const (
@@ -49,9 +45,6 @@ const (
 	// needs hostPID for the network namespaces anyway, so this saves a mount of /.
 	hostRoot    = "/proc/1/root"
 	pluginPath  = "/usr/local/bin/cni-plugin" // in our image
-	eventBuffer = 8192
-	dnsGrace    = 60 * time.Second
-	maxStats    = 50_000 // groups of connections that wait to be reported
 	policyPoll  = 2 * time.Second
 	stuckAfter  = 90 * time.Second // the manager makes a pass at least every 15 s
 )
@@ -65,31 +58,6 @@ func detachedMark() string { return hostRoot + "/var/lib/" + product.Slug() + "/
 // cacheFile holds the last rules from the server, for a start without it.
 func cacheFile(c *config.Agent) string {
 	return filepath.Join(hostRoot, c.Agent.StateDir, "rules")
-}
-
-const sweepEvery = 2 * time.Second
-
-func every(ctx context.Context, d time.Duration, fn func()) {
-	t := time.NewTicker(d)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			fn()
-		}
-	}
-}
-
-func failOpen(c *config.Agent) func(string) bool {
-	return func(ns string) bool {
-		p, ok := c.Defaults.NamespaceFailurePolicy[ns]
-		if !ok {
-			p = c.Defaults.FailurePolicy
-		}
-		return p == "open"
-	}
 }
 
 func detached() bool { _, err := os.Stat(detachedMark()); return err == nil }
@@ -172,45 +140,35 @@ func run(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	resolvers := c.Cluster.Resolvers
-	if len(resolvers) == 0 {
-		if resolvers, err = resolversFrom("/etc/resolv.conf"); err != nil {
-			return err
-		}
+	set, err := agent.NewSettings(c, config.DaemonSet)
+	if err != nil {
+		return err
 	}
-	slog.Info("starting", "version", product.Version, "node", e.node, "cluster", c.Cluster.Name, "resolvers", resolvers, "rules", len(pol.Rules))
+	set.Unenforced = []string{"kube-system", e.namespace}
+	slog.Info("starting", "version", product.Version, "node", e.node, "cluster", c.Cluster.Name, "resolvers", set.Resolvers, "rules", len(pol.Rules))
 
 	m := newMetrics()
-	events := newSink(&ocsf.Writer{Product: product.Name, Out: os.Stdout}, m)
-	log := eventlog.New(c.Level, c.Logging.AggregationInterval.Duration, events.add)
+	events := eventlog.NewSink(&ocsf.Writer{Product: product.Name, Out: os.Stdout}, m.dropped.Inc)
+	log := eventlog.New(c.Level, c.Logging.AggregationInterval.Duration, events.Add)
 	inv := inventory.New()
 	mesh := node.NewMesh(inv, e.node, c.Mesh.Namespace, c.Mesh.DaemonSet, hostRoot+"/sys/fs/cgroup")
-	var held *hold.Table
-	var attempts, stats *hold.Attempts
-	if c.Server.Address != "" {
-		stats = hold.NewAttempts(hold.MaxPending)
-		stats.Total = maxStats
+	if set.Held != nil {
+		m.holding(set.Held)
 	}
-	if c.Defaults.OnUnmatched == rules.OnUnmatchedHold {
-		held = hold.NewTable(hold.Limits{PerPod: c.Hold.MaxPerPod, PerNode: c.Hold.MaxPerNode, TCPAge: c.Hold.PacketMaxAge.TCP.Duration, UDPAge: c.Hold.PacketMaxAge.UDP.Duration}, time.Now)
-		attempts = hold.NewAttempts(hold.MaxPending)
-		m.holding(held)
-	}
-	eng := agent.NewEngine(agent.Settings{Held: held, Attempts: attempts, Stats: stats, Cluster: c.Cluster.Name, AgentMode: c.Agent.Mode, DefaultMode: c.Defaults.Mode, OnUnmatched: c.Defaults.OnUnmatched,
-		FailOpen: failOpen(c), Resolvers: resolvers, DNSGrace: dnsGrace, Unenforced: []string{"kube-system", e.namespace}}, inv, log, mesh, m, time.Now)
+	eng := agent.NewEngine(set, inv, log, mesh, m, time.Now)
 	eng.SetPolicy(pol)
 	m.policy(len(pol.Rules), nil)
 	if err := setNodeAddrs(eng); err != nil {
 		return err
 	}
-	src, err := kube.New(client, meta, inv)
+	src, err := kube.New(client, meta, inv, c.Agent.ModeOf)
 	if err != nil {
 		return err
 	}
 	var lastPass atomic.Int64
 	var status atomic.Pointer[node.Status]
 	mgr := node.NewManager(node.Config{Node: e.node, Inventory: inv, Engine: eng, Attacher: att, Finder: rt,
-		Skip:        func(*inventory.Pod) bool { return false },
+		Skip:        func(p *inventory.Pod) bool { return p.Sidecar },
 		Unprotected: func(uid string) bool { return cniapi.TakeUnprotected(hostRoot+socketPath(), uid) },
 		Fetch: func(ctx context.Context, ns, name string) (*inventory.Pod, error) {
 			return src.FetchPod(ctx, client, ns, name)
@@ -239,7 +197,7 @@ func run(ctx context.Context, path string) error {
 				m.policy(len(s.Policy.Rules), nil)
 				slog.Info("rules loaded", "revision", s.Revision, "rules", len(s.Policy.Rules), "modes", len(s.Policy.Modes))
 			},
-			Connected: func(up bool) { m.server(up, creds.Expires()) }, Attempts: attempts, Stats: stats}
+			Connected: func(up bool) { m.server(up, creds.Expires()) }, Attempts: set.Attempts, Stats: set.Stats}
 		if found, err := syncer.LoadCache(); err != nil {
 			slog.Error("the saved rules cannot be read", "error", err)
 		} else if !found {
@@ -261,7 +219,7 @@ func run(ctx context.Context, path string) error {
 	}
 	healthy := func() bool { return time.Since(time.Unix(lastPass.Load(), 0)) < stuckAfter }
 	start("metrics", func() error { return serveHTTP(ctx, c.Metrics.Address, m, healthy) })
-	start("events", func() error { return events.run(ctx, log, c.Logging.AggregationInterval.Duration) })
+	start("events", func() error { return events.Run(ctx, log, c.Logging.AggregationInterval.Duration) })
 	start("detach", func() error {
 		for t := time.NewTicker(time.Second); ; {
 			select {
@@ -277,8 +235,8 @@ func run(ctx context.Context, path string) error {
 	if syncer != nil { // before the inventory, so that the rules are there when pods are attached
 		start("server", func() error { syncer.Run(ctx); return nil })
 	}
-	if held != nil {
-		start("held connections", func() error { every(ctx, sweepEvery, held.Sweep); return nil })
+	if set.Held != nil {
+		start("held connections", func() error { set.Held.Run(ctx); return nil })
 	}
 	uninstalled := watchUninstall(ctx, client, e)
 	ready := make(chan struct{})
@@ -316,7 +274,7 @@ func run(ctx context.Context, path string) error {
 	if uninstall {
 		err = errors.Join(err, link.RemoveCache(cacheFile(c)), os.RemoveAll(filepath.Dir(detachedMark())))
 	}
-	events.close(log)
+	events.Close(log)
 	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
 		err = errors.Join(cause, err)
 	}
@@ -462,25 +420,6 @@ func setNodeAddrs(eng *agent.Engine) error {
 	}
 	eng.SetNodeAddrs(out)
 	return nil
-}
-
-func resolversFrom(path string) (out []netip.Addr, err error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	for s := bufio.NewScanner(f); s.Scan(); {
-		if w := strings.Fields(s.Text()); len(w) > 1 && w[0] == "nameserver" {
-			if a, err := netip.ParseAddr(w[1]); err == nil {
-				out = append(out, a.Unmap())
-			}
-		}
-	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("no DNS server in %s; set cluster.resolvers", path)
-	}
-	return out, nil
 }
 
 // loadPolicy also returns a checksum of the files, to notice changes cheaply.

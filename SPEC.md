@@ -80,7 +80,7 @@ All connections are opened by the agent or controller towards the server. The se
 
 ## 4. Agent deployment modes
 
-The user picks a mode per cluster and can override it per namespace. A pod is handled by exactly one agent. The controller decides which and records it in the inventory. If both could apply, the sidecar wins and the node agent skips that pod.
+The user picks a mode per cluster and can override it per namespace. A pod is handled by exactly one agent. The controller reports which in the inventory. In a namespace of the sidecar mode, the node agent skips the pods that really have a sidecar. The mode is set in the values of the chart, because it decides what is installed: without any namespace of the DaemonSet mode, there is no DaemonSet. Pods change over when they are created again. Sidecars need a server. `kube-system` and KubeKnock's own namespace never get them.
 
 | | DaemonSet | Sidecar |
 |---|---|---|
@@ -91,7 +91,7 @@ The user picks a mode per cluster and can override it per namespace. A pod is ha
 | Resistance to a compromised app | Stronger: the agent is outside the pod | Weaker: shares the network namespace |
 | Needs node access | Yes | No |
 
-The sidecar must be the first init container. The webhook enforces the order and reports init containers it cannot precede. `NET_ADMIN` and `NET_RAW` conflict with the baseline Pod Security Standard, so the docs must cover the required exceptions, including one for Kyverno. Serverless node platforms that forbid `NET_ADMIN` are unsupported.
+The sidecar must be the first init container. The webhook enforces the order and reports init containers it cannot precede. It replaces a forged agent, and a second webhook refuses a pod whose agent was changed or whose containers mount the agent's volumes. While the webhook is not reachable, no pod starts in sidecar namespaces. The application waits up to 10 s for the first rules. `NET_ADMIN` and `NET_RAW` conflict with the baseline Pod Security Standard, so the docs must cover the required exceptions, including one for Kyverno. Serverless node platforms that forbid `NET_ADMIN` are unsupported.
 
 ### Startup race
 
@@ -192,6 +192,8 @@ The ztunnel proxy uses sockets inside the pod's network namespace, so the agent 
 - **Do not trust Istio's packet mark alone** to recognise ztunnel, because an app with `NET_RAW` can set it. Confirm the socket's owner by cgroup, or require that protected pods drop `NET_RAW` and `NET_ADMIN`.
 
 M0 confirmed these points; see `docs/m0-report.md`. Sidecar-mode Istio needs the same treatment for Envoy.
+
+A sidecar cannot see the control groups of other pods. It recognises ztunnel once, before the application starts, as the one process that listens on ports 15001, 15006 and 15008. Two limits follow: after a restart of ztunnel, an application that opens all three ports first is taken for the proxy, and a pod that joins the mesh while it runs has to be created again.
 
 ### 5.5 Process attribution
 

@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -37,10 +38,13 @@ const (
 type Config struct {
 	Address   string
 	CAFile    string // the server is never trusted without it
+	CA        []byte // instead of CAFile, as PEM
 	TokenFile string // a projected ServiceAccount token, read again for each use
 	Cluster   string
 	Role      agentv1.Role
 	Now       func() time.Time
+	// Dial replaces the usual way to connect. It gets the host name.
+	Dial func(ctx context.Context, address string) (net.Conn, error)
 }
 
 // Credentials gets a certificate and renews it. The private key never leaves this
@@ -59,16 +63,18 @@ func NewCredentials(c Config) *Credentials { return &Credentials{c: c} }
 // pool returns the trusted roots: those from the installation, and those that an
 // already trusted server announced, which makes a root rotation possible.
 func (c *Credentials) pool() (*x509.CertPool, error) {
-	b, err := os.ReadFile(c.c.CAFile)
-	if err != nil {
-		return nil, err
+	b, err := slices.Clone(c.c.CA), error(nil)
+	if b == nil {
+		if b, err = os.ReadFile(c.c.CAFile); err != nil {
+			return nil, err
+		}
 	}
 	c.mu.Lock()
 	b = append(append(b, '\n'), c.roots...)
 	c.mu.Unlock()
 	certs, err := identity.ParseCerts(b)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", c.c.CAFile, err)
+		return nil, fmt.Errorf("root certificates %s: %w", c.c.CAFile, err)
 	}
 	p := x509.NewCertPool()
 	for _, x := range certs {
@@ -94,9 +100,13 @@ func (c *Credentials) tlsConfig(cert *tls.Certificate) (*tls.Config, error) {
 }
 
 func (c *Credentials) dial(t *tls.Config) (*grpc.ClientConn, error) {
-	return grpc.NewClient("dns:///"+c.c.Address, grpc.WithTransportCredentials(credentials.NewTLS(t)),
+	target, opts := "dns:///"+c.c.Address, []grpc.DialOption{grpc.WithTransportCredentials(credentials.NewTLS(t)),
 		grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: 30 * time.Second, Timeout: 10 * time.Second}),
-		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(MaxMessage), grpc.MaxCallSendMsgSize(MaxMessage)))
+		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(MaxMessage), grpc.MaxCallSendMsgSize(MaxMessage))}
+	if c.c.Dial != nil {
+		target, opts = "passthrough:///"+c.c.Address, append(opts, grpc.WithContextDialer(c.c.Dial))
+	}
+	return grpc.NewClient(target, opts...)
 }
 
 func half(c *x509.Certificate) time.Time {

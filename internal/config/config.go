@@ -44,11 +44,7 @@ type Agent struct {
 	Sync struct {
 		Interval metav1.Duration `json:"interval"`
 	} `json:"sync"`
-	Agent struct {
-		Mode     string `json:"mode"`
-		StateDir string `json:"stateDir"`
-		RulesDir string `json:"rulesDir"`
-	} `json:"agent"`
+	Agent    AgentSettings `json:"agent"`
 	Defaults struct {
 		Mode          rules.Mode      `json:"mode"`
 		OnUnmatched   rules.Unmatched `json:"onUnmatched"`
@@ -82,22 +78,56 @@ type Agent struct {
 	Level eventlog.Level `json:"-"`
 }
 
+// AgentSettings say who protects which pods, and where files are.
+type AgentSettings struct {
+	// Mode is for the whole cluster, NamespaceModes for namespaces that differ.
+	Mode           string            `json:"mode"`
+	NamespaceModes map[string]string `json:"namespaceModes"`
+	StateDir       string            `json:"stateDir"`
+	RulesDir       string            `json:"rulesDir"`
+}
+
+// The two agent modes.
+const (
+	DaemonSet = "daemonset"
+	Sidecar   = "sidecar"
+)
+
+// ModeOf returns the agent mode of a namespace.
+func (a *AgentSettings) ModeOf(namespace string) string {
+	if m, ok := a.NamespaceModes[namespace]; ok {
+		return m
+	}
+	return a.Mode
+}
+
+// FailOpen reports whether new connections of a namespace pass while the agent is
+// down.
+func (c *Agent) FailOpen(namespace string) bool {
+	p, ok := c.Defaults.NamespaceFailurePolicy[namespace]
+	if !ok {
+		p = c.Defaults.FailurePolicy
+	}
+	return p == "open"
+}
+
 // Load reads and checks a file. Unknown fields are errors.
 func Load(path string) (*Agent, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	c, err := parse(b)
+	c, err := Parse(b)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return c, nil
 }
 
-func parse(b []byte) (*Agent, error) {
+// Parse reads and checks a configuration.
+func Parse(b []byte) (*Agent, error) {
 	c := &Agent{}
-	c.Agent.Mode, c.Agent.StateDir = "daemonset", "/var/lib/"+product.Slug()
+	c.Agent.Mode, c.Agent.StateDir = DaemonSet, "/var/lib/"+product.Slug()
 	c.Defaults.Mode, c.Defaults.OnUnmatched, c.Defaults.FailurePolicy = rules.Permissive, "", "closed"
 	c.CNI.Enabled, c.CNI.OnAgentUnavailable = true, "allow"
 	c.Mesh.Namespace, c.Mesh.DaemonSet = "istio-system", "ztunnel"
@@ -137,8 +167,18 @@ func parse(b []byte) (*Agent, error) {
 	if d := c.Sync.Interval.Duration; d < time.Second || d > time.Minute {
 		bad("sync.interval", d)
 	}
-	if c.Agent.Mode != "daemonset" {
-		bad("agent.mode", c.Agent.Mode)
+	sidecars := false
+	for ns, m := range c.Agent.NamespaceModes {
+		if m != DaemonSet && m != Sidecar {
+			bad("agent.namespaceModes."+ns, m)
+		}
+		sidecars = sidecars || m == Sidecar
+	}
+	if m := c.Agent.Mode; m != DaemonSet && m != Sidecar {
+		bad("agent.mode", m)
+	}
+	if (sidecars || c.Agent.Mode == Sidecar) && c.Server.Address == "" {
+		errs = append(errs, errors.New("agent mode sidecar needs a server: only it can tell a sidecar who its peers are"))
 	}
 	if m := c.Defaults.Mode; m != rules.Permissive && m != rules.Restrictive {
 		bad("defaults.mode", m)

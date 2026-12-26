@@ -3,6 +3,7 @@
 package hold
 
 import (
+	"context"
 	"sync"
 	"time"
 
@@ -168,5 +169,21 @@ func (p *Pod) Close() {
 		p.t.n -= len(p.conns)
 		p.conns = nil
 		delete(p.t.pods, p)
+	}
+}
+
+const sweepEvery = 2 * time.Second
+
+// Run sweeps until the context ends.
+func (t *Table) Run(ctx context.Context) {
+	k := time.NewTicker(sweepEvery)
+	defer k.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-k.C:
+			t.Sweep()
+		}
 	}
 }
