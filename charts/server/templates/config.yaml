@@ -1,0 +1,36 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "server.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "server.labels" . | nindent 4 }}
+data:
+  server.yaml: |
+    apiVersion: {{ include "server.apiVersion" . }}
+    kind: ServerConfig
+    trustDomain: {{ .Values.trustDomain | quote }}
+    database:
+      urlFile: /etc/database/url
+    ca:
+      certFile: /etc/ca/tls.crt
+      keyFile: /etc/ca/tls.key
+      bundleFile: /etc/ca/bundle.crt
+    agents:
+      address: ":8443"
+      names:
+        {{- $svc := printf "%s-agents.%s" (include "server.name" .) .Release.Namespace }}
+        - {{ $svc }}.svc
+        - {{ $svc }}.svc.cluster.local
+        {{- range .Values.agents.names }}
+        - {{ . | quote }}
+        {{- end }}
+    api:
+      address: ":8080"
+      {{- if .Values.api.tlsSecret }}
+      certFile: /etc/api/tls.crt
+      keyFile: /etc/api/tls.key
+      {{- end }}
+    bootstrapAdmin:
+      tokenFile: /etc/admin/token
+    metrics:
+      address: ":{{ .Values.metrics.port }}"

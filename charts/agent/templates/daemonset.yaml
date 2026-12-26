@@ -1,3 +1,6 @@
+{{- if and .Values.server.address (semverCompare "<1.30.0-0" .Capabilities.KubeVersion.Version) }}
+{{- fail "a server needs Kubernetes 1.30 or later, whose tokens name the node of an agent" }}
+{{- end }}
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -12,7 +15,7 @@ spec:
       labels: {{- include "agent.labels" . | nindent 8 }}
       annotations:
         # Changed rules are picked up by the running agent; changed settings are not.
-        checksum/config: {{ list .Values.cluster .Values.defaults .Values.cni .Values.mesh .Values.datapath .Values.logging .Values.metrics | toJson | sha256sum }}
+        checksum/config: {{ list .Values.cluster .Values.server .Values.defaults .Values.cni .Values.mesh .Values.datapath .Values.logging .Values.metrics | toJson | sha256sum }}
     spec:
       serviceAccountName: {{ include "agent.name" . }}
       {{- with .Values.imagePullSecrets }}
@@ -91,13 +94,21 @@ spec:
             - name: config
               mountPath: /etc/agent
               readOnly: true
+            {{- if .Values.server.address }}
+            {{- include "agent.serverMounts" . | nindent 12 }}
+            {{- else }}
             - name: rules
               mountPath: /etc/rules
               readOnly: true
+            {{- end }}
       volumes:
         - name: config
           configMap:
             name: {{ include "agent.name" . }}
+        {{- if .Values.server.address }}
+        {{- include "agent.serverVolumes" . | nindent 8 }}
+        {{- else }}
         - name: rules
           configMap:
             name: {{ .Values.existingRulesConfigMap | default (printf "%s-rules" (include "agent.name" .)) }}
+        {{- end }}

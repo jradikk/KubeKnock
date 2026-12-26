@@ -21,6 +21,34 @@ defaults:
   # closed blocks them, open lets them pass.
   failurePolicy: closed
 
+# With a server, rules and modes come from there, and the two settings below for rules
+# as files cannot be used.
+server:
+  # host:port, for example kubeknock-server-agents.kubeknock.svc:8443
+  address: ""
+  # Root certificates of the server (PEM). Required with an address: a server is
+  # never trusted on first use.
+  caCert: ""
+  # Use a ConfigMap with the key "ca.crt" instead.
+  existingCAConfigMap: ""
+  # How often an agent compares its rules with the server, besides getting changes
+  # at once.
+  syncInterval: 10s
+
+# Reports pods and Services to the server. Runs only if there is one.
+controller:
+  image:
+    repository: kubeknock-controller
+    tag: ""
+    digest: ""
+  port: 9466
+  resources:
+    requests:
+      cpu: 20m
+      memory: 48Mi
+    limits:
+      memory: 256Mi
+
 # Rules and modes as files, for example:
 #   web.yaml: |
 #     apiVersion: kubeknock.io/v1alpha1

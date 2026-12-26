@@ -1,0 +1,68 @@
+image:
+  # For an installation without internet access, point this at your own registry.
+  repository: kubeknock-server
+  tag: ""
+  # Set the digest to pin the image. It takes precedence over the tag.
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Two or more give high availability. They share all state through PostgreSQL.
+replicas: 1
+
+# First part of every identity: spiffe://<trustDomain>/cluster/... Changing it later
+# means that every agent has to enrol again.
+trustDomain: kubeknock.local
+
+database:
+  # A Secret with the key "url", for example
+  # postgres://user:password@host:5432/name?sslmode=verify-full. Required.
+  existingSecret: ""
+
+ca:
+  # A Secret with tls.crt and tls.key of a certificate authority, as cert-manager
+  # makes them. During a rotation, the optional key "bundle.crt" has the other root.
+  # Empty: the chart makes one and keeps it, also after an uninstall. Set it when
+  # you render the chart without access to the cluster (helm template, Argo CD),
+  # because every rendering would make a new one.
+  existingSecret: ""
+
+bootstrapAdmin:
+  # A Secret with the key "token", of at least 32 characters. Empty: the chart
+  # makes one, with the same restriction as above.
+  existingSecret: ""
+
+agents:
+  # Further DNS names or addresses under which agents reach this server from other
+  # clusters. The names of the Service are always included.
+  names: []
+  service:
+    type: ClusterIP
+    port: 8443
+    nodePort: null
+    annotations: {}
+
+api:
+  # A Secret of the type kubernetes.io/tls. Without it the API is plain HTTP, so put
+  # an ingress with TLS in front of it.
+  tlsSecret: ""
+  service:
+    type: ClusterIP
+    port: 8080
+    nodePort: null
+    annotations: {}
+
+metrics:
+  port: 9465
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 512Mi
+
+nodeSelector:
+  kubernetes.io/os: linux
+tolerations: []
+affinity: {}

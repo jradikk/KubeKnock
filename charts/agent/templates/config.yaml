@@ -13,7 +13,19 @@ data:
       resolvers: {{ toJson .Values.cluster.resolvers }}
     agent:
       mode: daemonset
+      {{- if .Values.server.address }}
+      {{- if or .Values.rules .Values.existingRulesConfigMap }}
+      {{- fail "rules and existingRulesConfigMap cannot be used with server.address" }}
+      {{- end }}
+    server:
+      address: {{ .Values.server.address | quote }}
+      caFile: /etc/server-ca/ca.crt
+      tokenFile: /var/run/secrets/server/token
+    sync:
+      interval: {{ .Values.server.syncInterval }}
+      {{- else }}
       rulesDir: /etc/rules
+      {{- end }}
     defaults:
       mode: {{ .Values.defaults.mode }}
       onUnmatched: deny
@@ -34,7 +46,19 @@ data:
       aggregationInterval: {{ .Values.logging.aggregationInterval }}
     metrics:
       address: ":{{ .Values.metrics.port }}"
-{{- if not .Values.existingRulesConfigMap }}
+{{- if .Values.server.address }}
+{{- if not .Values.server.existingCAConfigMap }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "agent.name" . }}-server-ca
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "agent.labels" . | nindent 4 }}
+data:
+  ca.crt: {{ required "server.caCert or server.existingCAConfigMap is required with server.address" .Values.server.caCert | quote }}
+{{- end }}
+{{- else if not .Values.existingRulesConfigMap }}
 ---
 apiVersion: v1
 kind: ConfigMap

@@ -1,0 +1,23 @@
+{{- range $part, $port := dict "agents" "agents" "api" "api" }}
+{{- $s := (index $.Values $part).service }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "server.name" $ }}-{{ $part }}
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- include "server.labels" $ | nindent 4 }}
+  {{- with $s.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $s.type }}
+  selector: {{- include "server.selector" $ | nindent 4 }}
+  ports:
+    - name: {{ $port }}
+      port: {{ $s.port }}
+      targetPort: {{ $port }}
+      {{- with $s.nodePort }}
+      nodePort: {{ . }}
+      {{- end }}
+---
+{{- end }}

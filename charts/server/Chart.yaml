@@ -1,0 +1,7 @@
+apiVersion: v2
+name: kubeknock-server
+description: Holds the rules of all clusters and sends them to their agents.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.29.0-0"
