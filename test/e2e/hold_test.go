@@ -127,12 +127,11 @@ func approvalReleases(t *testing.T) {
 	})
 
 	// With the command line client, as an approver without the UI would do it.
-	ip := kubectl(t, "get", "node", "-o", "jsonpath={.items[0].status.addresses[0].address}")
 	f := t.TempDir() + "/token"
 	if err := os.WriteFile(f, []byte(admin(t)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("KUBEKNOCK_SERVER", "https://"+ip+":30080")
+	t.Setenv("KUBEKNOCK_SERVER", "https://"+nodeIP(t)+":30080")
 	t.Setenv("KUBEKNOCK_CA_FILE", caFile())
 	t.Setenv("KUBEKNOCK_TOKEN_FILE", f)
 	out, err := run(20*time.Second, "", root+"/bin/kubeknock", "approve", "-always", "-comment", "e2e", r.ID[:8])
@@ -292,7 +291,7 @@ func restartsKeep(t *testing.T) {
 	r := waitRequest(t, "c-expired", 9443)
 	scale(t, agentNS, serverDeploy, 0)
 	a.waits(t, 3*time.Second)
-	kubectl(t, "-n", agentNS, "delete", "pod", agentPod(t)) // held packets are lost; the retransmission is held again
+	restartAgents(t) // held packets are lost; the retransmission is held again
 	ready(t)
 	stillAllowed(t)
 	// Tried for the first time while the server is away.

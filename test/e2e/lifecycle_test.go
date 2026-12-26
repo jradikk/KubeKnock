@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -50,7 +51,7 @@ func ready(t *testing.T) {
 			return false
 		}
 		gen := strings.Fields(out)
-		if len(gen) != 3 || gen[0] != "1/1" || gen[2] != "1" {
+		if len(gen) != 3 || gen[0] != gen[2]+"/"+gen[2] || gen[2] == "0" {
 			return false
 		}
 		a, b, _ := strings.Cut(gen[1], "=")
@@ -109,14 +110,19 @@ func stillEnforced(t *testing.T) {
 }
 
 func TestLifecycle(t *testing.T) {
-	for _, s := range []struct {
+	type step struct {
 		name string
 		fn   func(*testing.T)
-	}{
+	}
+	steps := []step{
 		{"AgentRestart", agentRestart}, {"AgentKilled", agentKilled}, {"QueueFull", queueFull}, {"NamespaceFailurePolicy", namespaceFailurePolicy}, {"AgentDown", agentIsDown}, {"BlockUntilProtected", blockUntilProtected},
-		{"EventsMatchTheSchema", eventsMatchTheSchema}, {"KubernetesRestart", kubernetesRestart}, {"NodeRestart", nodeRestart},
+		{"EventsMatchTheSchema", eventsMatchTheSchema}, {"NodeRestart", nodeRestart},
 		{"BreakGlass", breakGlass}, {"Uninstall", uninstall},
-	} {
+	}
+	if profile != "multinode" { // there, k3s is the node itself, so NodeRestart is the same
+		steps = slices.Insert(steps, 7, step{"KubernetesRestart", kubernetesRestart})
+	}
+	for _, s := range steps {
 		if !t.Run(s.name, s.fn) {
 			t.Fatal("stopped: the next steps need this one")
 		}
@@ -125,7 +131,7 @@ func TestLifecycle(t *testing.T) {
 
 func agentRestart(t *testing.T) {
 	check := streams(t, 25*time.Second)
-	kubectl(t, "-n", agentNS, "delete", "pod", agentPod(t))
+	restartAgents(t)
 	ready(t)
 	stillEnforced(t)
 	check()
@@ -324,8 +330,10 @@ func nodeRestart(t *testing.T) {
 
 func breakGlass(t *testing.T) {
 	cmd := func(a ...string) {
-		out, err := run(time.Minute, "", "kubectl", append([]string{"-n", agentNS, "exec", agentPod(t), "--", "/agent"}, a...)...)
-		t.Log(a, out, err) // the agent restarts and may cut the session short
+		for _, p := range agentPods(t) {
+			out, err := run(time.Minute, "", "kubectl", append([]string{"-n", agentNS, "exec", p, "--", "/agent"}, a...)...)
+			t.Log(p, a, out, err) // the agent restarts and may cut the session short
+		}
 	}
 	cmd("detach", "--all", "--config=/etc/agent/agent.yaml")
 	eventually(t, 40*time.Second, "everything flows", func() bool { return dial(t, "strict/c-none", "tcp4", join(ext1v4, 8080))[0].Kind == "ok" })

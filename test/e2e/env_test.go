@@ -154,27 +154,35 @@ type ends struct {
 	Hostname string
 }
 
-func agentPod(t testing.TB) string {
+// agentPods returns one pod for every node.
+func agentPods(t testing.TB) []string {
 	t.Helper()
-	return kubectl(t, "-n", agentNS, "get", "pod", "-l", "app.kubernetes.io/name="+agentDS, "-o", "jsonpath={.items[0].metadata.name}")
+	return strings.Fields(kubectl(t, "-n", agentNS, "get", "pod", "-l", "app.kubernetes.io/name="+agentDS, "-o", "jsonpath={.items[*].metadata.name}"))
 }
 
-// agentLog returns the lines of the running agent. Events are on stdout and
+// restartAgents deletes the agents of all nodes. The DaemonSet makes new ones.
+func restartAgents(t testing.TB) {
+	t.Helper()
+	kubectl(t, "-n", agentNS, "delete", "pod", "-l", "app.kubernetes.io/name="+agentDS)
+}
+
+// agentLog returns the lines of the running agents. Events are on stdout and
 // messages on stderr, but the log mixes both.
 func agentLog(t testing.TB) (events []event, messages string) {
 	t.Helper()
-	out := kubectl(t, "-n", agentNS, "logs", agentPod(t), "--tail=-1")
 	var msg strings.Builder
-	for _, l := range strings.Split(out, "\n") {
-		var e event
-		if strings.Contains(l, `"class_uid"`) {
-			if err := json.Unmarshal([]byte(l), &e); err != nil {
-				t.Fatalf("event %q: %v", l, err)
+	for _, p := range agentPods(t) {
+		for _, l := range strings.Split(kubectl(t, "-n", agentNS, "logs", p, "--tail=-1"), "\n") {
+			var e event
+			if strings.Contains(l, `"class_uid"`) {
+				if err := json.Unmarshal([]byte(l), &e); err != nil {
+					t.Fatalf("event %q: %v", l, err)
+				}
+				e.raw = l
+				events = append(events, e)
+			} else {
+				msg.WriteString(l + "\n")
 			}
-			e.raw = l
-			events = append(events, e)
-		} else {
-			msg.WriteString(l + "\n")
 		}
 	}
 	return events, msg.String()
@@ -197,19 +205,41 @@ func waitEvent(t testing.TB, what string, ok func(e *event) bool) *event {
 	return found
 }
 
-func metric(t testing.TB, line string) string {
+func nodeIPs(t testing.TB) (out []string) {
 	t.Helper()
-	ip := kubectl(t, "get", "node", "-o", "jsonpath={.items[0].status.addresses[0].address}")
-	out, err := run(10*time.Second, "", "curl", "-s", "-m", "5", "http://"+ip+":9464/metrics")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, l := range strings.Split(out, "\n") {
-		if v, ok := strings.CutPrefix(l, line+" "); ok {
-			return v
+	for _, l := range strings.Split(kubectl(t, "get", "node", "-o", `jsonpath={range .items[*]}{.status.addresses[0].address}{"\n"}{end}`), "\n") {
+		if l != "" {
+			out = append(out, l)
 		}
 	}
-	return ""
+	return out
+}
+
+func nodeIP(t testing.TB) string { t.Helper(); return nodeIPs(t)[0] }
+
+// metric returns the value on every node if all agree, and otherwise all values.
+func metric(t testing.TB, line string) string {
+	t.Helper()
+	var all []string
+	same := true
+	for _, ip := range nodeIPs(t) {
+		out, err := run(10*time.Second, "", "curl", "-s", "-m", "5", "http://"+ip+":9464/metrics")
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := ""
+		for _, l := range strings.Split(out, "\n") {
+			if x, ok := strings.CutPrefix(l, line+" "); ok {
+				v = x
+			}
+		}
+		all = append(all, v)
+		same = same && v == all[0]
+	}
+	if same {
+		return all[0]
+	}
+	return strings.Join(all, ",")
 }
 
 // setRules replaces the rule file and waits until the agent has loaded it.
@@ -224,10 +254,10 @@ func setRules(t testing.TB, yaml, wantMessage string) {
 		t.Fatal(err)
 	}
 	// The kubelet refreshes the volume when it handles its pod, which this triggers.
-	kubectl(t, "-n", agentNS, "annotate", "pod", agentPod(t), "--overwrite", "test/refresh="+fmt.Sprint(time.Now().UnixNano()))
+	kubectl(t, "-n", agentNS, "annotate", "pod", "-l", "app.kubernetes.io/name="+agentDS, "--overwrite", "test/refresh="+fmt.Sprint(time.Now().UnixNano()))
 	eventually(t, 2*time.Minute, wantMessage, func() bool {
 		_, now := agentLog(t)
-		return strings.Count(now, wantMessage) > strings.Count(before, wantMessage)
+		return strings.Count(now, wantMessage) >= strings.Count(before, wantMessage)+len(nodeIPs(t))
 	})
 	time.Sleep(time.Second) // the pods follow within one pass
 }

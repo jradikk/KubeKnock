@@ -34,11 +34,6 @@ func secretValue(t testing.TB, ns, name, key string) string {
 	return string(b)
 }
 
-func nodeIP(t testing.TB) string {
-	t.Helper()
-	return kubectl(t, "get", "node", "-o", "jsonpath={.items[0].status.addresses[0].address}")
-}
-
 // idToken logs in at the identity provider, for one of its clients.
 func idToken(t testing.TB, user, client string) string {
 	t.Helper()

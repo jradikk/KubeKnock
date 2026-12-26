@@ -253,3 +253,57 @@ spec:
     - protocol: UDP
       port: 8053
   action: allow
+---
+# One pod on every node. All may go out to each other, but only n0 may come in.
+apiVersion: kubeknock.io/v1alpha1
+kind: ModeSetting
+metadata:
+  name: across
+spec:
+  namespace: across
+  mode: restrictive
+---
+apiVersion: kubeknock.io/v1alpha1
+kind: ConnectionRule
+metadata:
+  name: across-web
+spec:
+  scope:
+    namespace: across
+  direction: egress
+  peer:
+    workload:
+      namespace: peers
+      kind: Deployment
+      name: web
+  ports:
+    - protocol: TCP
+      port: 8080
+  action: allow
+---
+apiVersion: kubeknock.io/v1alpha1
+kind: ConnectionRule
+metadata:
+  name: across-out
+spec:
+  scope:
+    namespace: across
+  direction: egress
+  peer:
+    namespace: across
+  action: allow
+---
+apiVersion: kubeknock.io/v1alpha1
+kind: ConnectionRule
+metadata:
+  name: across-in
+spec:
+  scope:
+    namespace: across
+  direction: ingress
+  peer:
+    workload:
+      namespace: across
+      kind: Pod
+      name: n0
+  action: allow

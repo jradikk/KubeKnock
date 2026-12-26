@@ -27,7 +27,6 @@ func caFile() string { return root + "/.state/" + profile + "/ca.crt" }
 // call uses the public API and returns the status code and the body.
 func call(t testing.TB, method, path string, body any, token string) (int, map[string]any) {
 	t.Helper()
-	ip := kubectl(t, "get", "node", "-o", "jsonpath={.items[0].status.addresses[0].address}")
 	args := []string{"-s", "-m", "15", "--cacert", caFile(), "-w", "\n%{http_code}", "-X", method, "-H", "Content-Type: application/json"}
 	if token != "" {
 		args = append(args, "-H", "Authorization: Bearer "+token)
@@ -40,7 +39,7 @@ func call(t testing.TB, method, path string, body any, token string) (int, map[s
 		}
 		in, args = string(b), append(args, "-d", "@-")
 	}
-	out, err := run(20*time.Second, in, "curl", append(args, "https://"+ip+":30080/api/v1/"+path)...)
+	out, err := run(20*time.Second, in, "curl", append(args, "https://"+nodeIP(t)+":30080/api/v1/"+path)...)
 	if err != nil {
 		t.Fatal(method, path, err)
 	}
@@ -82,7 +81,7 @@ func TestServer(t *testing.T) {
 		fn   func(*testing.T)
 	}{
 		{"Install", serverInstall}, {"Import", serverImport},
-		{"Rules", TestRules}, {"Hostnames", TestHostnames}, {"DeniedNeverArrives", TestDeniedNeverArrives}, {"FirstPacket", TestFirstPacket},
+		{"Rules", TestRules}, {"Hostnames", TestHostnames}, {"AcrossNodes", TestAcrossNodes}, {"DeniedNeverArrives", TestDeniedNeverArrives}, {"FirstPacket", TestFirstPacket},
 		{"Inventory", serverInventory}, {"PushAndHistory", serverPush}, {"API", serverAPI}, {"Impostors", serverImpostors},
 		{"Revoke", serverRevoke}, {"ServerDown", serverDown}, {"DatabaseDown", databaseDown}, {"ServerRestartKeepsCA", serverRestart},
 		{"Hold", func(t *testing.T) {
@@ -139,11 +138,16 @@ func serverInventory(t *testing.T) {
 		return strings.Contains(s, `"name":"web"`) && strings.Contains(s, `"name":"c-none"`) && strings.Contains(s, "RESTRICTIVE") && strings.Contains(s, "PERMISSIVE")
 	})
 	agents, _ := api(t, "GET", "clusters/"+cluster+"/agents", nil)["agents"].([]any)
-	if len(agents) != 1 {
+	if len(agents) != len(nodeIPs(t)) {
 		t.Fatalf("agents: %v", agents)
 	}
-	if n, _ := agents[0].(map[string]any)["podsProtected"].(float64); n < 10 {
-		t.Errorf("protected pods as reported: %v", agents[0])
+	n := 0.0
+	for _, a := range agents {
+		x, _ := a.(map[string]any)["podsProtected"].(float64)
+		n += x
+	}
+	if n < 10 {
+		t.Errorf("protected pods as reported: %v", agents)
 	}
 }
 
@@ -288,7 +292,7 @@ func serverDown(t *testing.T) {
 	scale(t, agentNS, serverDeploy, 0)
 	eventually(t, time.Minute, "the agent notices", func() bool { return metric(t, "kubeknock_agent_server_connected") == "0" })
 	stillEnforced(t)
-	kubectl(t, "-n", agentNS, "delete", "pod", agentPod(t)) // starts again with the saved rules only
+	restartAgents(t) // starts again with the saved rules only
 	ready(t)
 	stillEnforced(t)
 	expect(t, "strict/c-service", "tcp4", join(clusterIP(t, "peers", "web", false), 80), open)

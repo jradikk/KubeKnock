@@ -49,6 +49,47 @@ func ext(n int, six bool) string {
 	return map[bool][]string{false: {"", ext1v4, ext2v4}, true: {"", ext1v6, ext2v6}}[six][n]
 }
 
+// TestAcrossNodes runs one pod on every node and tries every pair, so it covers
+// connections in a node and, if there are several, between nodes.
+func TestAcrossNodes(t *testing.T) {
+	nodes := strings.Fields(kubectl(t, "get", "node", "-o", "jsonpath={.items[*].metadata.name}"))
+	var y strings.Builder
+	for i, n := range nodes {
+		y.WriteString("---\n" + strings.Replace(strings.Replace(pod("across", fmt.Sprintf("n%d", i)), "spec:\n", "spec:\n  nodeName: "+n+"\n", 1), `, "--first", "`+ext1v4+`:8080"`, "", 1))
+	}
+	y.WriteString("---\n" + strings.Replace(pod("across", "stranger"), `, "--first", "`+ext1v4+`:8080"`, "", 1))
+	apply(t, y.String())
+	defer kubectl(t, "-n", "across", "delete", "pod", "--all")
+	kubectl(t, "-n", "across", "wait", "pod", "--all", "--for=condition=Ready", "--timeout=90s")
+	families(t, func(t *testing.T, six bool, n string) {
+		web := addr(t, "peers", "app=web", six)
+		ips := map[string]string{}
+		for i := range nodes {
+			name := fmt.Sprintf("n%d", i)
+			for _, a := range strings.Fields(kubectl(t, "-n", "across", "get", "pod", name, "-o", "jsonpath={.status.podIPs[*].ip}")) {
+				if strings.Contains(a, ":") == six {
+					ips[name] = a
+				}
+			}
+			expect(t, "across/"+name, "tcp"+n, join(web, 8080), open)
+			expect(t, "across/"+name, "tcp"+n, join(web, 9090), closed)
+		}
+		for to, ip := range ips {
+			for i := range nodes {
+				from := fmt.Sprintf("n%d", i)
+				if from != to {
+					expect(t, "across/"+from, "tcp"+n, join(ip, 8080), from == "n0") // only n0 may come in
+				}
+			}
+			expect(t, "across/stranger", "tcp"+n, join(ip, 8080), closed)
+		}
+		// The receiving side knows who it is, also on another node.
+		waitEvent(t, "the stranger by name", func(e *event) bool {
+			return e.Dst.IP == ips[fmt.Sprintf("n%d", len(nodes)-1)] && e.ActionID == 2 && strings.Contains(e.raw, "across/Pod/stranger")
+		})
+	})
+}
+
 func TestPermissiveOnlyObserves(t *testing.T) {
 	families(t, func(t *testing.T, six bool, n string) {
 		web := addr(t, "peers", "app=web", six)
