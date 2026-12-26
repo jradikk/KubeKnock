@@ -28,7 +28,7 @@ func check(err error) {
 func main() {
 	log.SetFlags(0)
 	if len(os.Args) < 2 {
-		log.Fatal("usage: tool serve|dial|stream|raw|flush [flags]")
+		log.Fatal("usage: tool serve|dial|stream|raw|enroll|flush [flags]")
 	}
 	switch a := os.Args[2:]; os.Args[1] {
 	case "serve":
@@ -39,6 +39,8 @@ func main() {
 		streamMain(a)
 	case "raw":
 		rawMain(a)
+	case "enroll":
+		enrollMain(a)
 	case "flush":
 		flushMain()
 	default:

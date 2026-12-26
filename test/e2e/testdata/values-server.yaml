@@ -1,0 +1,15 @@
+# Settings of the server in the end-to-end tests.
+image:
+  repository: docker.io/library/kubeknock-server
+  tag: dev
+  pullPolicy: Never
+database:
+  existingSecret: kubeknock-db
+api:
+  service:
+    type: NodePort
+    nodePort: 30080
+agents:
+  service:
+    type: NodePort
+    nodePort: 30443

@@ -1,0 +1,344 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+// These tests run after the file-based ones. They install the server, connect the
+// agents to it and check the same rules again, now sent by the server.
+
+const (
+	serverDeploy = "deploy/kubeknock-server"
+	cluster      = "e2e"
+)
+
+// call uses the public API and returns the status code and the body.
+func call(t testing.TB, method, path string, body any, token string) (int, map[string]any) {
+	t.Helper()
+	ip := kubectl(t, "get", "node", "-o", "jsonpath={.items[0].status.addresses[0].address}")
+	args := []string{"-s", "-m", "15", "-w", "\n%{http_code}", "-X", method, "-H", "Content-Type: application/json"}
+	if token != "" {
+		args = append(args, "-H", "Authorization: Bearer "+token)
+	}
+	in := ""
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in, args = string(b), append(args, "-d", "@-")
+	}
+	out, err := run(20*time.Second, in, "curl", append(args, "http://"+ip+":30080/api/v1/"+path)...)
+	if err != nil {
+		t.Fatal(method, path, err)
+	}
+	i := strings.LastIndex(out, "\n")
+	var code int
+	fmt.Sscan(out[i+1:], &code)
+	m := map[string]any{}
+	_ = json.Unmarshal([]byte(out[:i]), &m)
+	return code, m
+}
+
+func admin(t testing.TB) string {
+	t.Helper()
+	b, err := base64.StdEncoding.DecodeString(kubectl(t, "-n", agentNS, "get", "secret", "kubeknock-server-admin", "-o", "jsonpath={.data.token}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// api calls as the admin and fails the test unless the server accepts.
+func api(t testing.TB, method, path string, body any) map[string]any {
+	t.Helper()
+	code, m := call(t, method, path, body, admin(t))
+	if code != 200 {
+		t.Fatalf("%s %s: %d %v", method, path, code, m)
+	}
+	return m
+}
+
+func rollout(t *testing.T, what string) {
+	t.Helper()
+	kubectl(t, "-n", agentNS, "rollout", "status", what, "--timeout=110s")
+}
+
+func TestServer(t *testing.T) {
+	for _, s := range []struct {
+		name string
+		fn   func(*testing.T)
+	}{
+		{"Install", serverInstall}, {"Import", serverImport},
+		{"Rules", TestRules}, {"Hostnames", TestHostnames}, {"DeniedNeverArrives", TestDeniedNeverArrives}, {"FirstPacket", TestFirstPacket},
+		{"Inventory", serverInventory}, {"PushAndHistory", serverPush}, {"API", serverAPI}, {"Impostors", serverImpostors},
+		{"Revoke", serverRevoke}, {"ServerDown", serverDown}, {"DatabaseDown", databaseDown}, {"ServerRestartKeepsCA", serverRestart},
+		{"Uninstall", serverUninstall},
+	} {
+		if !t.Run(s.name, s.fn) {
+			t.Fatal("stopped: the next steps need this one")
+		}
+	}
+}
+
+func serverInstall(t *testing.T) {
+	script(t, "deploy.sh", profile, "server")
+	ready(t)
+	rollout(t, "deploy/kubeknock-agent-controller")
+	eventually(t, 30*time.Second, "the agent is connected", func() bool { return metric(t, "kubeknock_agent_server_connected") == "1" })
+	if s := kubectl(t, "-n", agentNS, "get", "configmap", "-o", "name"); strings.Contains(s, "kubeknock-agent-rules") {
+		t.Error("the rule file is still installed")
+	}
+}
+
+func serverImport(t *testing.T) {
+	q := map[string]any{"content": baseRules(t), "dryRun": true, "comment": "e2e"}
+	planned := api(t, "POST", "import", q)
+	if r := api(t, "GET", "rules?cluster="+cluster, nil); r["rules"] != nil {
+		t.Fatalf("a dry run created rules: %v", r)
+	}
+	expect(t, "strict/c-none", "tcp4", join(ext1v4, 8080), open) // no rules and modes yet: permissive
+	q["dryRun"] = false
+	done := api(t, "POST", "import", q)
+	if a, b := fmt.Sprint(planned["created"]), fmt.Sprint(done["created"]); a != b || done["created"] == nil {
+		t.Errorf("planned %s, did %s", a, b)
+	}
+	eventually(t, 10*time.Second, "imported rules are enforced", func() bool { return dial(t, "strict/c-none", "tcp4", join(ext1v4, 8080))[0].Kind != "ok" })
+	if r := api(t, "POST", "import", q); r["created"] != nil || r["updated"] != nil {
+		t.Errorf("the second import changed something: %v", r)
+	}
+}
+
+func serverInventory(t *testing.T) {
+	eventually(t, 20*time.Second, "all workloads are known", func() bool {
+		b, _ := json.Marshal(api(t, "GET", "clusters/"+cluster+"/workloads", nil))
+		s := string(b)
+		return strings.Contains(s, `"name":"web"`) && strings.Contains(s, `"name":"c-none"`) && strings.Contains(s, "RESTRICTIVE") && strings.Contains(s, "PERMISSIVE")
+	})
+	agents, _ := api(t, "GET", "clusters/"+cluster+"/agents", nil)["agents"].([]any)
+	if len(agents) != 1 {
+		t.Fatalf("agents: %v", agents)
+	}
+	if n, _ := agents[0].(map[string]any)["podsProtected"].(float64); n < 10 {
+		t.Errorf("protected pods as reported: %v", agents[0])
+	}
+}
+
+func ruleFor(client, name, cidr string) map[string]any {
+	return map[string]any{"name": name, "scope": map[string]any{"cluster": cluster, "namespace": "strict", "workload": map[string]any{"kind": "Pod", "name": client}},
+		"direction": "DIRECTION_EGRESS", "peer": map[string]any{"cidr": cidr}, "action": "ACTION_ALLOW"}
+}
+
+// serverPush checks that changes arrive much sooner than the poll interval of 10 s.
+func serverPush(t *testing.T) {
+	to := join(ext1v4, 8080)
+	within := func(what string, want bool) {
+		t.Helper()
+		start := time.Now()
+		eventually(t, 5*time.Second, what, func() bool { return (dial(t, "strict/c-none", "tcp4", to)[0].Kind == "ok") == want })
+		t.Logf("%s: seen after %s", what, time.Since(start).Round(10*time.Millisecond))
+	}
+	r := api(t, "POST", "rules", map[string]any{"rule": ruleFor("c-none", "pushed", "198.18.0.0/24"), "comment": "first"})
+	id, _ := r["id"].(string)
+	within("a new rule", open)
+	r["action"] = "ACTION_DENY"
+	r2 := api(t, "PUT", "rules/"+url.PathEscape(id), map[string]any{"rule": r, "comment": "second"})
+	within("a changed rule", closed)
+	if code, _ := call(t, "PUT", "rules/"+url.PathEscape(id), map[string]any{"rule": r}, admin(t)); code != 409 {
+		t.Errorf("an update of an old revision got %d", code)
+	}
+	r3 := api(t, "POST", "rules/"+url.PathEscape(id)+"/rollback", map[string]any{"revision": r2["revision"], "toRevision": r["revision"], "comment": "back"})
+	within("a rollback", open)
+	api(t, "DELETE", "rules/"+url.PathEscape(id)+"?comment=done&revision="+fmt.Sprint(r3["revision"]), nil)
+	within("a deleted rule", closed)
+	revs, _ := api(t, "GET", "rules/"+url.PathEscape(id)+"/revisions", nil)["revisions"].([]any)
+	if len(revs) != 4 {
+		t.Errorf("history: %v", revs)
+	}
+	if b, _ := json.Marshal(api(t, "GET", "audit", nil)); !strings.Contains(string(b), "done") {
+		t.Errorf("the audit log has no reason for the deletion: %s", b)
+	}
+}
+
+func serverAPI(t *testing.T) {
+	for _, token := range []string{"", "wrong", strings.Repeat("x", 48)} {
+		for _, p := range []string{"rules", "audit", "export?cluster=" + cluster} {
+			if code, _ := call(t, "GET", p, nil, token); code != 401 {
+				t.Errorf("GET %s with the token %q: %d", p, token, code)
+			}
+		}
+	}
+	yaml, _ := api(t, "GET", "export?cluster="+cluster, nil)["content"].(string)
+	if r := api(t, "POST", "import", map[string]any{"content": yaml}); r["created"] != nil || r["updated"] != nil {
+		t.Errorf("importing the export changed something: %v", r)
+	}
+	// All or nothing.
+	bad := strings.Replace(yaml, "name: service", "name: service-new", 1) + "\n---\nkind: Nonsense\n"
+	if code, _ := call(t, "POST", "import", map[string]any{"content": bad}, admin(t)); code != 400 {
+		t.Errorf("a bad import got %d", code)
+	}
+	if b, _ := json.Marshal(api(t, "GET", "rules?cluster="+cluster, nil)); strings.Contains(string(b), "service-new") {
+		t.Error("a part of a bad import was stored")
+	}
+}
+
+// serverImpostors tries to become an agent from an ordinary pod.
+func serverImpostors(t *testing.T) {
+	ca := kubectl(t, "-n", agentNS, "get", "configmap", "kubeknock-agent-server-ca", "-o", "jsonpath={.data.ca\\.crt}")
+	cm, err := run(time.Minute, "", "kubectl", "-n", "peers", "create", "configmap", "impostor", "--from-literal=ca.crt="+ca, "--dry-run=client", "-o", "yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	apply(t, cm+`---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: impostor
+  namespace: peers
+spec:
+  terminationGracePeriodSeconds: 0
+  containers:
+    - name: tool
+      image: kubeknock-tool:dev
+      imagePullPolicy: Never
+      args: ["serve"]
+      volumeMounts:
+        - name: ca
+          mountPath: /ca
+        - name: token
+          mountPath: /token
+  volumes:
+    - name: ca
+      configMap:
+        name: impostor
+    - name: token
+      projected:
+        sources:
+          - serviceAccountToken:
+              audience: kubeknock-server
+              expirationSeconds: 600
+              path: token
+`)
+	defer kubectl(t, "-n", "peers", "delete", "pod/impostor", "configmap/impostor", "--wait=false")
+	kubectl(t, "-n", "peers", "wait", "pod", "impostor", "--for=condition=Ready", "--timeout=60s")
+	server := "kubeknock-server-agents.kubeknock.svc:8443"
+	for _, c := range [][]string{
+		{"--token-file", "/token/token", "--cluster", cluster}, // signed by the cluster, but of another ServiceAccount
+		{"--token-file", "/token/token", "--cluster", cluster, "--role", "ROLE_CONTROLLER"},
+		{"--token-file", "/token/token", "--cluster", "other"},
+		{"--token-file", "/var/run/secrets/kubernetes.io/serviceaccount/token", "--cluster", cluster}, // for another audience
+	} {
+		out := tool(t, "peers/impostor", append([]string{"enroll", "--server", server, "--ca-file", "/ca/ca.crt"}, c...)...)
+		if !strings.Contains(out, `"enrolled":false`) || !strings.Contains(out, "PermissionDenied") {
+			t.Errorf("%v: %s", c, out)
+		}
+	}
+	// A server with another root is not trusted.
+	out := tool(t, "peers/impostor", "enroll", "--server", server, "--ca-file", "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt", "--token-file", "/token/token", "--cluster", cluster)
+	if !strings.Contains(out, "unknown authority") {
+		t.Errorf("a wrong root certificate: %s", out)
+	}
+}
+
+func serverRevoke(t *testing.T) {
+	id, _ := api(t, "GET", "clusters/"+cluster+"/agents", nil)["agents"].([]any)[0].(map[string]any)["identity"].(string)
+	before := metric(t, "kubeknock_agent_certificate_expiry_timestamp_seconds")
+	time.Sleep(1100 * time.Millisecond) // certificates count in seconds
+	api(t, "POST", "clusters/"+cluster+"/revoke", map[string]any{"identity": id, "comment": "e2e"})
+	// Its ServiceAccount is still valid, so it gets a new certificate.
+	eventually(t, 40*time.Second, "the agent has a new certificate", func() bool {
+		return metric(t, "kubeknock_agent_certificate_expiry_timestamp_seconds") != before && metric(t, "kubeknock_agent_server_connected") == "1"
+	})
+	stillEnforced(t)
+}
+
+func scale(t *testing.T, ns, what string, n int) {
+	t.Helper()
+	kubectl(t, "-n", ns, "scale", what, fmt.Sprintf("--replicas=%d", n))
+	if n == 0 {
+		return
+	}
+	kubectl(t, "-n", ns, "rollout", "status", what, "--timeout=110s")
+}
+
+func serverDown(t *testing.T) {
+	scale(t, agentNS, serverDeploy, 0)
+	eventually(t, time.Minute, "the agent notices", func() bool { return metric(t, "kubeknock_agent_server_connected") == "0" })
+	stillEnforced(t)
+	kubectl(t, "-n", agentNS, "delete", "pod", agentPod(t)) // starts again with the saved rules only
+	ready(t)
+	stillEnforced(t)
+	expect(t, "strict/c-service", "tcp4", join(clusterIP(t, "peers", "web", false), 80), open)
+	if _, msg := agentLog(t); !strings.Contains(msg, "rules loaded") {
+		t.Error("the agent did not load its saved rules")
+	}
+	if out := script(t, "node.sh", "cache-mode"); strings.TrimSpace(out) != "600" {
+		t.Errorf("mode of the saved rules: %q", out)
+	}
+	scale(t, agentNS, serverDeploy, 1)
+	eventually(t, time.Minute, "connected again", func() bool { return metric(t, "kubeknock_agent_server_connected") == "1" })
+	serverPush2(t, "after-outage")
+}
+
+// serverPush2 proves that changes arrive, with a rule that it removes again.
+func serverPush2(t *testing.T, name string) {
+	t.Helper()
+	r := api(t, "POST", "rules", map[string]any{"rule": ruleFor("c-none", name, "198.18.0.0/24")})
+	allowed := func(want bool) func() bool {
+		return func() bool { return (dial(t, "strict/c-none", "tcp4", join(ext1v4, 8080))[0].Kind == "ok") == want }
+	}
+	eventually(t, 15*time.Second, "a new rule arrives", allowed(true))
+	api(t, "DELETE", "rules/"+url.PathEscape(fmt.Sprint(r["id"]))+"?revision="+fmt.Sprint(r["revision"]), nil)
+	eventually(t, 15*time.Second, "its removal arrives", allowed(false))
+}
+
+func databaseDown(t *testing.T) {
+	// Restart the container, not the pod: the test database has no lasting volume.
+	run(20*time.Second, "", "kubectl", "-n", "kubeknock-db", "exec", "postgres-0", "--", "kill", "-INT", "1")
+	stillEnforced(t)
+	kubectl(t, "-n", "kubeknock-db", "wait", "pod", "postgres-0", "--for=condition=Ready=false", "--timeout=20s")
+	kubectl(t, "-n", "kubeknock-db", "wait", "pod", "postgres-0", "--for=condition=Ready", "--timeout=90s")
+	eventually(t, time.Minute, "the server answers again", func() bool { code, _ := call(t, "GET", "rules", nil, admin(t)); return code == 200 })
+	serverPush2(t, "after-database")
+}
+
+func serverRestart(t *testing.T) {
+	secret := func() string {
+		return kubectl(t, "-n", agentNS, "get", "secret", "kubeknock-server-ca", "kubeknock-server-admin", "-o", "jsonpath={.items[*].data}")
+	}
+	before := secret()
+	script(t, "deploy.sh", profile, "server") // an upgrade must not make new keys
+	if secret() != before {
+		t.Fatal("the upgrade replaced the CA or the token of the admin")
+	}
+	kubectl(t, "-n", agentNS, "rollout", "restart", serverDeploy)
+	rollout(t, serverDeploy)
+	eventually(t, time.Minute, "connected", func() bool { return metric(t, "kubeknock_agent_server_connected") == "1" })
+	serverPush2(t, "after-restart")
+}
+
+func serverUninstall(t *testing.T) {
+	if _, err := run(2*time.Minute, "", "helm", "uninstall", agentDS, "-n", agentNS, "--wait"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, time.Minute, "agent is gone", func() bool {
+		return kubectl(t, "-n", agentNS, "get", "pod", "-l", "app.kubernetes.io/instance="+agentDS, "-o", "name") == ""
+	})
+	if out := script(t, "node.sh", "leftovers"); strings.TrimSpace(out) != "" {
+		t.Errorf("left behind:\n%s", out)
+	}
+	if os.Getenv("KEEP") == "" {
+		if _, err := run(2*time.Minute, "", "helm", "uninstall", "kubeknock-server", "-n", agentNS, "--wait"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

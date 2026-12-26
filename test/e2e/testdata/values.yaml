@@ -8,3 +8,7 @@ image:
 logging:
   level: all
   aggregationInterval: 5s
+controller:
+  image:
+    repository: docker.io/library/kubeknock-controller
+    tag: dev

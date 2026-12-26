@@ -34,6 +34,7 @@ leftovers)
     for f in /run/$NAME /var/lib/$NAME; do sudo test -e "$r$f" && echo "$n: $f"; done
   done
   sudo bpftool -j prog 2>/dev/null | jq -r '.[].name // empty' | grep '^kk_' || true;;
+cache-mode) for n in $(nodes); do sudo stat -c %a "$(root "$n")/var/lib/$NAME/rules"; done | sort -u;;
 wait-cni) # on every node
   for n in $(nodes); do
     d="$(root "$n")$(cni_dir "$n")"; ok=
@@ -57,5 +58,5 @@ restart-node) # stops every container and clears the runtime state, as a reboot 
     sudo systemctl start k3s
   fi
   "$ROOT/hack/netguard.sh" cancel; wait_api;;
-*) die "usage: node.sh rules|leftovers|wait-cni TEXT|kill-agent|restart-k3s|restart-node";;
+*) die "usage: node.sh rules|leftovers|cache-mode|wait-cni TEXT|kill-agent|restart-k3s|restart-node";;
 esac
