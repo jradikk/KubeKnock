@@ -85,13 +85,13 @@ The user picks a mode per cluster and can override it per namespace. A pod is ha
 | | DaemonSet | Sidecar |
 |---|---|---|
 | Placement | One per node, `hostNetwork` | Native sidecar (init container with `restartPolicy: Always`) |
-| Privileges | `NET_ADMIN`, `SYS_ADMIN` (enter namespaces), `BPF`, `PERFMON`, `SYS_PTRACE`; reduce where possible | `NET_ADMIN` in its own pod |
+| Privileges | `NET_ADMIN`, `SYS_ADMIN` (enter namespaces), `BPF`, `PERFMON`, `SYS_PTRACE`; reduce where possible | `NET_ADMIN` and `NET_RAW` in its own pod. `NET_RAW` is needed to reserve the `AF_XDP` queues (5.1) |
 | Process attribution | Yes | No |
 | Protects from pod start | Yes, through the CNI plugin | Yes for app containers and for init containers that come after it |
 | Resistance to a compromised app | Stronger: the agent is outside the pod | Weaker: shares the network namespace |
 | Needs node access | Yes | No |
 
-The sidecar must be the first init container. The webhook enforces the order and reports init containers it cannot precede. `NET_ADMIN` conflicts with the baseline Pod Security Standard, so the docs must cover the required exceptions, including one for Kyverno. Serverless node platforms that forbid `NET_ADMIN` are unsupported.
+The sidecar must be the first init container. The webhook enforces the order and reports init containers it cannot precede. `NET_ADMIN` and `NET_RAW` conflict with the baseline Pod Security Standard, so the docs must cover the required exceptions, including one for Kyverno. Serverless node platforms that forbid `NET_ADMIN` are unsupported.
 
 ### Startup race
 
@@ -284,6 +284,7 @@ Any new rule that covers a pending request also resolves it, however the rule wa
 ### Held connections
 
 - The agent never resets a held connection because of a timer.
+- **Istio ambient, inbound only:** ztunnel opens the connection to the application itself and gives up after a fixed 10 s, then resets the client. An inbound hold there lasts at most 10 s per attempt. The approval request stays open, and the next attempt succeeds or fails by the decision. The docs must state this limit.
 - It frees the slot when the application's socket is gone, or after `hold.packetMaxAge` (default 180 s for TCP, 30 s for UDP). The packet is dropped silently, and the approval request stays open.
 - For UDP, keep only the most recent packet per flow.
 - At the per-pod or per-node limit, further packets are dropped silently and still counted. To the application this looks the same as waiting.
@@ -541,7 +542,7 @@ Real k3s, installed directly on a Linux machine, is the reference test platform.
 - An approval releases a connection that is still waiting, without an application retry.
 - A request left for 7 days (simulated clock) is still pending, and new attempts are still held under it.
 - An app that timed out connects on its next attempt after approval.
-- No held connection receives a reset before a decision.
+- No held connection receives a reset from KubeKnock before a decision. (On Istio ambient, ztunnel itself resets inbound connections after 10 s; see section 7.)
 - Pending requests survive restarts of the server and the agent.
 - In permissive mode nothing is ever held.
 - The full test suite passes with no Skaldhall component installed.

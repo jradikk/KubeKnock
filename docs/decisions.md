@@ -20,10 +20,12 @@ Choices made while building KubeKnock that the specification left open, and smal
 
 **8. ztunnel is recognised by the cgroup of its sockets**, read through `sock_diag`. A mark alone is never trusted.
 
-**9. A sidecar will also need `NET_RAW`** to reserve the `AF_XDP` queues. To be confirmed in M5.
+**9. The sidecar gets `NET_RAW` as well as `NET_ADMIN`**, to reserve the `AF_XDP` queues. Approved by the owner on 2026-12-26. M5 must prove that it is enough.
 
 **10. Inbound holds keep one packet per flow.** A remote client's retransmits each arrive as a new packet. The agent keeps the newest and drops the older ones.
 
 **11. The Go module is called `kubeknock`**, without a domain, because the final domain is not settled (spec section 16).
 
 **12. Test clusters are dual-stack**, using a test-only IPv6 address on the VM's interface that is removed with the cluster.
+
+**13. Inbound holds in Istio ambient last at most 10 s.** Accepted by the owner on 2026-12-26. ztunnel gives up after a hard-coded 10 s and resets the client. The acceptance test "no reset before a decision" covers resets sent by KubeKnock. On ambient the M3 end-to-end test must still prove that the agent sent none, that the request stays open, and that a retry works after approval.

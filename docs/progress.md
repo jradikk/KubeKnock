@@ -4,15 +4,14 @@ Last update: 2026-12-26
 
 | Milestone | State |
 |---|---|
-| M0 | Checks done. One fails on ambient (inbound hold over 10 s); waiting for the owner. Gate not passed |
+| M0 | Checks done, gate running. The owner accepted the 10 s inbound limit on ambient |
 | M1 to M6 | Not started |
 
 ## Next steps
 
-1. Get the owner's answer on inbound holds in ambient (`docs/adr/0001-datapath.md`).
-2. Run `spike/m0/gate.sh 3 flannel ambient cilium` and add the results to `docs/m0-report.md`.
-3. Write the Talos script for manual checks.
-4. Start M1. `internal/nfq` and `internal/sockdiag` are meant for the product; `spike/` is not.
+1. Wait for `spike/m0/gate.sh 3 flannel ambient cilium`, re-score every round with `spike/m0/verdict.py`, and add the results to `docs/m0-report.md`.
+2. Write the Talos script for manual checks.
+3. Start M1. `internal/nfq` and `internal/sockdiag` are meant for the product; `spike/` is not.
 
 ## Things to know
 

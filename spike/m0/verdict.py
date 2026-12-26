@@ -47,8 +47,14 @@ check(1, "outbound: other flows continue", bool(m) and int(m[1]) > 1000 and m[2]
 check(1, "outbound: never reset while waiting", "connection timed out" in get(s, "never decided"), get(s, "never decided").strip().split("\n")[-1][13:])
 
 s = sections("inbound")
-held("1,4", "inbound: held 20 s, then connects", get(s, "held for 20"), 20, 24)
-held("1,4", "inbound: held 100 s, then connects", get(s, "held for 100"), 98, 125)
+if profile == "ambient":
+    # Accepted limit (docs/decisions.md, 13): ztunnel gives up after 10 s and resets the client.
+    for k in ("held for 20", "held for 100"):
+        m = re.search(r"REPLY after ([\d.]+)s.*reset by peer", get(s, k))
+        check("1,4", f"inbound, {k} s: ztunnel's own 10 s limit, not earlier", bool(m) and 9.9 <= float(m[1]) <= 11, m[0][:22] if m else "")
+else:
+    held("1,4", "inbound: held 20 s, then connects", get(s, "held for 20"), 20, 24)
+    held("1,4", "inbound: held 100 s, then connects", get(s, "held for 100"), 98, 125)
 held("1,4", "inbound: retry is held, then connects", get(s, "app gives up").split("connecting")[-1], 3, 8)
 m = re.search(r"new_connections=(\d+).*failures=(\d+)", get(s, "other inbound"))
 check("1,4", "inbound: other flows continue", bool(m) and int(m[1]) > 1000 and m[2] == "0", m[0].split(" connect_")[0] if m else "")

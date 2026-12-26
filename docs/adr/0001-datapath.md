@@ -1,6 +1,6 @@
 # ADR 0001: datapath
 
-Status: proposed. Waiting for the owner's answer on inbound holds in Istio ambient.
+Status: accepted by the owner on 2026-12-26.
 Date: 2026-12-26
 
 ## Decision
@@ -22,7 +22,7 @@ M0 tested this on k3s with Flannel, Istio ambient and Cilium. Holding, releasing
 
 In Istio ambient, an inbound connection cannot be held for longer than 10 s. ztunnel opens the connection to the application itself, gives up after a hard-coded 10 s, and resets the client.
 
-The options are to accept this limit, or to answer ztunnel's handshake in the kernel (SYN proxy) while the real connection is held. The second would change the datapath and is untested.
+The owner accepted this limit. The request stays open, and a retry succeeds once it is approved. The alternative was to answer ztunnel's handshake in the kernel (SYN proxy) while the real connection is held. That would have changed the datapath and is untested.
 
 ## Consequences
 
