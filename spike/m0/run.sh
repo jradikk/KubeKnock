@@ -131,11 +131,15 @@ stale() { # what happens when a SYN is released after its socket has closed
   local s; s=$(svc)
   start_agent "$RUN/stale.log" -netns "$(ns client client)" -hold 7200 -no-giveup
   sudo nsenter -t "$(pid server server)" -n timeout 12 tcpdump -nni eth0 -l 'tcp port 7200' >"$RUN/stale-dump.txt" 2>/dev/null & local p=$!
-  sleep 1; c connect -addr "$s:7200" -timeout 2s
+  sleep 1; local t0; t0=$(date -u +%H:%M:%S); c connect -addr "$s:7200" -timeout 2s
   sleep 2; echo "socket is gone; releasing the SYN anyway: $(ctl allow 7200)"
   wait $p || true
   section "wire, at the server"; cat "$RUN/stale-dump.txt"
-  section "server application"; k logs server --since=15s | grep "from $(podip client)" | grep -v udp || echo "saw nothing"
+  local port; port=$(sed -n 's/.*IP [0-9.]*\.\([0-9]*\) > [0-9.]*\.7200: Flags \[S\].*/\1/p' "$RUN/stale-dump.txt" | head -1)
+  # Without a port the SYN never reached the server's interface, as in ambient.
+  section "server application, connections from source port ${port:-none}"
+  if [ -n "$port" ]; then k logs server --since=60s | grep "tcp accept from $(podip client):$port\$" || echo "saw nothing"
+  else k logs server --since=60s | grep "tcp accept from $(podip client)" | awk -v t="$t0" '$1 >= t' | grep . || echo "saw nothing"; fi
   section "agent"; grep -E 'gone|decided' "$RUN/stale.log"
   stop_agent
 }

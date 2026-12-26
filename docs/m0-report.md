@@ -28,9 +28,11 @@ Date: 2026-12-26
 | 5 | Chained CNI plugin catches a pod's first packet | pass | pass, next to `istio-cni` | pass, needs `cni.exclusive=false` |
 | 6 | Latency and throughput measured | done | done | done |
 
-An inbound hold of 100 s was added late. Its first results come from the gate run.
+The inbound hold of 100 s was added late. It passed on Flannel in the trial round; the gate covers the other profiles.
 
 Commands: `make cluster-up PROFILE=<profile>`, then `spike/m0/run.sh <profile> <check>`. The raw output of each check is in `docs/m0/<profile>/<check>.txt`. `spike/m0/gate.sh 3 flannel ambient cilium` runs everything on fresh clusters and writes `docs/m0/results.tsv`.
+
+A trial of the gate on Flannel (`docs/m0/flannel/trial/`) passed 28 of 29 assertions. The failure, "stale SYN never reaches the application", was a mistake in the test: it counted connections left over from the check before it. The stale SYN's own source port, 41994, is not in the server's log. The test now looks for that port.
 
 ## The failed check: inbound holds in ambient
 
@@ -65,7 +67,7 @@ This conflicts with the acceptance test "No held connection receives a reset bef
 
 1. **Denied connections were not reset.** The reference ruleset dropped its own reset, so applications timed out. Fixed and tested in both directions, for TCP and UDP.
 2. **Pods could bypass the hooks.** With containerd's default capabilities, `AF_PACKET`, `AF_PACKET` with queue bypass, and `AF_XDP` all reached a denied port on every profile. With the additions all three are blocked.
-3. **Protocols other than TCP and UDP were accepted.** A drop rule was added. On Cilium, which discards such packets itself, the difference cannot be seen at the server.
+3. **Protocols other than TCP and UDP were accepted.** On Flannel, SCTP and raw IP packets reached the server. A drop rule was added and stopped both. On Cilium, which discards such packets itself, the difference cannot be seen at the server.
 4. **Probes do not come from the node IP.** Seen: `10.42.0.1` on Flannel, `169.254.7.127` on ambient, and the Cilium router address on Cilium.
 5. **CNI entries do not survive.** k3s and Cilium rewrite their configuration on restart. Cilium by default also reverts changes within 50 ms.
 

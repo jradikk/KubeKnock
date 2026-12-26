@@ -1,0 +1,86 @@
+# hold on flannel, 2026-12-26T09:23:52+00:00, kernel 7.0.0-28-generic
+
+### held for 20 s, then allowed
+09:23:52.720 connecting to 10.43.225.82:7020
+09:24:13.926 CONNECTED after 21.206s local=10.42.0.5:47278
+09:24:13.926 REPLY after 21.207s: "you are 10.42.0.5:47278" err=<nil>
+
+### held for 100 s, then allowed
+09:23:52.742 connecting to 10.43.225.82:7100
+09:25:34.967 CONNECTED after 102.225s local=10.42.0.5:40032
+09:25:34.968 REPLY after 102.225s: "you are 10.42.0.5:40032" err=<nil>
+
+### app gives up after 3 s
+09:23:52.738 connecting to 10.43.225.82:7005
+09:23:55.738 FAILED after 3.001s: dial tcp 10.43.225.82:7005: i/o timeout
+
+### its retry is held, then allowed after 5 s
+09:23:55.848 connecting to 10.43.225.82:7005
+09:24:00.782 CONNECTED after 4.934s local=10.42.0.5:59304
+09:24:00.782 REPLY after 4.934s: "you are 10.42.0.5:59304" err=<nil>
+retry decision: released 1
+released 1
+released 1
+
+### other flows from the same pod during the whole test
+09:25:47.770 new_connections=2195 established_roundtrips=2195 failures=0 connect_p50=825µs p90=1.093ms p99=2.495ms max=492.468ms established_p50=392µs p90=673µs p99=1.579ms max=22.924ms
+
+### never decided: the kernel's own connect timeout
+09:23:52.726 connecting to 10.43.225.82:7999
+09:26:05.819 FAILED after 133.092s: dial tcp 10.43.225.82:7999: connect: connection timed out
+
+### agent log (held flows only)
+{"act":"hold","ctinfo":2,"ctmark":"0x0","ev":"packet","flow":"tcp 10.42.0.5:47278-\u003e10.43.225.82:7020","hook":"output","in":0,"out":2,"pktmark":"0x0","q":102,"sock_cgroup":52159,"sock_state":2,"syn":true,"t":"09:23:52.720","uid":0}
+{"act":"hold","ctinfo":2,"ctmark":"0x0","ev":"packet","flow":"tcp 10.42.0.5:59208-\u003e10.43.225.82:7999","hook":"output","in":0,"out":2,"pktmark":"0x0","q":102,"sock_cgroup":52159,"sock_state":2,"syn":true,"t":"09:23:52.726","uid":0}
+{"act":"hold","ctinfo":2,"ctmark":"0x0","ev":"packet","flow":"tcp 10.42.0.5:50314-\u003e10.43.225.82:7005","hook":"output","in":0,"out":2,"pktmark":"0x0","q":102,"sock_cgroup":52159,"sock_state":2,"syn":true,"t":"09:23:52.738","uid":0}
+{"act":"hold","ctinfo":2,"ctmark":"0x0","ev":"packet","flow":"tcp 10.42.0.5:40032-\u003e10.43.225.82:7100","hook":"output","in":0,"out":2,"pktmark":"0x0","q":102,"sock_cgroup":52159,"sock_state":2,"syn":true,"t":"09:23:52.743","uid":0}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:47278-\u003e10.43.225.82:7020","held_s":0.309805725,"now":"state=2 retrans=0","t":"09:23:53.030"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:59208-\u003e10.43.225.82:7999","held_s":0.303841338,"now":"state=2 retrans=0","t":"09:23:53.030"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:50314-\u003e10.43.225.82:7005","held_s":0.29222173,"now":"state=2 retrans=0","t":"09:23:53.030"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:40032-\u003e10.43.225.82:7100","held_s":0.287782347,"now":"state=2 retrans=0","t":"09:23:53.030"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:40032-\u003e10.43.225.82:7100","held_s":1.286857125,"now":"state=2 retrans=1","t":"09:23:54.029"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:47278-\u003e10.43.225.82:7020","held_s":1.309871797,"now":"state=2 retrans=1","t":"09:23:54.030"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:59208-\u003e10.43.225.82:7999","held_s":1.303313743,"now":"state=2 retrans=1","t":"09:23:54.030"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:50314-\u003e10.43.225.82:7005","held_s":1.291644676,"now":"state=2 retrans=1","t":"09:23:54.030"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:47278-\u003e10.43.225.82:7020","held_s":2.30924616,"now":"state=2 retrans=2","t":"09:23:55.029"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:59208-\u003e10.43.225.82:7999","held_s":2.302999856,"now":"state=2 retrans=2","t":"09:23:55.029"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:50314-\u003e10.43.225.82:7005","held_s":2.291344831,"now":"state=2 retrans=2","t":"09:23:55.029"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:40032-\u003e10.43.225.82:7100","held_s":2.286891823,"now":"state=2 retrans=2","t":"09:23:55.029"}
+{"act":"hold","ctinfo":2,"ctmark":"0x0","ev":"packet","flow":"tcp 10.42.0.5:59304-\u003e10.43.225.82:7005","hook":"output","in":0,"out":2,"pktmark":"0x0","q":102,"sock_cgroup":52159,"sock_state":2,"syn":true,"t":"09:23:55.848","uid":0}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:40032-\u003e10.43.225.82:7100","held_s":3.287022478,"now":"state=2 retrans=3","t":"09:23:56.030"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:59304-\u003e10.43.225.82:7005","held_s":0.181294709,"now":"state=2 retrans=0","t":"09:23:56.030"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:47278-\u003e10.43.225.82:7020","held_s":3.309901317,"now":"state=2 retrans=3","t":"09:23:56.030"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:59208-\u003e10.43.225.82:7999","held_s":3.303290179,"now":"state=2 retrans=3","t":"09:23:56.030"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:50314-\u003e10.43.225.82:7005","held_s":3.291603404,"now":"gone","t":"09:23:56.030"}
+{"ev":"gave_up_dropped","flow":"tcp 10.42.0.5:50314-\u003e10.43.225.82:7005","held_s":3.291637029,"t":"09:23:56.030"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:59304-\u003e10.43.225.82:7005","held_s":1.181278906,"now":"state=2 retrans=1","t":"09:23:57.030"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:47278-\u003e10.43.225.82:7020","held_s":4.310008223,"now":"state=2 retrans=4","t":"09:23:57.030"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:59208-\u003e10.43.225.82:7999","held_s":4.303436168,"now":"state=2 retrans=4","t":"09:23:57.030"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:40032-\u003e10.43.225.82:7100","held_s":4.2873410100000005,"now":"state=2 retrans=4","t":"09:23:57.030"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:40032-\u003e10.43.225.82:7100","held_s":5.286819289,"now":"state=2 retrans=5","t":"09:23:58.029"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:59304-\u003e10.43.225.82:7005","held_s":2.181430729,"now":"state=2 retrans=2","t":"09:23:58.030"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:47278-\u003e10.43.225.82:7020","held_s":5.310075128,"now":"state=2 retrans=5","t":"09:23:58.030"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:59208-\u003e10.43.225.82:7999","held_s":5.303485449,"now":"state=2 retrans=5","t":"09:23:58.030"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:59304-\u003e10.43.225.82:7005","held_s":3.180721925,"now":"state=2 retrans=3","t":"09:23:59.029"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:40032-\u003e10.43.225.82:7100","held_s":7.286221057,"now":"state=2 retrans=6","t":"09:24:00.029"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:59304-\u003e10.43.225.82:7005","held_s":4.180582038,"now":"state=2 retrans=4","t":"09:24:00.029"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:47278-\u003e10.43.225.82:7020","held_s":7.309212563,"now":"state=2 retrans=6","t":"09:24:00.029"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:59208-\u003e10.43.225.82:7999","held_s":7.302620467,"now":"state=2 retrans=6","t":"09:24:00.029"}
+{"err":"\u003cnil\u003e","ev":"decided","flow":"tcp 10.42.0.5:59304-\u003e10.43.225.82:7005","held_s":4.933601849,"t":"09:24:00.782","verdict":1}
+{"act":"hold","ctinfo":2,"ctmark":"0x0","ev":"packet","flow":"tcp 10.42.0.5:59312-\u003e10.43.225.82:7005","hook":"output","in":0,"out":2,"pktmark":"0x0","q":102,"sock_cgroup":52159,"sock_state":2,"syn":true,"t":"09:24:00.886","uid":0}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:59312-\u003e10.43.225.82:7005","held_s":0.142520962,"now":"state=2 retrans=0","t":"09:24:01.029"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:59312-\u003e10.43.225.82:7005","held_s":1.144194038,"now":"state=2 retrans=1","t":"09:24:02.030"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:59312-\u003e10.43.225.82:7005","held_s":2.1430247749999998,"now":"state=2 retrans=2","t":"09:24:03.029"}
+{"err":"\u003cnil\u003e","ev":"decided","flow":"tcp 10.42.0.5:59312-\u003e10.43.225.82:7005","held_s":3.018624381,"t":"09:24:03.905","verdict":1}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:47278-\u003e10.43.225.82:7020","held_s":11.309043143,"now":"state=2 retrans=7","t":"09:24:04.029"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:59208-\u003e10.43.225.82:7999","held_s":11.302536589,"now":"state=2 retrans=7","t":"09:24:04.029"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:40032-\u003e10.43.225.82:7100","held_s":11.286391597,"now":"state=2 retrans=7","t":"09:24:04.029"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:47278-\u003e10.43.225.82:7020","held_s":19.809372633,"now":"state=2 retrans=8","t":"09:24:12.529"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:59208-\u003e10.43.225.82:7999","held_s":19.803110663,"now":"state=2 retrans=8","t":"09:24:12.529"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:40032-\u003e10.43.225.82:7100","held_s":19.787003379,"now":"state=2 retrans=8","t":"09:24:12.530"}
+{"err":"\u003cnil\u003e","ev":"decided","flow":"tcp 10.42.0.5:47278-\u003e10.43.225.82:7020","held_s":21.206074152,"t":"09:24:13.926","verdict":1}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:59208-\u003e10.43.225.82:7999","held_s":36.303107563,"now":"state=2 retrans=9","t":"09:24:29.029"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:40032-\u003e10.43.225.82:7100","held_s":36.28708203,"now":"state=2 retrans=9","t":"09:24:29.030"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:59208-\u003e10.43.225.82:7999","held_s":68.302978375,"now":"state=2 retrans=10","t":"09:25:01.029"}
+{"ev":"sock_change","flow":"tcp 10.42.0.5:40032-\u003e10.43.225.82:7100","held_s":68.287009675,"now":"state=2 retrans=10","t":"09:25:01.030"}
+{"err":"\u003cnil\u003e","ev":"decided","flow":"tcp 10.42.0.5:40032-\u003e10.43.225.82:7100","held_s":102.223564292,"t":"09:25:34.966","verdict":1}

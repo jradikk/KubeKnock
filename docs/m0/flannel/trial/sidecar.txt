@@ -1,0 +1,21 @@
+# sidecar on flannel, 2026-12-26T09:28:04+00:00, kernel 7.0.0-28-generic
+
+### capabilities of the agent container
+CapEff:	0000000000001000
+
+### app gives up after 3 s
+09:28:04.889 connecting to 10.43.225.82:7005
+09:28:07.892 FAILED after 3.003s: dial tcp 10.43.225.82:7005: i/o timeout
+released 1
+
+### retry, held and allowed by the sidecar
+09:28:07.997 connecting to 10.43.225.82:7005
+09:28:11.014 CONNECTED after 3.017s local=10.42.0.6:55234
+09:28:11.015 REPLY after 3.017s: "you are 10.42.0.6:55234" err=<nil>
+
+### agent
+{"act":"hold","ctinfo":2,"ctmark":"0x0","ev":"packet","flow":"tcp 10.42.0.6:50854-\u003e10.43.225.82:7005","hook":"output","in":0,"out":2,"pktmark":"0x0","q":102,"sock_cgroup":52058,"sock_state":2,"syn":true,"t":"09:28:04.889","uid":0}
+{"act":"hold","ctinfo":2,"ctmark":"0x0","ev":"packet","flow":"tcp 10.42.0.6:55234-\u003e10.43.225.82:7005","hook":"output","in":0,"out":2,"pktmark":"0x0","q":102,"sock_cgroup":52058,"sock_state":2,"syn":true,"t":"09:28:07.998","uid":0}
+{"ev":"sock_change","flow":"tcp 10.42.0.6:50854-\u003e10.43.225.82:7005","held_s":3.413387906,"now":"gone","t":"09:28:08.303"}
+{"ev":"gave_up_dropped","flow":"tcp 10.42.0.6:50854-\u003e10.43.225.82:7005","held_s":3.413582948,"t":"09:28:08.303"}
+{"err":"\u003cnil\u003e","ev":"decided","flow":"tcp 10.42.0.6:55234-\u003e10.43.225.82:7005","held_s":3.016762335,"t":"09:28:11.014","verdict":1}
