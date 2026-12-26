@@ -35,6 +35,14 @@ save_images() {
     log "cached $(echo "$list" | wc -l) images"
   else sudo rm -f "$IMAGES.part"; log "WARNING: images not cached: $(tail -1 "$STATE/$PROFILE/images.log")"; fi
 }
+# The images of the test servers, while the cluster is made: later, a download that
+# fails would look like a failed test.
+fetch_images() { # command that runs crictl on the node
+  local i
+  for i in $(grep -oE 'docker\.io/(dexidp|library/postgres)\S+' "$ROOT/hack/images.txt"); do
+    "$@" inspecti -q "$i" >/dev/null 2>&1 || wait_for 900 "the download of $i" timeout 120 "$@" pull "$i"
+  done
+}
 
 k3s_up() {
   local cni_args=()
@@ -92,7 +100,7 @@ cluster_up() {
   wait_for 300 "a Ready node" sh -c "$K get nodes --no-headers | grep -qw Ready"
   wait_for 300 "CoreDNS" $K -n kube-system rollout status deploy/coredns --timeout=5s
   [ "$PROFILE" = ambient ] && istio_install
-  [ "$PROFILE" = airgap ] && gap_check
+  if [ "$PROFILE" = airgap ]; then gap_check; else fetch_images sudo k3s crictl; fi
   log "cluster $PROFILE is ready: $KC"
 }
 

@@ -35,6 +35,7 @@ k3d_up() {
     wait_for 300 "CoreDNS" $K -n kube-system rollout status deploy/coredns --timeout=5s
     n=$((n + 1))
   done
+  for c in $($D ps --filter label=app=k3d --format '{{.Names}}'); do fetch_images $D exec "$c" crictl; done
   K="kubectl --kubeconfig $KC"
 }
 
