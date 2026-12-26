@@ -231,7 +231,7 @@ func (s *Syncer) update(u *agentv1.Update, save bool) error {
 		next[r.Id] = r
 	}
 	snap := &Snapshot{Revision: u.Revision, Policy: &policy.Policy{}, Pods: map[string]bool{}}
-	full := &agentv1.Update{Revision: u.Revision, Modes: u.Modes, Exemptions: u.Exemptions, PodUids: u.PodUids}
+	full := &agentv1.Update{Revision: u.Revision, Modes: u.Modes, Exemptions: u.Exemptions, PodUids: u.PodUids, Self: u.Self, Peers: u.Peers, Services: u.Services}
 	for _, r := range next {
 		c, err := convert.Rule(r)
 		if err != nil {

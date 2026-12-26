@@ -254,6 +254,10 @@ func sidecarKilled(t *testing.T) {
 	}
 	ready(t)
 	stillEnforced(t)
+	// The peers and Services behind the rules are known again as well.
+	expect(t, "strict/c-service", "tcp4", join(clusterIP(t, "peers", "web", false), 80), open)
+	expect(t, "strict/c-workload", "tcp4", join(addr(t, "peers", "app=web", false), 8080), open)
+	expect(t, "strict/c-namespace", "tcp4", join(addr(t, "peers", "app=web", false), 8080), open)
 	check()
 }
 
