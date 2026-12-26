@@ -41,6 +41,8 @@ func setup() (*Table, *decisions, *time.Time) {
 	return NewTable(Limits{PerPod: 3, PerNode: 5, TCPAge: 180 * time.Second, UDPAge: 30 * time.Second}, func() time.Time { return now }), &decisions{got: map[string][]datapath.Verdict{}}, &now
 }
 
+func allowAll(*datapath.Connection) (datapath.Verdict, func()) { return datapath.Allow, func() {} }
+
 func never(*datapath.Connection) bool { return false }
 
 func TestOnePlacePerConnection(t *testing.T) {
@@ -59,7 +61,7 @@ func TestOnePlacePerConnection(t *testing.T) {
 	if ok, again := p.Add(in); !ok || again {
 		t.Fatal(ok, again)
 	}
-	if n := p.Review(func(*datapath.Connection) datapath.Verdict { return datapath.Allow }); n != 2 || tab.Len() != 0 {
+	if n := p.Review(allowAll); n != 2 || tab.Len() != 0 {
 		t.Error(n, tab.Len())
 	}
 	d.is(t, "syn2", datapath.Allow)
@@ -91,11 +93,11 @@ func TestReviewKeepsTheUndecided(t *testing.T) {
 	p := tab.Pod(never)
 	p.Add(d.conn("wait", rules.TCP, 1))
 	p.Add(d.conn("deny", rules.TCP, 2))
-	p.Review(func(c *datapath.Connection) datapath.Verdict {
+	p.Review(func(c *datapath.Connection) (datapath.Verdict, func()) {
 		if c.Src.Port() == 2 {
-			return datapath.Deny
+			return datapath.Deny, func() {}
 		}
-		return datapath.Pending
+		return datapath.Pending, nil
 	})
 	d.is(t, "wait")
 	d.is(t, "deny", datapath.Deny)
@@ -151,11 +153,11 @@ func TestDecidedOnce(t *testing.T) {
 	})
 	wg.Go(func() {
 		for range 300 {
-			p.Review(func(*datapath.Connection) datapath.Verdict { return datapath.Allow })
+			p.Review(allowAll)
 		}
 	})
 	wg.Wait()
-	p.Review(func(*datapath.Connection) datapath.Verdict { return datapath.Allow })
+	p.Review(allowAll)
 	for i, ok := range accepted {
 		if got := len(d.got[fmt.Sprint(i)]); ok && got != 1 || !ok && got != 0 {
 			t.Fatalf("connection %d (held %v) got %d verdicts", i, ok, got)

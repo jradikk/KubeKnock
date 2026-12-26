@@ -150,6 +150,7 @@ func (m *Manager) pass(ctx context.Context) {
 		case err == nil && boxes[uid] == "" && time.Since(a.since) > resync:
 			// Gone from the API and from the node.
 			_ = a.pod.Close()
+			a.engine.Close(true)
 			delete(m.pods, uid)
 		}
 	}
@@ -203,6 +204,7 @@ func (m *Manager) attach(p *inventory.Pod, fd int, box string) error {
 			return nil
 		}
 		_ = a.pod.Close() // the sandbox was recreated
+		a.engine.Close(false)
 		delete(m.pods, p.UID)
 	}
 	pol := m.eng.Policy()
@@ -210,6 +212,7 @@ func (m *Manager) attach(p *inventory.Pod, fd int, box string) error {
 	mode := e.Update(p)
 	d, err := m.att.Attach(fd, mode, e)
 	if err != nil {
+		e.Close(false)
 		return fmt.Errorf("attach: %w", err)
 	}
 	e.SetPod(d)
@@ -232,6 +235,7 @@ func (m *Manager) update(a *attached, p *inventory.Pod) {
 		}
 		a.info, a.policy = p, pol
 	}
+	a.engine.Review()
 	if time.Since(a.checked) < resync {
 		return
 	}
@@ -326,6 +330,7 @@ func (m *Manager) Stop(detach bool) (err error) {
 		} else {
 			err = errors.Join(err, a.pod.Close())
 		}
+		a.engine.Close(false)
 		delete(m.pods, uid)
 	}
 	return err

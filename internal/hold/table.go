@@ -50,6 +50,9 @@ func NewTable(l Limits, now func() time.Time) *Table {
 	return &Table{lim: l, now: now, pods: map[*Pod]struct{}{}}
 }
 
+// Holding reports whether anything waits in this pod.
+func (p *Pod) Holding() bool { p.t.mu.Lock(); defer p.t.mu.Unlock(); return len(p.conns) > 0 }
+
 // Len returns the number of held connections.
 func (t *Table) Len() int { t.mu.Lock(); defer t.mu.Unlock(); return t.n }
 
@@ -113,13 +116,14 @@ func (p *Pod) list(old func(*held) bool) (out []*datapath.Connection) {
 }
 
 // Review asks again about every held connection, after rules have changed. Those
-// that are still Pending stay.
-func (p *Pod) Review(decide func(*datapath.Connection) datapath.Verdict) (released int) {
+// that are still Pending stay. decided is called for the others.
+func (p *Pod) Review(decide func(*datapath.Connection) (v datapath.Verdict, decided func())) (released int) {
 	for _, c := range p.list(nil) {
 		// The answer is found first, because taking a connection that must keep
 		// waiting would lose its place.
-		if v := decide(c); v != datapath.Pending && p.take(c) {
+		if v, decided := decide(c); v != datapath.Pending && p.take(c) {
 			_ = c.Decide(v)
+			decided()
 			released++
 		}
 	}

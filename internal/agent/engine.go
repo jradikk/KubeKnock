@@ -12,6 +12,7 @@ import (
 	"kubeknock/internal/datapath"
 	"kubeknock/internal/dnsmap"
 	"kubeknock/internal/eventlog"
+	"kubeknock/internal/hold"
 	"kubeknock/internal/inventory"
 	"kubeknock/internal/ocsf"
 	"kubeknock/internal/packet"
@@ -37,8 +38,11 @@ type Settings struct {
 	DefaultMode rules.Mode
 	OnUnmatched rules.Unmatched
 	FailOpen    func(namespace string) bool // nil means never
-	Resolvers   []netip.Addr
-	DNSGrace    time.Duration
+	// Needed only to hold connections.
+	Held      *hold.Table
+	Attempts  *hold.Attempts
+	Resolvers []netip.Addr
+	DNSGrace  time.Duration
 	// Unenforced namespaces are permissive unless a rule file sets the mode of the
 	// namespace, or of a workload in it, explicitly.
 	Unenforced []string
@@ -105,11 +109,15 @@ type PodEngine struct {
 	view atomic.Pointer[view]
 	att  atomic.Pointer[datapath.Pod]
 	dns  *dnsmap.Map
+	held *hold.Pod // nil if nothing is ever held
 }
 
 // NewPod returns the engine for a pod.
 func (e *Engine) NewPod(p *inventory.Pod) *PodEngine {
 	x := &PodEngine{e: e, dns: dnsmap.New(e.set.DNSGrace, maxDNSAddrs)}
+	if e.set.Held != nil {
+		x.held = e.set.Held.Pod(x.abandoned)
+	}
 	x.Update(p)
 	return x
 }
@@ -209,12 +217,10 @@ func (x *PodEngine) later(c *datapath.Connection, fn func() datapath.Verdict) (d
 
 func (x *PodEngine) decide(c *datapath.Connection, start time.Time) datapath.Verdict {
 	v := x.view.Load()
-	if name := x.exempt(v, c); name != "" {
-		o := rules.Outcome{Action: rules.Allow, WouldBe: rules.Allow, Rule: &rules.Rule{ID: "builtin/" + name, Name: "built-in: " + name}}
-		p, _ := x.peer(c)
+	p, known := x.peer(c)
+	if o, ok := x.builtin(v, c); ok {
 		return x.finish(v, c, p, o, start)
 	}
-	p, known := x.peer(c)
 	if !known && v.mode == rules.Restrictive {
 		verdict, _ := x.later(c, func() datapath.Verdict {
 			p := x.waitForPeer(c)
@@ -224,6 +230,11 @@ func (x *PodEngine) decide(c *datapath.Connection, start time.Time) datapath.Ver
 		return verdict
 	}
 	return x.finish(v, c, p, x.evaluate(v, c, p), start)
+}
+
+func (x *PodEngine) builtin(v *view, c *datapath.Connection) (rules.Outcome, bool) {
+	name := x.exempt(v, c)
+	return rules.Outcome{Action: rules.Allow, WouldBe: rules.Allow, Rule: &rules.Rule{ID: "builtin/" + name, Name: "built-in: " + name}}, name != ""
 }
 
 func (x *PodEngine) waitForPeer(c *datapath.Connection) rules.Peer {
@@ -286,15 +297,89 @@ func (x *PodEngine) own(v *view, a netip.Addr) bool {
 }
 
 func (x *PodEngine) evaluate(v *view, c *datapath.Connection, p rules.Peer) rules.Outcome {
+	return v.set.Decide(conn(c, p), x.e.now(), v.mode, x.e.set.OnUnmatched)
+}
+
+func conn(c *datapath.Connection, p rules.Peer) *rules.Conn {
 	rc := &rules.Conn{Direction: rules.Egress, Protocol: rules.Protocol(c.Protocol), Port: c.Dst.Port(), Peer: p}
 	if c.Ingress {
 		rc.Direction = rules.Ingress
 	}
-	return v.set.Decide(rc, x.e.now(), v.mode, x.e.set.OnUnmatched)
+	return rc
+}
+
+// hold keeps the connection until somebody decides. It returns Drop if there is no
+// room, which the application cannot tell from waiting. Nothing here ever denies.
+func (x *PodEngine) hold(v *view, c *datapath.Connection, p rules.Peer, o rules.Outcome) datapath.Verdict {
+	if x.held == nil {
+		return datapath.Drop
+	}
+	ok, repeated := x.held.Add(c)
+	if !repeated {
+		x.e.log.Log(x.event(v, c.Flow, c.Ingress, p, o))
+		x.e.set.Attempts.Add(v.pod.UID, conn(c, p), x.e.now())
+	}
+	if !ok {
+		return datapath.Drop
+	}
+	if x.view.Load() != v { // the rules changed before the connection was in the table
+		x.Review()
+	}
+	return datapath.Pending
+}
+
+// Review decides held connections that a rule covers now. It must run after every
+// change of the rules, the mode or the inventory.
+func (x *PodEngine) Review() {
+	if x.held == nil || !x.held.Holding() {
+		return
+	}
+	x.held.Review(func(c *datapath.Connection) (datapath.Verdict, func()) {
+		v := x.view.Load()
+		p, _ := x.peer(c)
+		o, ok := x.builtin(v, c)
+		if !ok {
+			o = x.evaluate(v, c, p)
+		}
+		logged := func() { x.e.log.Log(x.event(v, c.Flow, c.Ingress, p, o)) }
+		switch o.Action {
+		case rules.Hold:
+			return datapath.Pending, nil
+		case rules.Allow:
+			return datapath.Allow, logged
+		}
+		return datapath.Deny, logged
+	})
+}
+
+// abandoned reports that the application has closed the socket of a held
+// connection. For the other side of an incoming connection this cannot be known.
+func (x *PodEngine) abandoned(c *datapath.Connection) bool {
+	p := x.att.Load()
+	if c.Ingress || p == nil {
+		return false
+	}
+	_, ok := (*p).SocketCgroup(c.Protocol, c.Src, c.Dst)
+	return !ok
+}
+
+// Close must be called when the pod is detached. gone says that the pod does not
+// exist any more.
+func (x *PodEngine) Close(gone bool) {
+	if x.held == nil {
+		return
+	}
+	x.held.Close()
+	if gone {
+		x.e.set.Attempts.Forget(x.view.Load().pod.UID)
+	}
 }
 
 func (x *PodEngine) finish(v *view, c *datapath.Connection, p rules.Peer, o rules.Outcome, start time.Time) datapath.Verdict {
 	x.e.rec.Decision(o.Action, o.WouldBe, x.e.now().Sub(start))
+	if o.Action == rules.Hold {
+		return x.hold(v, c, p, o)
+	}
 	x.e.log.Log(x.event(v, c.Flow, c.Ingress, p, o))
 	if o.Action == rules.Allow {
 		return datapath.Allow
