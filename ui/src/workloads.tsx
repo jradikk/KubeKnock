@@ -9,13 +9,14 @@ const same = (a: ModeSetting, b: ModeSetting) => (a.cluster ?? '') === (b.cluste
 function ChangeMode({ to, current, onClose, onDone }: { to: ModeSetting; current?: Mode; onClose: () => void; onDone: () => void }) {
   const [mode, setMode] = useState<Mode>(current === 'MODE_RESTRICTIVE' ? 'MODE_PERMISSIVE' : 'MODE_RESTRICTIVE')
   const { data, error } = useData<{ connections?: Connection[]; more?: boolean }>(mode === 'MODE_RESTRICTIVE' ? 'connections' : null, { cluster: to.cluster, namespace: to.namespace, workload: to.workload?.name, since: '604800s', blockedIfRestrictive: true, limit: 200 })
-  const list = (data?.connections ?? []).filter(c => !to.workload || (c.workload?.name === to.workload.name && c.workload?.kind === to.workload.kind))
+  // What is denied or held today stays so.
+  const list = (data?.connections ?? []).filter(c => c.verdict !== 'VERDICT_DENIED' && c.verdict !== 'VERDICT_HELD').filter(c => !to.workload || (c.workload?.name === to.workload.name && c.workload?.kind === to.workload.kind))
   const target = to.workload ? workload(to.workload, to.namespace) : to.namespace ? `namespace ${to.namespace}` : `cluster ${to.cluster}`
   return <Confirm title={`Mode of ${target}`} action={mode === 'MODE_UNSPECIFIED' ? 'Remove the setting' : `Set to ${modeName(mode).toLowerCase()}`} danger={mode === 'MODE_RESTRICTIVE' && list.length > 0} onClose={onClose}
     onConfirm={async comment => { await call('PUT', 'modes', {}, { mode: { ...to, mode }, comment }); onDone() }}>
     <Choice label="Mode" value={mode} onChange={setMode} options={[['MODE_RESTRICTIVE', 'Restrictive: only what rules allow'], ['MODE_PERMISSIVE', 'Permissive: allow and record'], ['MODE_UNSPECIFIED', 'Not set: use the wider setting']]} />
     {mode === 'MODE_RESTRICTIVE' && <><Problem>{error}</Problem>{!data ? !error && <Loading /> : !list.length ? <p>The rules cover every connection of the last 7 days.</p>
-      : <><p><b>{list.length}{data.more ? ' or more' : ''} kinds of connections</b> of the last 7 days would have been held or blocked:</p>
+      : <><p><b>{list.length === 1 && !data.more ? 'One kind of connection' : `${list.length}${data.more ? ' or more' : ''} kinds of connections`}</b> of the last 7 days would have been held or blocked:</p>
         <div className="scroll"><table><tbody>{list.map((c, i) => <tr key={i}><td>{workload(c.workload, to.namespace ? undefined : c.namespace)}</td><td>{directionName(c.direction)} <b>{peerText(c.peer)}</b></td><td>{c.peer ? `${protocolName(c.protocol)} ${c.port}` : ''}</td><td><VerdictTag v={c.verdict} /></td><td className="num">{count(c.count)}</td></tr>)}</tbody></table></div></>}</>}
   </Confirm>
 }

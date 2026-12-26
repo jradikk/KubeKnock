@@ -136,7 +136,8 @@ test('workloads: what restrictive mode would block, and the change', async ({ pa
   await shot(page, 'workloads')
   await page.getByRole('row', { name: /^db/ }).getByRole('button', { name: 'Mode' }).click()
   await page.getByRole('dialog').getByLabel('Mode').selectOption('Restrictive: only what rules allow')
-  await expect(page.getByRole('dialog')).toContainText('tracker.example')
+  await expect(page.getByRole('dialog')).toContainText('backup.example')
+  await expect(page.getByRole('dialog')).not.toContainText('tracker.example') // denied already
   await shot(page, 'mode')
   await page.getByRole('button', { name: 'Cancel' }).click()
   const bank = page.getByRole('region', { name: 'Namespace bank' })

@@ -56,6 +56,7 @@ func TestDemo(t *testing.T) {
 		add(apiv1.Verdict_VERDICT_ALLOWED, "builtin/cluster-dns", seen("shop", "Deployment", "web", out, 53, host("kube-dns", "10.43.0.10"), uint64(300+90*(h%7)), ago))
 		add(apiv1.Verdict_VERDICT_OBSERVED, "", seen("bank", "Deployment", "ledger", out, 443, host("rates.example", "192.0.2.20"), uint64(60+11*(h%5)), ago))
 		add(apiv1.Verdict_VERDICT_OBSERVED, "", seen("bank", "Deployment", "ledger", out, 80, host("rates.example", "192.0.2.20"), 5, ago))
+		add(apiv1.Verdict_VERDICT_OBSERVED, "", seen("shop", "StatefulSet", "db", out, 443, host("backup.example", "192.0.2.30"), 2, ago))
 		if h%3 == 0 {
 			add(apiv1.Verdict_VERDICT_DENIED, "x", seen("shop", "StatefulSet", "db", out, 443, host("tracker.example", "203.0.113.5"), uint64(20+h), ago))
 			add(apiv1.Verdict_VERDICT_HELD, "", seen("shop", "Deployment", "web", out, 443, host("api.payments.example", "192.0.2.10"), 14, ago))
