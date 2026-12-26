@@ -174,7 +174,7 @@ If the peer IP is inside the cluster but not in the inventory yet, wait up to 50
 
 ### 5.3 Built-in exemptions
 
-Exempt traffic is visible in the UI as built-in rules. Each can be narrowed, except the first.
+Exempt traffic is visible in the UI as built-in rules. Each can be switched off for a cluster, a namespace or a workload, except the first. The same traffic then needs a rule, which can be as narrow as wanted.
 
 - KubeKnock's own server, controller and agents.
 - Loopback traffic where both addresses belong to the pod.
@@ -227,6 +227,7 @@ The agent reads DNS answers before the application receives them, and keeps a pe
 - Only answers from the configured cluster resolvers are trusted. Otherwise a workload could forge names with its own DNS server.
 - If one IP maps to several names, a hostname `allow` rule matches when any of the names match. The event lists all of them.
 - If no name is known, the connection is shown by IP, and hostname rules do not match.
+- Names seen on the network are never used as patterns. A name that is not a plain host name (letters, digits, `-` and `_`) is shown, but requests and suggested rules then name the address.
 
 Known limits, to be stated in the docs:
 
@@ -273,6 +274,20 @@ spec:
   cluster: prod-eu-1
   namespace: billing
   mode: restrictive
+```
+
+Switched-off exemptions (section 5.3) use a third kind, with the same places as modes. `exemption` is `loopback`, `health-probe` or `cluster-dns`.
+
+```yaml
+apiVersion: kubeknock.io/v1alpha1
+kind: ExemptionSetting
+metadata:
+  name: billing-dns
+spec:
+  cluster: prod-eu-1
+  namespace: billing
+  exemption: cluster-dns
+  enabled: false
 ```
 
 ## 7. Holding and approvals
@@ -383,7 +398,8 @@ Registering a cluster is an explicit admin action with a name, issuer and public
 - **Storage:** PostgreSQL. Tables for clusters, inventory, rules, rule revisions, pending requests, decisions, mode settings, hourly stats and audit log.
 - **Rule history:** every change creates an immutable revision with author, before, after and reason. Rollback creates a new revision.
 - **High availability:** replicas are stateless. A decision made on one replica reaches agents on another through PostgreSQL `LISTEN/NOTIFY`, with polling as a fallback.
-- **Notifications:** signed webhooks for new and resolved requests. Slack and Matrix adapters come later.
+- **Statistics:** connections per hour, workload, peer, port and result, kept for 30 days. At most 1,000 peers per workload and hour are counted one by one.
+- **Notifications:** webhooks for new and resolved requests, signed as the Standard Webhooks specification describes and repeated for up to three days. Slack and Matrix adapters come later.
 
 ### Access control
 
@@ -396,7 +412,9 @@ OIDC login (tested with Authentik). Roles can be limited to clusters and namespa
 | Editor | Approver, plus create, edit and delete rules |
 | Admin | Editor, plus modes, clusters, access and exemptions |
 
-Every change and decision is audited with the person's identity. Local accounts are off by default, except for a bootstrap admin.
+Access is denied by default: a person without a grant sees nothing. Grants belong to a user or a group of the identity provider. The browser keeps the ID token in a cookie that scripts cannot read, so a login lasts as long as that token.
+
+Every change and decision is audited with the person's identity. Local accounts are off by default, except for a bootstrap admin with a token, which can be switched off.
 
 ### UI and integrations
 
@@ -419,8 +437,9 @@ UI screens for v1:
 4. **Workloads:** mode, agent type, coverage, `waiting for approval`, and `unenforceable` reasons.
 5. **Overview:** allowed, denied, held, top talkers, agent health.
 6. **Rule suggestions:** draft rules built from permissive-mode traffic, reviewed before saving.
+7. **Settings:** clusters, access, built-in rules and the audit log.
 
-Before switching a namespace to restrictive, the UI shows what would have been blocked in the last 7 days.
+Before switching a namespace to restrictive, the UI shows what would have been blocked in the last 7 days, judged by the rules of now.
 
 ## 11. Logging
 
@@ -548,7 +567,7 @@ Real k3s, installed directly on a Linux machine, is the reference test platform.
 
 **M3. Hold and approve.** Pending requests, push, merging, CLI approvals.
 
-**M4. UI.** All six screens, OIDC and roles, with browser tests against a deployed server. This is the first release usable without the CLI.
+**M4. UI.** All seven screens, OIDC and roles, with browser tests against a deployed server. This is the first release usable without the CLI.
 
 **M5. Sidecar mode.** Injection webhook, native sidecar, same end-to-end tests as the DaemonSet.
 
