@@ -1,0 +1,29 @@
+round-1	PASS	flannel	1	outbound: SYN held 20 s, then connects	answer after 21.163 s
+round-1	PASS	flannel	1	outbound: SYN held 100 s, then connects	answer after 102.211 s
+round-1	PASS	flannel	1	outbound: app gives up after 3 s	
+round-1	PASS	flannel	1	outbound: its retry is held, then connects	answer after 4.933 s
+round-1	PASS	flannel	1	outbound: other flows continue	new_connections=2220 established_roundtrips=2220 failures=0
+round-1	PASS	flannel	1	outbound: never reset while waiting	FAILED after 136.255s: dial tcp 10.43.92.4:7999: connect: connection timed out
+round-1	PASS	flannel	1,4	inbound: held 20 s, then connects	answer after 20.075 s
+round-1	PASS	flannel	1,4	inbound: held 100 s, then connects	answer after 100.1 s
+round-1	PASS	flannel	1,4	inbound: retry is held, then connects	answer after 3.919 s
+round-1	PASS	flannel	1,4	inbound: other flows continue	new_connections=2021 established_roundtrips=2021 failures=0
+round-1	PASS	flannel	2	one userspace packet per connection	connections=2934 userspace=[2938, 2935]
+round-1	PASS	flannel	2	later packets match the mark in the kernel	fast path=[11744, 8920, 8927, 11753]
+round-1	PASS	flannel	2	conntrack mark is right, mesh bits kept	['0x10000000', '0x10000000']
+round-1	PASS	flannel	3	SO_MARK cannot forge a verdict	12 attempts
+round-1	PASS	flannel	3	AF_PACKET and AF_XDP are blocked by the guard	without the guard 3 datagrams escaped
+round-1	PASS	flannel	3	normal traffic passes the guard	
+round-1	PASS	flannel	3	other protocols are blocked	without the rule 2 packets arrived
+round-1	PASS	flannel	2	denied at the source fails at once	seconds=[0.0, 0.0, 0.0]
+round-1	PASS	flannel	2	denied at the destination fails at once	seconds=[0.0, 0.0, 0.0]
+round-1	PASS	flannel	1	stale SYN never reaches the application	
+round-1	PASS	flannel	1	NET_ADMIN alone detects that the app gave up	
+round-1	PASS	flannel	1	NET_ADMIN alone holds and releases	answer after 3.038 s
+round-1	PASS	flannel	1	UDP datagram held, then delivered	answer after 2.912 s
+round-1	PASS	flannel	1	UDP: detects that the app gave up	
+round-1	PASS	flannel	4	DNS replies reach the DNS queue	
+round-1	PASS	flannel	5	without the plugin the first packet escapes	
+round-1	PASS	flannel	5	with the plugin the first packet is caught	
+round-1	PASS	flannel	6	no queue drops or failures under load	
+round-1	PASS	flannel	all	nothing changed on the host outside the pods	

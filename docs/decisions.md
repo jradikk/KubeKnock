@@ -29,3 +29,5 @@ Choices made while building KubeKnock that the specification left open, and smal
 **12. Test clusters are dual-stack**, using a test-only IPv6 address on the VM's interface that is removed with the cluster.
 
 **13. Inbound holds in Istio ambient last at most 10 s.** Accepted by the owner on 2026-12-26. ztunnel gives up after a hard-coded 10 s and resets the client. The acceptance test "no reset before a decision" covers resets sent by KubeKnock. On ambient the M3 end-to-end test must still prove that the agent sent none, that the request stays open, and that a retry works after approval.
+
+**14. Building while a cluster is under test.** The owner allowed this on 2026-12-26, on the condition that testing is completed and gaps are fixed. Builds run at low priority on one core. Performance numbers from gate rounds that overlapped with builds are not used; they are measured again on an idle VM.

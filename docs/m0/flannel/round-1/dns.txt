@@ -1,0 +1,10 @@
+# dns on flannel, 2026-12-26T09:34:22+00:00, kernel 7.0.0-28-generic
+
+Name:	server.m0.svc.cluster.local
+Address: 10.43.92.4
+
+
+### agent
+{"ev":"ready","q":null,"hook":null,"flow":null,"bytes":null,"pktmark":null}
+{"ev":"packet","q":102,"hook":"output","flow":"udp 10.42.0.7:39867->10.43.0.10:53","bytes":null,"pktmark":"0x0"}
+{"ev":"dns_reply","q":null,"hook":null,"flow":null,"bytes":116,"pktmark":null}
