@@ -10,7 +10,9 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	agentv1 "kubeknock/internal/gen/agent/v1"
 	apiv1 "kubeknock/internal/gen/api/v1"
+	"kubeknock/internal/hold"
 	"kubeknock/internal/policy"
 	"kubeknock/internal/rules"
 )
@@ -111,20 +113,7 @@ func Rule(p *apiv1.Rule) (rules.Rule, error) {
 func FromRule(r *rules.Rule) *apiv1.Rule {
 	p := &apiv1.Rule{Id: r.ID, Name: r.Name, Process: r.Process, Reason: r.Reason, Action: reverse(actions, r.Action), Direction: reverse(directions, r.Direction),
 		Scope: &apiv1.Scope{Cluster: r.Scope.Cluster, Namespace: r.Scope.Namespace, ServiceAccount: r.Scope.ServiceAccount, Workload: fromWorkload(r.Scope.Workload), MatchLabels: maps.Clone(r.Scope.MatchLabels)}}
-	switch q := &r.Peer; {
-	case q.Any:
-		p.Peer = &apiv1.Peer{Kind: &apiv1.Peer_Any{Any: true}}
-	case q.Workload != nil:
-		p.Peer = &apiv1.Peer{Kind: &apiv1.Peer_Workload{Workload: &apiv1.WorkloadRef{Namespace: q.Workload.Namespace, Workload: &apiv1.Workload{Kind: q.Workload.Kind, Name: q.Workload.Name}}}}
-	case q.Service != nil:
-		p.Peer = &apiv1.Peer{Kind: &apiv1.Peer_Service{Service: &apiv1.ObjectRef{Namespace: q.Service.Namespace, Name: q.Service.Name}}}
-	case q.Namespace != "":
-		p.Peer = &apiv1.Peer{Kind: &apiv1.Peer_Namespace{Namespace: q.Namespace}}
-	case q.Hostname != "":
-		p.Peer = &apiv1.Peer{Kind: &apiv1.Peer_Hostname{Hostname: q.Hostname}}
-	case q.CIDR.IsValid():
-		p.Peer = &apiv1.Peer{Kind: &apiv1.Peer_Cidr{Cidr: q.CIDR.String()}}
-	}
+	p.Peer = FromPeerSpec(&r.Peer)
 	for _, x := range r.Ports {
 		p.Ports = append(p.Ports, &apiv1.Port{Protocol: reverse(protocols, x.Protocol), Port: uint32(x.Port)})
 	}
@@ -152,4 +141,72 @@ func Mode(p *apiv1.ModeSetting) (policy.ModeSetting, error) {
 // FromMode writes a mode setting.
 func FromMode(m *policy.ModeSetting) *apiv1.ModeSetting {
 	return &apiv1.ModeSetting{Cluster: m.Cluster, Namespace: m.Namespace, Workload: fromWorkload(m.Workload), Mode: reverse(modes, m.Mode)}
+}
+
+// FromPeerSpec writes the peer of a rule.
+func FromPeerSpec(q *rules.PeerSpec) *apiv1.Peer {
+	switch {
+	case q.Any:
+		return &apiv1.Peer{Kind: &apiv1.Peer_Any{Any: true}}
+	case q.Workload != nil:
+		return &apiv1.Peer{Kind: &apiv1.Peer_Workload{Workload: &apiv1.WorkloadRef{Namespace: q.Workload.Namespace, Workload: &apiv1.Workload{Kind: q.Workload.Kind, Name: q.Workload.Name}}}}
+	case q.Service != nil:
+		return &apiv1.Peer{Kind: &apiv1.Peer_Service{Service: &apiv1.ObjectRef{Namespace: q.Service.Namespace, Name: q.Service.Name}}}
+	case q.Namespace != "":
+		return &apiv1.Peer{Kind: &apiv1.Peer_Namespace{Namespace: q.Namespace}}
+	case q.Hostname != "":
+		return &apiv1.Peer{Kind: &apiv1.Peer_Hostname{Hostname: q.Hostname}}
+	case q.CIDR.IsValid():
+		return &apiv1.Peer{Kind: &apiv1.Peer_Cidr{Cidr: q.CIDR.String()}}
+	}
+	return nil
+}
+
+// Conn reads a real connection.
+func Conn(d apiv1.Direction, proto apiv1.Protocol, port uint32, p *apiv1.PeerInfo) (*rules.Conn, error) {
+	c := &rules.Conn{}
+	var ok bool
+	if c.Direction, ok = directions[d]; !ok {
+		return nil, fmt.Errorf("unknown direction %d", d)
+	}
+	if c.Protocol, ok = protocols[proto]; !ok {
+		return nil, fmt.Errorf("unknown protocol %d", proto)
+	}
+	if port > math.MaxUint16 {
+		return nil, fmt.Errorf("port %d is too high", port)
+	}
+	a, err := netip.ParseAddr(p.GetAddress())
+	if err != nil {
+		return nil, err
+	}
+	c.Port = uint16(port)
+	c.Peer = rules.Peer{Addr: a.Unmap(), Hostnames: p.GetHostnames(), Namespace: p.GetNamespace()}
+	if w := workload(p.GetWorkload()); w != nil {
+		c.Peer.Workload = *w
+	}
+	for _, s := range p.GetServices() {
+		c.Peer.Services = append(c.Peer.Services, rules.ObjectRef{Namespace: s.GetNamespace(), Name: s.GetName()})
+	}
+	return c, nil
+}
+
+// Attempt writes a held connection for the server.
+func Attempt(a *hold.Attempt) *agentv1.Attempt {
+	out := &agentv1.Attempt{PodUid: a.PodUID, Direction: reverse(directions, a.Direction), Protocol: reverse(protocols, a.Protocol), Port: uint32(a.Port),
+		Count: a.Count, First: timestamppb.New(a.First), Last: timestamppb.New(a.Last)}
+	if a.Key.Peer == "" {
+		return out
+	}
+	p := &apiv1.PeerInfo{Address: a.Seen.Addr.String(), Hostnames: a.Seen.Hostnames, Namespace: a.Seen.Namespace}
+	if p.Namespace != "" {
+		p.Workload = fromWorkload(&a.Seen.Workload)
+	}
+	for _, s := range a.Seen.Services {
+		p.Services = append(p.Services, &apiv1.ObjectRef{Namespace: s.Namespace, Name: s.Name})
+	}
+	for _, b := range a.Backends {
+		p.Backends = append(p.Backends, &apiv1.Backend{Namespace: b.Namespace, Workload: &apiv1.Workload{Kind: b.Kind, Name: b.Name}, Port: uint32(b.Port)})
+	}
+	out.Peer = p
+	return out
 }

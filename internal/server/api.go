@@ -34,6 +34,7 @@ type API struct {
 	apiv1.UnimplementedRuleServiceServer
 	apiv1.UnimplementedClusterServiceServer
 	apiv1.UnimplementedAuditServiceServer
+	apiv1.UnimplementedApprovalServiceServer
 	Store *store.Store
 }
 

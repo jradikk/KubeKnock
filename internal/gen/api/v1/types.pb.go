@@ -884,6 +884,154 @@ func (x *ModeSetting) GetMode() Mode {
 	return Mode_MODE_UNSPECIFIED
 }
 
+// PeerInfo is everything known about the other side of a real connection.
+type PeerInfo struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Address   string                 `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`
+	Hostnames []string               `protobuf:"bytes,2,rep,name=hostnames,proto3" json:"hostnames,omitempty"`
+	// Set if the address belongs to a pod.
+	Namespace string    `protobuf:"bytes,3,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	Workload  *Workload `protobuf:"bytes,4,opt,name=workload,proto3" json:"workload,omitempty"`
+	// Services with this address, or with this pod and port behind them.
+	Services []*ObjectRef `protobuf:"bytes,5,rep,name=services,proto3" json:"services,omitempty"`
+	// The workloads behind a Service address, with the port that they listen on.
+	Backends      []*Backend `protobuf:"bytes,6,rep,name=backends,proto3" json:"backends,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PeerInfo) Reset() {
+	*x = PeerInfo{}
+	mi := &file_api_v1_types_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PeerInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PeerInfo) ProtoMessage() {}
+
+func (x *PeerInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_api_v1_types_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PeerInfo.ProtoReflect.Descriptor instead.
+func (*PeerInfo) Descriptor() ([]byte, []int) {
+	return file_api_v1_types_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *PeerInfo) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+func (x *PeerInfo) GetHostnames() []string {
+	if x != nil {
+		return x.Hostnames
+	}
+	return nil
+}
+
+func (x *PeerInfo) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+func (x *PeerInfo) GetWorkload() *Workload {
+	if x != nil {
+		return x.Workload
+	}
+	return nil
+}
+
+func (x *PeerInfo) GetServices() []*ObjectRef {
+	if x != nil {
+		return x.Services
+	}
+	return nil
+}
+
+func (x *PeerInfo) GetBackends() []*Backend {
+	if x != nil {
+		return x.Backends
+	}
+	return nil
+}
+
+type Backend struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	Workload      *Workload              `protobuf:"bytes,2,opt,name=workload,proto3" json:"workload,omitempty"`
+	Port          uint32                 `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Backend) Reset() {
+	*x = Backend{}
+	mi := &file_api_v1_types_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Backend) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Backend) ProtoMessage() {}
+
+func (x *Backend) ProtoReflect() protoreflect.Message {
+	mi := &file_api_v1_types_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Backend.ProtoReflect.Descriptor instead.
+func (*Backend) Descriptor() ([]byte, []int) {
+	return file_api_v1_types_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *Backend) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+func (x *Backend) GetWorkload() *Workload {
+	if x != nil {
+		return x.Workload
+	}
+	return nil
+}
+
+func (x *Backend) GetPort() uint32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
 var File_api_v1_types_proto protoreflect.FileDescriptor
 
 const file_api_v1_types_proto_rawDesc = "" +
@@ -942,7 +1090,18 @@ const file_api_v1_types_proto_rawDesc = "" +
 	"\acluster\x18\x01 \x01(\tR\acluster\x12\x1c\n" +
 	"\tnamespace\x18\x02 \x01(\tR\tnamespace\x12,\n" +
 	"\bworkload\x18\x03 \x01(\v2\x10.api.v1.WorkloadR\bworkload\x12 \n" +
-	"\x04mode\x18\x04 \x01(\x0e2\f.api.v1.ModeR\x04mode*C\n" +
+	"\x04mode\x18\x04 \x01(\x0e2\f.api.v1.ModeR\x04mode\"\xea\x01\n" +
+	"\bPeerInfo\x12\x18\n" +
+	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x1c\n" +
+	"\thostnames\x18\x02 \x03(\tR\thostnames\x12\x1c\n" +
+	"\tnamespace\x18\x03 \x01(\tR\tnamespace\x12,\n" +
+	"\bworkload\x18\x04 \x01(\v2\x10.api.v1.WorkloadR\bworkload\x12-\n" +
+	"\bservices\x18\x05 \x03(\v2\x11.api.v1.ObjectRefR\bservices\x12+\n" +
+	"\bbackends\x18\x06 \x03(\v2\x0f.api.v1.BackendR\bbackends\"i\n" +
+	"\aBackend\x12\x1c\n" +
+	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12,\n" +
+	"\bworkload\x18\x02 \x01(\v2\x10.api.v1.WorkloadR\bworkload\x12\x12\n" +
+	"\x04port\x18\x03 \x01(\rR\x04port*C\n" +
 	"\x06Action\x12\x16\n" +
 	"\x12ACTION_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fACTION_ALLOW\x10\x01\x12\x0f\n" +
@@ -973,7 +1132,7 @@ func file_api_v1_types_proto_rawDescGZIP() []byte {
 }
 
 var file_api_v1_types_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_api_v1_types_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_api_v1_types_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_api_v1_types_proto_goTypes = []any{
 	(Action)(0),                   // 0: api.v1.Action
 	(Direction)(0),                // 1: api.v1.Direction
@@ -987,13 +1146,15 @@ var file_api_v1_types_proto_goTypes = []any{
 	(*Port)(nil),                  // 9: api.v1.Port
 	(*Rule)(nil),                  // 10: api.v1.Rule
 	(*ModeSetting)(nil),           // 11: api.v1.ModeSetting
-	nil,                           // 12: api.v1.Scope.MatchLabelsEntry
-	(*timestamppb.Timestamp)(nil), // 13: google.protobuf.Timestamp
+	(*PeerInfo)(nil),              // 12: api.v1.PeerInfo
+	(*Backend)(nil),               // 13: api.v1.Backend
+	nil,                           // 14: api.v1.Scope.MatchLabelsEntry
+	(*timestamppb.Timestamp)(nil), // 15: google.protobuf.Timestamp
 }
 var file_api_v1_types_proto_depIdxs = []int32{
 	4,  // 0: api.v1.WorkloadRef.workload:type_name -> api.v1.Workload
 	4,  // 1: api.v1.Scope.workload:type_name -> api.v1.Workload
-	12, // 2: api.v1.Scope.match_labels:type_name -> api.v1.Scope.MatchLabelsEntry
+	14, // 2: api.v1.Scope.match_labels:type_name -> api.v1.Scope.MatchLabelsEntry
 	6,  // 3: api.v1.Peer.workload:type_name -> api.v1.WorkloadRef
 	5,  // 4: api.v1.Peer.service:type_name -> api.v1.ObjectRef
 	2,  // 5: api.v1.Port.protocol:type_name -> api.v1.Protocol
@@ -1002,16 +1163,20 @@ var file_api_v1_types_proto_depIdxs = []int32{
 	8,  // 8: api.v1.Rule.peer:type_name -> api.v1.Peer
 	9,  // 9: api.v1.Rule.ports:type_name -> api.v1.Port
 	0,  // 10: api.v1.Rule.action:type_name -> api.v1.Action
-	13, // 11: api.v1.Rule.expires_at:type_name -> google.protobuf.Timestamp
-	13, // 12: api.v1.Rule.created_at:type_name -> google.protobuf.Timestamp
-	13, // 13: api.v1.Rule.updated_at:type_name -> google.protobuf.Timestamp
+	15, // 11: api.v1.Rule.expires_at:type_name -> google.protobuf.Timestamp
+	15, // 12: api.v1.Rule.created_at:type_name -> google.protobuf.Timestamp
+	15, // 13: api.v1.Rule.updated_at:type_name -> google.protobuf.Timestamp
 	4,  // 14: api.v1.ModeSetting.workload:type_name -> api.v1.Workload
 	3,  // 15: api.v1.ModeSetting.mode:type_name -> api.v1.Mode
-	16, // [16:16] is the sub-list for method output_type
-	16, // [16:16] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	4,  // 16: api.v1.PeerInfo.workload:type_name -> api.v1.Workload
+	5,  // 17: api.v1.PeerInfo.services:type_name -> api.v1.ObjectRef
+	13, // 18: api.v1.PeerInfo.backends:type_name -> api.v1.Backend
+	4,  // 19: api.v1.Backend.workload:type_name -> api.v1.Workload
+	20, // [20:20] is the sub-list for method output_type
+	20, // [20:20] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_api_v1_types_proto_init() }
@@ -1033,7 +1198,7 @@ func file_api_v1_types_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_v1_types_proto_rawDesc), len(file_api_v1_types_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   9,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

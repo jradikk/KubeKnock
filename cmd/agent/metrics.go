@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"kubeknock/internal/hold"
 	"log/slog"
 	"net/http"
 	"time"
@@ -66,6 +67,10 @@ func (m *metrics) sync(s node.Status) {
 }
 
 func (m *metrics) cni(err error) { m.installed.Set(flag01(err == nil)) }
+
+func (m *metrics) holding(t *hold.Table) {
+	m.reg.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{Namespace: product.Slug() + "_agent", Name: "held_connections", Help: "Connections that wait for an approval."}, func() float64 { return float64(t.Len()) }))
+}
 
 func (m *metrics) server(up bool, expires time.Time) {
 	m.connected.Set(flag01(up))

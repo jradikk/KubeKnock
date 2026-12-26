@@ -78,6 +78,9 @@ func (s *State) Run(ctx context.Context) {
 // refresh reloads what a change may have touched. An empty change means everything.
 // On an error the old state stays, and the next poll tries again.
 func (s *State) refresh(ctx context.Context, c store.Change) {
+	if c.Topic == store.RequestsChanged {
+		return // nothing that agents get
+	}
 	if c.Topic == "" || c.Topic == store.AccessChanged {
 		if err := s.acc.Reload(ctx); err != nil {
 			slog.Error("cannot read the registered clusters", "error", err)

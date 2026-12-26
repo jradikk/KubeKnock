@@ -257,3 +257,41 @@ func (s *Store) Behind(addr netip.Addr, port Port, services []netip.Addr) bool {
 	}
 	return false
 }
+
+const maxBackends = 10
+
+// Backends returns the workloads behind a Service and the port they listen on. It
+// returns none if the Service has several ports of the protocol, because then it is
+// not clear which one belongs to which.
+func (s *Store) Backends(ref rules.ObjectRef, proto rules.Protocol) (out []rules.ObjectRef, port uint16) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	v := s.services[key{ref.Namespace, ref.Name}]
+	if v == nil {
+		return nil, 0
+	}
+	n := 0
+	for _, p := range v.Ports {
+		if p.Protocol == proto {
+			n++
+		}
+	}
+	for _, e := range v.Endpoints {
+		if e.Protocol != proto {
+			continue
+		}
+		if n != 1 || port != 0 && port != e.Port.Port {
+			return nil, 0
+		}
+		port = e.Port.Port
+		pod := s.byIP[e.Addr.Unmap()]
+		if pod == nil {
+			continue
+		}
+		w := rules.ObjectRef{Namespace: pod.Namespace, Kind: pod.Workload.Kind, Name: pod.Workload.Name}
+		if !slices.Contains(out, w) && len(out) < maxBackends {
+			out = append(out, w)
+		}
+	}
+	return out, port
+}

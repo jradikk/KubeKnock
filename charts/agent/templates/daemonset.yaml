@@ -15,7 +15,7 @@ spec:
       labels: {{- include "agent.labels" . | nindent 8 }}
       annotations:
         # Changed rules are picked up by the running agent; changed settings are not.
-        checksum/config: {{ list .Values.cluster .Values.server .Values.defaults .Values.cni .Values.mesh .Values.datapath .Values.logging .Values.metrics | toJson | sha256sum }}
+        checksum/config: {{ list .Values.cluster .Values.server .Values.defaults .Values.hold .Values.cni .Values.mesh .Values.datapath .Values.logging .Values.metrics | toJson | sha256sum }}
     spec:
       serviceAccountName: {{ include "agent.name" . }}
       {{- with .Values.imagePullSecrets }}

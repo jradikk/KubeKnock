@@ -33,6 +33,7 @@ import (
 	"kubeknock/internal/datapath"
 	"kubeknock/internal/eventlog"
 	agentv1 "kubeknock/internal/gen/agent/v1"
+	"kubeknock/internal/hold"
 	"kubeknock/internal/inventory"
 	"kubeknock/internal/kube"
 	"kubeknock/internal/link"
@@ -40,6 +41,7 @@ import (
 	"kubeknock/internal/ocsf"
 	"kubeknock/internal/policy"
 	"kubeknock/internal/product"
+	"kubeknock/internal/rules"
 )
 
 const (
@@ -62,6 +64,21 @@ func detachedMark() string { return hostRoot + "/var/lib/" + product.Slug() + "/
 // cacheFile holds the last rules from the server, for a start without it.
 func cacheFile(c *config.Agent) string {
 	return filepath.Join(hostRoot, c.Agent.StateDir, "rules")
+}
+
+const sweepEvery = 2 * time.Second
+
+func every(ctx context.Context, d time.Duration, fn func()) {
+	t := time.NewTicker(d)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			fn()
+		}
+	}
 }
 
 func failOpen(c *config.Agent) func(string) bool {
@@ -167,7 +184,14 @@ func run(ctx context.Context, path string) error {
 	log := eventlog.New(c.Level, c.Logging.AggregationInterval.Duration, events.add)
 	inv := inventory.New()
 	mesh := node.NewMesh(inv, e.node, c.Mesh.Namespace, c.Mesh.DaemonSet, hostRoot+"/sys/fs/cgroup")
-	eng := agent.NewEngine(agent.Settings{Cluster: c.Cluster.Name, AgentMode: c.Agent.Mode, DefaultMode: c.Defaults.Mode, OnUnmatched: c.Defaults.OnUnmatched,
+	var held *hold.Table
+	var attempts *hold.Attempts
+	if c.Defaults.OnUnmatched == rules.OnUnmatchedHold {
+		held = hold.NewTable(hold.Limits{PerPod: c.Hold.MaxPerPod, PerNode: c.Hold.MaxPerNode, TCPAge: c.Hold.PacketMaxAge.TCP.Duration, UDPAge: c.Hold.PacketMaxAge.UDP.Duration}, time.Now)
+		attempts = hold.NewAttempts(hold.MaxPending)
+		m.holding(held)
+	}
+	eng := agent.NewEngine(agent.Settings{Held: held, Attempts: attempts, Cluster: c.Cluster.Name, AgentMode: c.Agent.Mode, DefaultMode: c.Defaults.Mode, OnUnmatched: c.Defaults.OnUnmatched,
 		FailOpen: failOpen(c), Resolvers: resolvers, DNSGrace: dnsGrace, Unenforced: []string{"kube-system", e.namespace}}, inv, log, mesh, m, time.Now)
 	eng.SetPolicy(pol)
 	m.policy(len(pol.Rules), nil)
@@ -210,7 +234,7 @@ func run(ctx context.Context, path string) error {
 				m.policy(len(s.Policy.Rules), nil)
 				slog.Info("rules loaded", "revision", s.Revision, "rules", len(s.Policy.Rules), "modes", len(s.Policy.Modes))
 			},
-			Connected: func(up bool) { m.server(up, creds.Expires()) }}
+			Connected: func(up bool) { m.server(up, creds.Expires()) }, Attempts: attempts}
 		if found, err := syncer.LoadCache(); err != nil {
 			slog.Error("the saved rules cannot be read", "error", err)
 		} else if !found {
@@ -247,6 +271,9 @@ func run(ctx context.Context, path string) error {
 	})
 	if syncer != nil { // before the inventory, so that the rules are there when pods are attached
 		start("server", func() error { syncer.Run(ctx); return nil })
+	}
+	if held != nil {
+		start("held connections", func() error { every(ctx, sweepEvery, held.Sweep); return nil })
 	}
 	uninstalled := watchUninstall(ctx, client, e)
 	ready := make(chan struct{})

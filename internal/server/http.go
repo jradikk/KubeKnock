@@ -56,7 +56,7 @@ func (b *BootstrapAdmin) Authenticate(_ context.Context, token string) (*Princip
 // the OpenAPI document. ready reports whether the server can work.
 func NewHandler(ctx context.Context, a *API, auth Authenticator, ready func(context.Context) error) (http.Handler, error) {
 	gw := runtime.NewServeMux()
-	if err := errors.Join(apiv1.RegisterRuleServiceHandlerServer(ctx, gw, a), apiv1.RegisterClusterServiceHandlerServer(ctx, gw, a), apiv1.RegisterAuditServiceHandlerServer(ctx, gw, a)); err != nil {
+	if err := errors.Join(apiv1.RegisterRuleServiceHandlerServer(ctx, gw, a), apiv1.RegisterClusterServiceHandlerServer(ctx, gw, a), apiv1.RegisterAuditServiceHandlerServer(ctx, gw, a), apiv1.RegisterApprovalServiceHandlerServer(ctx, gw, a)); err != nil {
 		return nil, err
 	}
 	m := http.NewServeMux()

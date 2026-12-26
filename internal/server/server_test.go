@@ -10,6 +10,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"google.golang.org/protobuf/types/known/durationpb"
+	"kubeknock/internal/hold"
+	"kubeknock/internal/rules"
 	"net"
 	"net/netip"
 	"os"
@@ -456,5 +459,78 @@ func TestRemoveCache(t *testing.T) {
 		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
 			t.Fatal("the empty directory is still there")
 		}
+	}
+}
+
+// TestApprovals goes the whole way: an agent reports, an approver decides, and the
+// agent gets the rule.
+func TestApprovals(t *testing.T) {
+	w := newWorld(t)
+	w.pods(&agentv1.Pod{Uid: "mine", Namespace: "shop", Name: "web-1", Node: "n1", Workload: &apiv1.Workload{Kind: "Deployment", Name: "web"}},
+		&agentv1.Pod{Uid: "other", Namespace: "shop", Name: "db-0", Node: "n2", Workload: &apiv1.Workload{Kind: "StatefulSet", Name: "db"}})
+	a := w.agent("n1", "")
+	a.Attempts = hold.NewAttempts(hold.MaxPending)
+	conn := func(ip string) *rules.Conn {
+		return &rules.Conn{Direction: rules.Egress, Protocol: rules.TCP, Port: 443, Peer: rules.Peer{Addr: netip.MustParseAddr(ip), Hostnames: []string{"api.example.com"}}}
+	}
+	a.Attempts.Add("mine", conn("192.0.2.1"), nil, time.Now())  // before there is a connection
+	a.Attempts.Add("other", conn("192.0.2.2"), nil, time.Now()) // a pod of another node
+	defer a.start(t)()
+	a.until(t)
+	api := &API{Store: w.st}
+	ctx := context.WithValue(t.Context(), principalKey{}, &Principal{Name: "ann"})
+	pending := func(n int, attempts uint64) []*apiv1.ApprovalRequest {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			l, err := api.ListRequests(ctx, &apiv1.ListRequestsRequest{Cluster: "c1"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(l.Requests) == n && (n == 0 || l.Requests[0].Attempts == attempts) {
+				return l.Requests
+			}
+			if time.Now().After(end) {
+				t.Fatalf("want %d requests with %d attempts, got %v", n, attempts, l.Requests)
+			}
+		}
+	}
+	r := pending(1, 1)[0]
+	if r.Workload.Name != "web" || r.GetPeer().GetHostname() != "api.example.com" || r.WorkloadGone {
+		t.Fatalf("%v", r)
+	}
+	a.Attempts.Add("mine", conn("192.0.2.77"), nil, time.Now()) // the host has more addresses
+	pending(1, 2)
+
+	for _, bad := range []*apiv1.DecideRequestRequest{{Id: r.Id}, {Id: r.Id, Action: apiv1.Action_ACTION_ALLOW, Always: true, Period: durationpb.New(time.Hour)}, {Id: r.Id, Action: apiv1.Action_ACTION_ALLOW, Period: durationpb.New(-time.Hour)}, {Id: "nope", Action: apiv1.Action_ACTION_ALLOW}} {
+		if _, err := api.DecideRequest(ctx, bad); err == nil {
+			t.Errorf("accepted: %v", bad)
+		}
+	}
+	d, err := api.DecideRequest(ctx, &apiv1.DecideRequestRequest{Id: r.Id, Action: apiv1.Action_ACTION_ALLOW, Comment: "fine"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left := time.Until(d.Rules[0].ExpiresAt.AsTime()); left < 59*time.Minute || left > time.Hour {
+		t.Errorf("the default period is %s", left)
+	}
+	decided := time.Now()
+	a.until(t, d.Rules[0].Name)
+	t.Logf("the agent had the rule %s after the decision", time.Since(decided).Round(time.Millisecond))
+	pending(0, 0)
+	if d.Request.State != apiv1.RequestState_REQUEST_STATE_ALLOWED || d.Request.DecidedBy != "ann" {
+		t.Errorf("%v", d.Request)
+	}
+
+	// The server is away: nothing is lost.
+	w.stop()
+	a.Attempts.Add("mine", &rules.Conn{Direction: rules.Ingress, Protocol: rules.UDP, Port: 53, Peer: rules.Peer{Addr: netip.MustParseAddr("192.0.2.5")}}, nil, time.Now())
+	time.Sleep(300 * time.Millisecond)
+	w.run(w.addr)
+	if r := pending(1, 1)[0]; r.Direction != apiv1.Direction_DIRECTION_INGRESS {
+		t.Errorf("%v", r)
+	}
+	// The pod of the other node still belongs to nobody we know, so it is kept.
+	if left := a.Attempts.Take(10); len(left) > 1 {
+		t.Errorf("%v", left)
 	}
 }

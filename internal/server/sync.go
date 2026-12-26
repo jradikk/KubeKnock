@@ -38,7 +38,7 @@ func (a *Agents) Sync(stream agentv1.AgentService_SyncServer) error {
 	if err != nil {
 		return err
 	}
-	polls, errc := make(chan *agentv1.Poll), make(chan error, 1)
+	polls, errc := make(chan *agentv1.SyncRequest), make(chan error, 1)
 	go func() {
 		for {
 			m, err := stream.Recv()
@@ -46,12 +46,10 @@ func (a *Agents) Sync(stream agentv1.AgentService_SyncServer) error {
 				errc <- err
 				return
 			}
-			if p := m.GetPoll(); p != nil {
-				select {
-				case polls <- p:
-				case <-ctx.Done():
-					return
-				}
+			select {
+			case polls <- m:
+			case <-ctx.Done():
+				return
 			}
 		}
 	}()
@@ -61,6 +59,7 @@ func (a *Agents) Sync(stream agentv1.AgentService_SyncServer) error {
 	for {
 		changed := a.State.wait() // before reading the state, so no change is missed
 		var poll *agentv1.Poll
+		var attempts *agentv1.AttemptReport
 		if sent == nil { // nothing may be sent before the first poll
 			changed = nil
 		}
@@ -75,8 +74,11 @@ func (a *Agents) Sync(stream agentv1.AgentService_SyncServer) error {
 		case <-idle.C:
 			return status.Error(codes.DeadlineExceeded, "no poll for too long")
 		case <-changed:
-		case poll = <-polls:
+		case m := <-polls:
 			idle.Reset(idleLimit)
+			if poll, attempts = m.GetPoll(), m.GetAttempts(); poll == nil && attempts == nil {
+				continue // from a newer agent
+			}
 		}
 		if err := a.Access.check(c, a.Now()); err != nil {
 			return status.Error(codes.Unauthenticated, err.Error())
@@ -85,6 +87,19 @@ func (a *Agents) Sync(stream agentv1.AgentService_SyncServer) error {
 		if err != nil {
 			slog.Error("cannot read the rules", "cluster", c.id.Cluster, "error", err)
 			return status.Error(codes.Unavailable, "the rules cannot be read now")
+		}
+		if attempts != nil {
+			ack, err := a.storeAttempts(ctx, c.id.Cluster, cs.byNode[c.id.Node], attempts)
+			if err != nil {
+				return err
+			}
+			if err := stream.Send(&agentv1.SyncResponse{Message: &agentv1.SyncResponse_AttemptsStored{AttemptsStored: ack}}); err != nil {
+				return err
+			}
+			// This also catches up if the rules changed meanwhile.
+			if sent == nil {
+				continue
+			}
 		}
 		v := cs.viewFor(c.id)
 		if poll == nil {

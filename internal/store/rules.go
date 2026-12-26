@@ -82,9 +82,22 @@ type ruleDetail struct {
 
 // CreateRule adds a rule and returns it with its ID.
 func (s *Store) CreateRule(ctx context.Context, by Actor, r *apiv1.Rule) (out *apiv1.Rule, err error) {
-	return out, s.change(ctx, Change{RulesChanged, r.GetScope().GetCluster()}, func(tx pgx.Tx) error {
+	return out, s.changeRules(ctx, by, r.GetScope().GetCluster(), func(tx pgx.Tx) error {
 		out, err = create(ctx, tx, by, r)
 		return err
+	})
+}
+
+// changeRules runs fn and then closes the requests that the rules now cover.
+func (s *Store) changeRules(ctx context.Context, by Actor, cluster string, fn func(pgx.Tx) error) error {
+	return s.change(ctx, Change{RulesChanged, cluster}, func(tx pgx.Tx) error {
+		if err := lockForRules(ctx, tx); err != nil {
+			return err
+		}
+		if err := fn(tx); err != nil {
+			return err
+		}
+		return closeCovered(ctx, tx, by)
 	})
 }
 
@@ -121,7 +134,7 @@ func addRevision(ctx context.Context, tx pgx.Tx, id string, rev int64, by Actor,
 // so that nobody overwrites a change without knowing about it.
 func (s *Store) UpdateRule(ctx context.Context, by Actor, r *apiv1.Rule) (out *apiv1.Rule, err error) {
 	// The rule may move from one cluster to another, so all of them must look.
-	return out, s.change(ctx, Change{Topic: RulesChanged}, func(tx pgx.Tx) error {
+	return out, s.changeRules(ctx, by, "", func(tx pgx.Tx) error {
 		out, err = update(ctx, tx, by, r)
 		return err
 	})
@@ -171,7 +184,7 @@ var errDryRun = errors.New("dry run")
 // undone, so it finds the same errors.
 func (s *Store) Import(ctx context.Context, by Actor, rs []*apiv1.Rule, ms []*apiv1.ModeSetting, dry bool) (*Imported, error) {
 	out := &Imported{}
-	err := s.change(ctx, Change{Topic: RulesChanged}, func(tx pgx.Tx) error {
+	err := s.changeRules(ctx, by, "", func(tx pgx.Tx) error {
 		for _, r := range rs {
 			var id string
 			err := tx.QueryRow(ctx, "SELECT id::text FROM rules WHERE cluster = $1 AND namespace = $2 AND name = $3 FOR UPDATE", r.GetScope().GetCluster(), r.GetScope().GetNamespace(), r.Name).Scan(&id)

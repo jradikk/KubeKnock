@@ -806,6 +806,229 @@
         }
       }
     },
+    "/api/v1/requests": {
+      "get": {
+        "tags": [
+          "ApprovalService"
+        ],
+        "operationId": "ApprovalService_ListRequests",
+        "parameters": [
+          {
+            "name": "cluster",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Unspecified: only pending ones.",
+            "schema": {
+              "$ref": "#/components/schemas/api.v1.RequestState"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 1000; 0 means 200. The latest attempts come first.",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.ListRequestsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/requests/{id}": {
+      "get": {
+        "tags": [
+          "ApprovalService"
+        ],
+        "operationId": "ApprovalService_GetRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.ApprovalRequest"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/requests/{id}/decide": {
+      "post": {
+        "tags": [
+          "ApprovalService"
+        ],
+        "summary": "Creates the rule and sends it to the agents at once. They release or reject what\nis still waiting. Fails with a conflict if the request was closed meanwhile.",
+        "operationId": "ApprovalService_DecideRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "$ref": "#/components/schemas/api.v1.Action"
+                  },
+                  "always": {
+                    "type": "boolean",
+                    "description": "Without always, the rule ends after the period."
+                  },
+                  "bothSides": {
+                    "type": "boolean",
+                    "description": "Also create the rule for the other side, if that is a workload of the cluster."
+                  },
+                  "comment": {
+                    "type": "string"
+                  },
+                  "period": {
+                    "type": "string",
+                    "description": "Counted from the decision. Missing means one hour."
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.DecideRequestResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/requests/{id}/dismiss": {
+      "post": {
+        "tags": [
+          "ApprovalService"
+        ],
+        "summary": "Closes a request without a rule. The next attempt opens it again.",
+        "operationId": "ApprovalService_DismissRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "comment": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.ApprovalRequest"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/audit": {
       "get": {
         "tags": [
@@ -894,6 +1117,74 @@
           }
         }
       },
+      "api.v1.ApprovalRequest": {
+        "type": "object",
+        "properties": {
+          "attempts": {
+            "type": "string",
+            "format": "uint64"
+          },
+          "cluster": {
+            "type": "string"
+          },
+          "comment": {
+            "type": "string"
+          },
+          "decidedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decidedBy": {
+            "type": "string"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/api.v1.Direction"
+          },
+          "firstSeen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastPeer": {
+            "$ref": "#/components/schemas/api.v1.PeerInfo",
+            "description": "The last attempt."
+          },
+          "lastSeen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "peer": {
+            "$ref": "#/components/schemas/api.v1.Peer",
+            "description": "What a rule for this request names. Missing if this item stands for more\ndestinations than are listed one by one; it can only be dismissed."
+          },
+          "port": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "protocol": {
+            "$ref": "#/components/schemas/api.v1.Protocol"
+          },
+          "ruleId": {
+            "type": "string",
+            "description": "The rule that closed it."
+          },
+          "state": {
+            "$ref": "#/components/schemas/api.v1.RequestState"
+          },
+          "workload": {
+            "$ref": "#/components/schemas/api.v1.Workload"
+          },
+          "workloadGone": {
+            "type": "boolean",
+            "description": "No pod of the workload exists any more."
+          }
+        }
+      },
       "api.v1.AuditEntry": {
         "type": "object",
         "properties": {
@@ -916,6 +1207,21 @@
           },
           "target": {
             "type": "string"
+          }
+        }
+      },
+      "api.v1.Backend": {
+        "type": "object",
+        "properties": {
+          "namespace": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "workload": {
+            "$ref": "#/components/schemas/api.v1.Workload"
           }
         }
       },
@@ -942,6 +1248,20 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "api.v1.DecideRequestResponse": {
+        "type": "object",
+        "properties": {
+          "request": {
+            "$ref": "#/components/schemas/api.v1.ApprovalRequest"
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.Rule"
+            }
           }
         }
       },
@@ -1032,6 +1352,22 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/api.v1.ModeSetting"
+            }
+          }
+        }
+      },
+      "api.v1.ListRequestsResponse": {
+        "type": "object",
+        "properties": {
+          "pending": {
+            "type": "integer",
+            "format": "int64",
+            "description": "All pending requests, also those beyond the limit."
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.ApprovalRequest"
             }
           }
         }
@@ -1236,6 +1572,42 @@
           }
         ]
       },
+      "api.v1.PeerInfo": {
+        "type": "object",
+        "description": "PeerInfo is everything known about the other side of a real connection.",
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "backends": {
+            "type": "array",
+            "description": "The workloads behind a Service address, with the port that they listen on.",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.Backend"
+            }
+          },
+          "hostnames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "namespace": {
+            "type": "string",
+            "description": "Set if the address belongs to a pod."
+          },
+          "services": {
+            "type": "array",
+            "description": "Services with this address, or with this pod and port behind them.",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.ObjectRef"
+            }
+          },
+          "workload": {
+            "$ref": "#/components/schemas/api.v1.Workload"
+          }
+        }
+      },
       "api.v1.Port": {
         "type": "object",
         "properties": {
@@ -1255,6 +1627,16 @@
           "PROTOCOL_UNSPECIFIED",
           "PROTOCOL_TCP",
           "PROTOCOL_UDP"
+        ]
+      },
+      "api.v1.RequestState": {
+        "type": "string",
+        "enum": [
+          "REQUEST_STATE_UNSPECIFIED",
+          "REQUEST_STATE_PENDING",
+          "REQUEST_STATE_ALLOWED",
+          "REQUEST_STATE_DENIED",
+          "REQUEST_STATE_DISMISSED"
         ]
       },
       "api.v1.RevokeAgentResponse": {
@@ -1463,6 +1845,10 @@
     },
     {
       "name": "ClusterService"
+    },
+    {
+      "name": "ApprovalService",
+      "description": "ApprovalService decides about connections that no rule covers. Requests never\nexpire and are never denied by themselves."
     },
     {
       "name": "AuditService"

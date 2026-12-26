@@ -32,6 +32,15 @@ type Agent struct {
 		CAFile    string `json:"caFile"`
 		TokenFile string `json:"tokenFile"`
 	} `json:"server"`
+	Hold struct {
+		// How long one packet is kept. The approval request always stays.
+		PacketMaxAge struct {
+			TCP metav1.Duration `json:"tcp"`
+			UDP metav1.Duration `json:"udp"`
+		} `json:"packetMaxAge"`
+		MaxPerPod  int `json:"maxPerPod"`
+		MaxPerNode int `json:"maxPerNode"`
+	} `json:"hold"`
 	Sync struct {
 		Interval metav1.Duration `json:"interval"`
 	} `json:"sync"`
@@ -89,13 +98,15 @@ func Load(path string) (*Agent, error) {
 func parse(b []byte) (*Agent, error) {
 	c := &Agent{}
 	c.Agent.Mode, c.Agent.StateDir = "daemonset", "/var/lib/"+product.Slug()
-	c.Defaults.Mode, c.Defaults.OnUnmatched, c.Defaults.FailurePolicy = rules.Permissive, rules.OnUnmatchedDeny, "closed"
+	c.Defaults.Mode, c.Defaults.OnUnmatched, c.Defaults.FailurePolicy = rules.Permissive, "", "closed"
 	c.CNI.Enabled, c.CNI.OnAgentUnavailable = true, "allow"
 	c.Mesh.Namespace, c.Mesh.DaemonSet = "istio-system", "ztunnel"
 	c.Datapath.ConntrackMarkMask = "0x30000000"
 	c.Logging.Level, c.Logging.AggregationInterval.Duration = "aggregated", time.Minute
 	c.Metrics.Address = ":9464"
 	c.Sync.Interval.Duration = 10 * time.Second
+	c.Hold.PacketMaxAge.TCP.Duration, c.Hold.PacketMaxAge.UDP.Duration = 180*time.Second, 30*time.Second
+	c.Hold.MaxPerPod, c.Hold.MaxPerNode = 256, 4096
 	if err := yaml.UnmarshalStrict(b, c); err != nil {
 		return nil, err
 	}
@@ -132,8 +143,22 @@ func parse(b []byte) (*Agent, error) {
 	if m := c.Defaults.Mode; m != rules.Permissive && m != rules.Restrictive {
 		bad("defaults.mode", m)
 	}
-	if c.Defaults.OnUnmatched != rules.OnUnmatchedDeny { // holding needs the server
+	switch c.Defaults.OnUnmatched {
+	case "": // hold, if there is somebody to ask
+		c.Defaults.OnUnmatched = rules.OnUnmatchedHold
+		if c.Server.Address == "" {
+			c.Defaults.OnUnmatched = rules.OnUnmatchedDeny
+		}
+	case rules.OnUnmatchedDeny:
+	case rules.OnUnmatchedHold:
+		if c.Server.Address == "" {
+			errs = append(errs, errors.New("defaults.onUnmatched: hold needs a server, where the connections are approved"))
+		}
+	default:
 		bad("defaults.onUnmatched", c.Defaults.OnUnmatched)
+	}
+	if h := c.Hold; h.PacketMaxAge.TCP.Duration < time.Second || h.PacketMaxAge.UDP.Duration < time.Second || h.MaxPerPod < 1 || h.MaxPerPod > 4096 || h.MaxPerNode < h.MaxPerPod {
+		errs = append(errs, errors.New("hold: ages must be at least 1s, maxPerPod between 1 and 4096, and maxPerNode at least maxPerPod"))
 	}
 	if p := c.Defaults.FailurePolicy; p != "closed" && p != "open" {
 		bad("defaults.failurePolicy", p)

@@ -17,6 +17,10 @@ imagePullSecrets: []
 defaults:
   # permissive: log only. restrictive: block what no rule allows.
   mode: permissive
+  # What happens to connections that no rule covers in restrictive mode. hold: they
+  # wait for an approval, which needs a server. deny: they are refused. Empty: hold
+  # with a server, deny without.
+  onUnmatched: ""
   # What happens to new connections in restrictive mode while the agent is down:
   # closed blocks them, open lets them pass.
   failurePolicy: closed
@@ -59,6 +63,15 @@ controller:
 rules: {}
 # Use a ConfigMap that you manage yourself instead.
 existingRulesConfigMap: ""
+
+# Limits for connections that wait for an approval. An approval request stays open in
+# any case, and the application only sees that its connection is slow.
+hold:
+  packetMaxAge:
+    tcp: 180s
+    udp: 30s
+  maxPerPod: 256
+  maxPerNode: 4096
 
 cni:
   # Protects pods from their first packet. Without it, a new pod is unprotected

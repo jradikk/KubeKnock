@@ -5,6 +5,7 @@ syntax = "proto3";
 package agent.v1;
 
 import "api/v1/types.proto";
+import "google/protobuf/timestamp.proto";
 
 option go_package = "kubeknock/internal/gen/agent/v1;agentv1";
 
@@ -47,6 +48,7 @@ service AgentService {
 message SyncRequest {
   oneof message {
     Poll poll = 1;
+    AttemptReport attempts = 2;
   }
 }
 
@@ -68,7 +70,35 @@ message SyncResponse {
   oneof message {
     NotModified not_modified = 1;
     Update update = 2;
+    AttemptAck attempts_stored = 3;
   }
+}
+
+// AttemptReport carries connections that wait for an approval. The agent sends them
+// again until the server has confirmed that they are stored.
+message AttemptReport {
+  uint64 sequence = 1;
+  repeated Attempt attempts = 2;
+}
+
+message AttemptAck {
+  uint64 sequence = 1;
+  // The controller has not reported these pods yet. The agent must send their
+  // attempts again.
+  repeated string unknown_pod_uids = 2;
+}
+
+// Attempt counts connections of one pod to the same peer and port.
+message Attempt {
+  string pod_uid = 1;
+  api.v1.Direction direction = 2;
+  api.v1.Protocol protocol = 3;
+  uint32 port = 4;
+  // Missing if the pod tried too many destinations to list them.
+  api.v1.PeerInfo peer = 5;
+  uint64 count = 6;
+  google.protobuf.Timestamp first = 7;
+  google.protobuf.Timestamp last = 8;
 }
 
 message NotModified {}
@@ -81,7 +111,6 @@ message Update {
   string revision = 2;
   repeated api.v1.Rule rules = 3;
   repeated string removed_rule_ids = 4;
-  // All modes that apply to the agent's pods; always complete.
   // All mode settings of the cluster; always complete. They are not limited to the
   // agent's pods, so that a new pod is never permissive only because the server has
   // not heard of it yet.

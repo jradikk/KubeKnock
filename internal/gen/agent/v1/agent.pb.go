@@ -12,6 +12,7 @@ package agentv1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	v1 "kubeknock/internal/gen/api/v1"
 	reflect "reflect"
 	sync "sync"
@@ -206,6 +207,7 @@ type SyncRequest struct {
 	// Types that are valid to be assigned to Message:
 	//
 	//	*SyncRequest_Poll
+	//	*SyncRequest_Attempts
 	Message       isSyncRequest_Message `protobuf_oneof:"message"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -257,6 +259,15 @@ func (x *SyncRequest) GetPoll() *Poll {
 	return nil
 }
 
+func (x *SyncRequest) GetAttempts() *AttemptReport {
+	if x != nil {
+		if x, ok := x.Message.(*SyncRequest_Attempts); ok {
+			return x.Attempts
+		}
+	}
+	return nil
+}
+
 type isSyncRequest_Message interface {
 	isSyncRequest_Message()
 }
@@ -265,7 +276,13 @@ type SyncRequest_Poll struct {
 	Poll *Poll `protobuf:"bytes,1,opt,name=poll,proto3,oneof"`
 }
 
+type SyncRequest_Attempts struct {
+	Attempts *AttemptReport `protobuf:"bytes,2,opt,name=attempts,proto3,oneof"`
+}
+
 func (*SyncRequest_Poll) isSyncRequest_Message() {}
+
+func (*SyncRequest_Attempts) isSyncRequest_Message() {}
 
 type Poll struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -395,6 +412,7 @@ type SyncResponse struct {
 	//
 	//	*SyncResponse_NotModified
 	//	*SyncResponse_Update
+	//	*SyncResponse_AttemptsStored
 	Message       isSyncResponse_Message `protobuf_oneof:"message"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -455,6 +473,15 @@ func (x *SyncResponse) GetUpdate() *Update {
 	return nil
 }
 
+func (x *SyncResponse) GetAttemptsStored() *AttemptAck {
+	if x != nil {
+		if x, ok := x.Message.(*SyncResponse_AttemptsStored); ok {
+			return x.AttemptsStored
+		}
+	}
+	return nil
+}
+
 type isSyncResponse_Message interface {
 	isSyncResponse_Message()
 }
@@ -467,9 +494,225 @@ type SyncResponse_Update struct {
 	Update *Update `protobuf:"bytes,2,opt,name=update,proto3,oneof"`
 }
 
+type SyncResponse_AttemptsStored struct {
+	AttemptsStored *AttemptAck `protobuf:"bytes,3,opt,name=attempts_stored,json=attemptsStored,proto3,oneof"`
+}
+
 func (*SyncResponse_NotModified) isSyncResponse_Message() {}
 
 func (*SyncResponse_Update) isSyncResponse_Message() {}
+
+func (*SyncResponse_AttemptsStored) isSyncResponse_Message() {}
+
+// AttemptReport carries connections that wait for an approval. The agent sends them
+// again until the server has confirmed that they are stored.
+type AttemptReport struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Sequence      uint64                 `protobuf:"varint,1,opt,name=sequence,proto3" json:"sequence,omitempty"`
+	Attempts      []*Attempt             `protobuf:"bytes,2,rep,name=attempts,proto3" json:"attempts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AttemptReport) Reset() {
+	*x = AttemptReport{}
+	mi := &file_agent_v1_agent_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AttemptReport) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AttemptReport) ProtoMessage() {}
+
+func (x *AttemptReport) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AttemptReport.ProtoReflect.Descriptor instead.
+func (*AttemptReport) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *AttemptReport) GetSequence() uint64 {
+	if x != nil {
+		return x.Sequence
+	}
+	return 0
+}
+
+func (x *AttemptReport) GetAttempts() []*Attempt {
+	if x != nil {
+		return x.Attempts
+	}
+	return nil
+}
+
+type AttemptAck struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Sequence uint64                 `protobuf:"varint,1,opt,name=sequence,proto3" json:"sequence,omitempty"`
+	// The controller has not reported these pods yet. The agent must send their
+	// attempts again.
+	UnknownPodUids []string `protobuf:"bytes,2,rep,name=unknown_pod_uids,json=unknownPodUids,proto3" json:"unknown_pod_uids,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *AttemptAck) Reset() {
+	*x = AttemptAck{}
+	mi := &file_agent_v1_agent_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AttemptAck) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AttemptAck) ProtoMessage() {}
+
+func (x *AttemptAck) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AttemptAck.ProtoReflect.Descriptor instead.
+func (*AttemptAck) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *AttemptAck) GetSequence() uint64 {
+	if x != nil {
+		return x.Sequence
+	}
+	return 0
+}
+
+func (x *AttemptAck) GetUnknownPodUids() []string {
+	if x != nil {
+		return x.UnknownPodUids
+	}
+	return nil
+}
+
+// Attempt counts connections of one pod to the same peer and port.
+type Attempt struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	PodUid    string                 `protobuf:"bytes,1,opt,name=pod_uid,json=podUid,proto3" json:"pod_uid,omitempty"`
+	Direction v1.Direction           `protobuf:"varint,2,opt,name=direction,proto3,enum=api.v1.Direction" json:"direction,omitempty"`
+	Protocol  v1.Protocol            `protobuf:"varint,3,opt,name=protocol,proto3,enum=api.v1.Protocol" json:"protocol,omitempty"`
+	Port      uint32                 `protobuf:"varint,4,opt,name=port,proto3" json:"port,omitempty"`
+	// Missing if the pod tried too many destinations to list them.
+	Peer          *v1.PeerInfo           `protobuf:"bytes,5,opt,name=peer,proto3" json:"peer,omitempty"`
+	Count         uint64                 `protobuf:"varint,6,opt,name=count,proto3" json:"count,omitempty"`
+	First         *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=first,proto3" json:"first,omitempty"`
+	Last          *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=last,proto3" json:"last,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Attempt) Reset() {
+	*x = Attempt{}
+	mi := &file_agent_v1_agent_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Attempt) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Attempt) ProtoMessage() {}
+
+func (x *Attempt) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Attempt.ProtoReflect.Descriptor instead.
+func (*Attempt) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *Attempt) GetPodUid() string {
+	if x != nil {
+		return x.PodUid
+	}
+	return ""
+}
+
+func (x *Attempt) GetDirection() v1.Direction {
+	if x != nil {
+		return x.Direction
+	}
+	return v1.Direction(0)
+}
+
+func (x *Attempt) GetProtocol() v1.Protocol {
+	if x != nil {
+		return x.Protocol
+	}
+	return v1.Protocol(0)
+}
+
+func (x *Attempt) GetPort() uint32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+func (x *Attempt) GetPeer() *v1.PeerInfo {
+	if x != nil {
+		return x.Peer
+	}
+	return nil
+}
+
+func (x *Attempt) GetCount() uint64 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
+func (x *Attempt) GetFirst() *timestamppb.Timestamp {
+	if x != nil {
+		return x.First
+	}
+	return nil
+}
+
+func (x *Attempt) GetLast() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Last
+	}
+	return nil
+}
 
 type NotModified struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -479,7 +722,7 @@ type NotModified struct {
 
 func (x *NotModified) Reset() {
 	*x = NotModified{}
-	mi := &file_agent_v1_agent_proto_msgTypes[6]
+	mi := &file_agent_v1_agent_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -491,7 +734,7 @@ func (x *NotModified) String() string {
 func (*NotModified) ProtoMessage() {}
 
 func (x *NotModified) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[6]
+	mi := &file_agent_v1_agent_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -504,7 +747,7 @@ func (x *NotModified) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotModified.ProtoReflect.Descriptor instead.
 func (*NotModified) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{6}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{9}
 }
 
 // Update changes the agent's rules from one revision to the next.
@@ -516,7 +759,6 @@ type Update struct {
 	Revision       string     `protobuf:"bytes,2,opt,name=revision,proto3" json:"revision,omitempty"`
 	Rules          []*v1.Rule `protobuf:"bytes,3,rep,name=rules,proto3" json:"rules,omitempty"`
 	RemovedRuleIds []string   `protobuf:"bytes,4,rep,name=removed_rule_ids,json=removedRuleIds,proto3" json:"removed_rule_ids,omitempty"`
-	// All modes that apply to the agent's pods; always complete.
 	// All mode settings of the cluster; always complete. They are not limited to the
 	// agent's pods, so that a new pod is never permissive only because the server has
 	// not heard of it yet.
@@ -530,7 +772,7 @@ type Update struct {
 
 func (x *Update) Reset() {
 	*x = Update{}
-	mi := &file_agent_v1_agent_proto_msgTypes[7]
+	mi := &file_agent_v1_agent_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -542,7 +784,7 @@ func (x *Update) String() string {
 func (*Update) ProtoMessage() {}
 
 func (x *Update) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[7]
+	mi := &file_agent_v1_agent_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -555,7 +797,7 @@ func (x *Update) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update.ProtoReflect.Descriptor instead.
 func (*Update) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{7}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Update) GetBase() string {
@@ -616,7 +858,7 @@ type ReportRequest struct {
 
 func (x *ReportRequest) Reset() {
 	*x = ReportRequest{}
-	mi := &file_agent_v1_agent_proto_msgTypes[8]
+	mi := &file_agent_v1_agent_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -628,7 +870,7 @@ func (x *ReportRequest) String() string {
 func (*ReportRequest) ProtoMessage() {}
 
 func (x *ReportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[8]
+	mi := &file_agent_v1_agent_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -641,7 +883,7 @@ func (x *ReportRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportRequest.ProtoReflect.Descriptor instead.
 func (*ReportRequest) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{8}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ReportRequest) GetSequence() uint64 {
@@ -703,7 +945,7 @@ type ReportResponse struct {
 
 func (x *ReportResponse) Reset() {
 	*x = ReportResponse{}
-	mi := &file_agent_v1_agent_proto_msgTypes[9]
+	mi := &file_agent_v1_agent_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -715,7 +957,7 @@ func (x *ReportResponse) String() string {
 func (*ReportResponse) ProtoMessage() {}
 
 func (x *ReportResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[9]
+	mi := &file_agent_v1_agent_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -728,7 +970,7 @@ func (x *ReportResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportResponse.ProtoReflect.Descriptor instead.
 func (*ReportResponse) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{9}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ReportResponse) GetSequence() uint64 {
@@ -755,7 +997,7 @@ type Pod struct {
 
 func (x *Pod) Reset() {
 	*x = Pod{}
-	mi := &file_agent_v1_agent_proto_msgTypes[10]
+	mi := &file_agent_v1_agent_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -767,7 +1009,7 @@ func (x *Pod) String() string {
 func (*Pod) ProtoMessage() {}
 
 func (x *Pod) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[10]
+	mi := &file_agent_v1_agent_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -780,7 +1022,7 @@ func (x *Pod) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Pod.ProtoReflect.Descriptor instead.
 func (*Pod) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{10}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Pod) GetUid() string {
@@ -857,7 +1099,7 @@ type Service struct {
 
 func (x *Service) Reset() {
 	*x = Service{}
-	mi := &file_agent_v1_agent_proto_msgTypes[11]
+	mi := &file_agent_v1_agent_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -869,7 +1111,7 @@ func (x *Service) String() string {
 func (*Service) ProtoMessage() {}
 
 func (x *Service) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[11]
+	mi := &file_agent_v1_agent_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -882,7 +1124,7 @@ func (x *Service) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Service.ProtoReflect.Descriptor instead.
 func (*Service) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{11}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *Service) GetNamespace() string {
@@ -910,7 +1152,7 @@ var File_agent_v1_agent_proto protoreflect.FileDescriptor
 
 const file_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
-	"\x14agent/v1/agent.proto\x12\bagent.v1\x1a\x12api/v1/types.proto\"\x8c\x01\n" +
+	"\x14agent/v1/agent.proto\x12\bagent.v1\x1a\x12api/v1/types.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x8c\x01\n" +
 	"\rEnrollRequest\x12\x18\n" +
 	"\acluster\x18\x01 \x01(\tR\acluster\x12\"\n" +
 	"\x04role\x18\x02 \x01(\x0e2\x0e.agent.v1.RoleR\x04role\x12\x14\n" +
@@ -918,9 +1160,10 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x0fsigning_request\x18\x04 \x01(\fR\x0esigningRequest\"<\n" +
 	"\x0eEnrollResponse\x12\x14\n" +
 	"\x05chain\x18\x01 \x03(\fR\x05chain\x12\x14\n" +
-	"\x05roots\x18\x02 \x01(\fR\x05roots\">\n" +
+	"\x05roots\x18\x02 \x01(\fR\x05roots\"u\n" +
 	"\vSyncRequest\x12$\n" +
-	"\x04poll\x18\x01 \x01(\v2\x0e.agent.v1.PollH\x00R\x04pollB\t\n" +
+	"\x04poll\x18\x01 \x01(\v2\x0e.agent.v1.PollH\x00R\x04poll\x125\n" +
+	"\battempts\x18\x02 \x01(\v2\x17.agent.v1.AttemptReportH\x00R\battemptsB\t\n" +
 	"\amessage\"Q\n" +
 	"\x04Poll\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\tR\brevision\x12-\n" +
@@ -930,11 +1173,28 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x0epods_protected\x18\x02 \x01(\rR\rpodsProtected\x12\x1f\n" +
 	"\vpods_failed\x18\x03 \x01(\rR\n" +
 	"podsFailed\x12%\n" +
-	"\x0erules_restored\x18\x04 \x01(\x04R\rrulesRestored\"\x81\x01\n" +
+	"\x0erules_restored\x18\x04 \x01(\x04R\rrulesRestored\"\xc2\x01\n" +
 	"\fSyncResponse\x12:\n" +
 	"\fnot_modified\x18\x01 \x01(\v2\x15.agent.v1.NotModifiedH\x00R\vnotModified\x12*\n" +
-	"\x06update\x18\x02 \x01(\v2\x10.agent.v1.UpdateH\x00R\x06updateB\t\n" +
-	"\amessage\"\r\n" +
+	"\x06update\x18\x02 \x01(\v2\x10.agent.v1.UpdateH\x00R\x06update\x12?\n" +
+	"\x0fattempts_stored\x18\x03 \x01(\v2\x14.agent.v1.AttemptAckH\x00R\x0eattemptsStoredB\t\n" +
+	"\amessage\"Z\n" +
+	"\rAttemptReport\x12\x1a\n" +
+	"\bsequence\x18\x01 \x01(\x04R\bsequence\x12-\n" +
+	"\battempts\x18\x02 \x03(\v2\x11.agent.v1.AttemptR\battempts\"R\n" +
+	"\n" +
+	"AttemptAck\x12\x1a\n" +
+	"\bsequence\x18\x01 \x01(\x04R\bsequence\x12(\n" +
+	"\x10unknown_pod_uids\x18\x02 \x03(\tR\x0eunknownPodUids\"\xb3\x02\n" +
+	"\aAttempt\x12\x17\n" +
+	"\apod_uid\x18\x01 \x01(\tR\x06podUid\x12/\n" +
+	"\tdirection\x18\x02 \x01(\x0e2\x11.api.v1.DirectionR\tdirection\x12,\n" +
+	"\bprotocol\x18\x03 \x01(\x0e2\x10.api.v1.ProtocolR\bprotocol\x12\x12\n" +
+	"\x04port\x18\x04 \x01(\rR\x04port\x12$\n" +
+	"\x04peer\x18\x05 \x01(\v2\x10.api.v1.PeerInfoR\x04peer\x12\x14\n" +
+	"\x05count\x18\x06 \x01(\x04R\x05count\x120\n" +
+	"\x05first\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x05first\x12.\n" +
+	"\x04last\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x04last\"\r\n" +
 	"\vNotModified\"\xcc\x01\n" +
 	"\x06Update\x12\x12\n" +
 	"\x04base\x18\x01 \x01(\tR\x04base\x12\x1a\n" +
@@ -995,51 +1255,66 @@ func file_agent_v1_agent_proto_rawDescGZIP() []byte {
 }
 
 var file_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_agent_v1_agent_proto_goTypes = []any{
-	(Role)(0),              // 0: agent.v1.Role
-	(*EnrollRequest)(nil),  // 1: agent.v1.EnrollRequest
-	(*EnrollResponse)(nil), // 2: agent.v1.EnrollResponse
-	(*SyncRequest)(nil),    // 3: agent.v1.SyncRequest
-	(*Poll)(nil),           // 4: agent.v1.Poll
-	(*AgentStatus)(nil),    // 5: agent.v1.AgentStatus
-	(*SyncResponse)(nil),   // 6: agent.v1.SyncResponse
-	(*NotModified)(nil),    // 7: agent.v1.NotModified
-	(*Update)(nil),         // 8: agent.v1.Update
-	(*ReportRequest)(nil),  // 9: agent.v1.ReportRequest
-	(*ReportResponse)(nil), // 10: agent.v1.ReportResponse
-	(*Pod)(nil),            // 11: agent.v1.Pod
-	(*Service)(nil),        // 12: agent.v1.Service
-	nil,                    // 13: agent.v1.Pod.LabelsEntry
-	(*v1.Rule)(nil),        // 14: api.v1.Rule
-	(*v1.ModeSetting)(nil), // 15: api.v1.ModeSetting
-	(*v1.ObjectRef)(nil),   // 16: api.v1.ObjectRef
-	(*v1.Workload)(nil),    // 17: api.v1.Workload
+	(Role)(0),                     // 0: agent.v1.Role
+	(*EnrollRequest)(nil),         // 1: agent.v1.EnrollRequest
+	(*EnrollResponse)(nil),        // 2: agent.v1.EnrollResponse
+	(*SyncRequest)(nil),           // 3: agent.v1.SyncRequest
+	(*Poll)(nil),                  // 4: agent.v1.Poll
+	(*AgentStatus)(nil),           // 5: agent.v1.AgentStatus
+	(*SyncResponse)(nil),          // 6: agent.v1.SyncResponse
+	(*AttemptReport)(nil),         // 7: agent.v1.AttemptReport
+	(*AttemptAck)(nil),            // 8: agent.v1.AttemptAck
+	(*Attempt)(nil),               // 9: agent.v1.Attempt
+	(*NotModified)(nil),           // 10: agent.v1.NotModified
+	(*Update)(nil),                // 11: agent.v1.Update
+	(*ReportRequest)(nil),         // 12: agent.v1.ReportRequest
+	(*ReportResponse)(nil),        // 13: agent.v1.ReportResponse
+	(*Pod)(nil),                   // 14: agent.v1.Pod
+	(*Service)(nil),               // 15: agent.v1.Service
+	nil,                           // 16: agent.v1.Pod.LabelsEntry
+	(v1.Direction)(0),             // 17: api.v1.Direction
+	(v1.Protocol)(0),              // 18: api.v1.Protocol
+	(*v1.PeerInfo)(nil),           // 19: api.v1.PeerInfo
+	(*timestamppb.Timestamp)(nil), // 20: google.protobuf.Timestamp
+	(*v1.Rule)(nil),               // 21: api.v1.Rule
+	(*v1.ModeSetting)(nil),        // 22: api.v1.ModeSetting
+	(*v1.ObjectRef)(nil),          // 23: api.v1.ObjectRef
+	(*v1.Workload)(nil),           // 24: api.v1.Workload
 }
 var file_agent_v1_agent_proto_depIdxs = []int32{
 	0,  // 0: agent.v1.EnrollRequest.role:type_name -> agent.v1.Role
 	4,  // 1: agent.v1.SyncRequest.poll:type_name -> agent.v1.Poll
-	5,  // 2: agent.v1.Poll.status:type_name -> agent.v1.AgentStatus
-	7,  // 3: agent.v1.SyncResponse.not_modified:type_name -> agent.v1.NotModified
-	8,  // 4: agent.v1.SyncResponse.update:type_name -> agent.v1.Update
-	14, // 5: agent.v1.Update.rules:type_name -> api.v1.Rule
-	15, // 6: agent.v1.Update.modes:type_name -> api.v1.ModeSetting
-	11, // 7: agent.v1.ReportRequest.pods:type_name -> agent.v1.Pod
-	12, // 8: agent.v1.ReportRequest.services:type_name -> agent.v1.Service
-	16, // 9: agent.v1.ReportRequest.removed_services:type_name -> api.v1.ObjectRef
-	17, // 10: agent.v1.Pod.workload:type_name -> api.v1.Workload
-	13, // 11: agent.v1.Pod.labels:type_name -> agent.v1.Pod.LabelsEntry
-	1,  // 12: agent.v1.EnrollmentService.Enroll:input_type -> agent.v1.EnrollRequest
-	3,  // 13: agent.v1.AgentService.Sync:input_type -> agent.v1.SyncRequest
-	9,  // 14: agent.v1.InventoryService.Report:input_type -> agent.v1.ReportRequest
-	2,  // 15: agent.v1.EnrollmentService.Enroll:output_type -> agent.v1.EnrollResponse
-	6,  // 16: agent.v1.AgentService.Sync:output_type -> agent.v1.SyncResponse
-	10, // 17: agent.v1.InventoryService.Report:output_type -> agent.v1.ReportResponse
-	15, // [15:18] is the sub-list for method output_type
-	12, // [12:15] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	7,  // 2: agent.v1.SyncRequest.attempts:type_name -> agent.v1.AttemptReport
+	5,  // 3: agent.v1.Poll.status:type_name -> agent.v1.AgentStatus
+	10, // 4: agent.v1.SyncResponse.not_modified:type_name -> agent.v1.NotModified
+	11, // 5: agent.v1.SyncResponse.update:type_name -> agent.v1.Update
+	8,  // 6: agent.v1.SyncResponse.attempts_stored:type_name -> agent.v1.AttemptAck
+	9,  // 7: agent.v1.AttemptReport.attempts:type_name -> agent.v1.Attempt
+	17, // 8: agent.v1.Attempt.direction:type_name -> api.v1.Direction
+	18, // 9: agent.v1.Attempt.protocol:type_name -> api.v1.Protocol
+	19, // 10: agent.v1.Attempt.peer:type_name -> api.v1.PeerInfo
+	20, // 11: agent.v1.Attempt.first:type_name -> google.protobuf.Timestamp
+	20, // 12: agent.v1.Attempt.last:type_name -> google.protobuf.Timestamp
+	21, // 13: agent.v1.Update.rules:type_name -> api.v1.Rule
+	22, // 14: agent.v1.Update.modes:type_name -> api.v1.ModeSetting
+	14, // 15: agent.v1.ReportRequest.pods:type_name -> agent.v1.Pod
+	15, // 16: agent.v1.ReportRequest.services:type_name -> agent.v1.Service
+	23, // 17: agent.v1.ReportRequest.removed_services:type_name -> api.v1.ObjectRef
+	24, // 18: agent.v1.Pod.workload:type_name -> api.v1.Workload
+	16, // 19: agent.v1.Pod.labels:type_name -> agent.v1.Pod.LabelsEntry
+	1,  // 20: agent.v1.EnrollmentService.Enroll:input_type -> agent.v1.EnrollRequest
+	3,  // 21: agent.v1.AgentService.Sync:input_type -> agent.v1.SyncRequest
+	12, // 22: agent.v1.InventoryService.Report:input_type -> agent.v1.ReportRequest
+	2,  // 23: agent.v1.EnrollmentService.Enroll:output_type -> agent.v1.EnrollResponse
+	6,  // 24: agent.v1.AgentService.Sync:output_type -> agent.v1.SyncResponse
+	13, // 25: agent.v1.InventoryService.Report:output_type -> agent.v1.ReportResponse
+	23, // [23:26] is the sub-list for method output_type
+	20, // [20:23] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_agent_v1_agent_proto_init() }
@@ -1049,10 +1324,12 @@ func file_agent_v1_agent_proto_init() {
 	}
 	file_agent_v1_agent_proto_msgTypes[2].OneofWrappers = []any{
 		(*SyncRequest_Poll)(nil),
+		(*SyncRequest_Attempts)(nil),
 	}
 	file_agent_v1_agent_proto_msgTypes[5].OneofWrappers = []any{
 		(*SyncResponse_NotModified)(nil),
 		(*SyncResponse_Update)(nil),
+		(*SyncResponse_AttemptsStored)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -1060,7 +1337,7 @@ func file_agent_v1_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_v1_agent_proto_rawDesc), len(file_agent_v1_agent_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   13,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

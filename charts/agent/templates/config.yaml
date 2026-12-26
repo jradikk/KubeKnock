@@ -28,9 +28,10 @@ data:
       {{- end }}
     defaults:
       mode: {{ .Values.defaults.mode }}
-      onUnmatched: deny
+      onUnmatched: {{ .Values.defaults.onUnmatched | quote }}
       failurePolicy: {{ .Values.defaults.failurePolicy }}
       namespaceFailurePolicy: {{ toJson .Values.defaults.namespaceFailurePolicy }}
+    hold: {{ toJson .Values.hold }}
     cni:
       enabled: {{ .Values.cni.enabled }}
       onAgentUnavailable: {{ .Values.cni.onAgentUnavailable }}

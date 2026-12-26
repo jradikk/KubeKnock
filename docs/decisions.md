@@ -61,3 +61,13 @@ Choices made while building KubeKnock that the specification left open, and smal
 **28. Images of the test clusters are cached on disk** after the first download. An internet outage on 2026-12-26 broke a gate run that had passed three rounds.
 
 **29. `failurePolicy` per namespace is a setting of the agent**, in `defaults.namespaceFailurePolicy`. The spec did not say where it belongs. On the server it could not be changed while the server is down.
+
+**30. A request is identified by the most stable name of its peer:** a Service, then a workload, then the first host name in alphabetical order, then the address. Agent and server use the same function. The rule made from a request names the same peer, so it always covers the connection that caused it.
+
+**31. A held flow keeps only its newest packet, for TCP as for UDP.** A retransmitted SYN replaces the one before. A flow therefore uses one place and counts as one attempt.
+
+**32. Attempts may be counted twice, but are never lost.** If the connection breaks before the server confirms a report, the agent sends it again.
+
+**33. "Both sides" works for Services with one port per protocol.** With several ports it is not known which port of the pods belongs to which, so the server refuses instead of guessing. The other side then gets its own request.
+
+**34. The first administrator logs in with a token from a Secret.** Roles and OIDC come with M4.

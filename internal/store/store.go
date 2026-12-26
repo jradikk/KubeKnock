@@ -34,6 +34,7 @@ type Topic string
 const (
 	RulesChanged     Topic = "rules" // and modes
 	InventoryChanged Topic = "inventory"
+	RequestsChanged  Topic = "requests"
 	AccessChanged    Topic = "access" // clusters and revocations
 )
 

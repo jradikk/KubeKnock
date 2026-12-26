@@ -65,6 +65,8 @@ func TestStore(t *testing.T) {
 	t.Run("modes", func(t *testing.T) { testModes(t, s) })
 	t.Run("clusters", func(t *testing.T) { testClusters(t, s) })
 	t.Run("notifications", func(t *testing.T) { testNotifications(t, s, stores[1]) })
+	t.Run("requests", func(t *testing.T) { testRequests(t, s, stores[1]) })
+	t.Run("rule and request together", func(t *testing.T) { testRuleAndRequestTogether(t, s, stores[1]) })
 	t.Run("newer schema", func(t *testing.T) {
 		if _, err := s.db.Exec(ctx, "INSERT INTO schema_version VALUES (999)"); err != nil {
 			t.Fatal(err)

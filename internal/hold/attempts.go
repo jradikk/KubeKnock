@@ -10,6 +10,10 @@ import (
 	"kubeknock/internal/rules"
 )
 
+// MaxPending limits the separate pending requests of a workload. More destinations
+// are counted in one item, so that a port scan cannot bury the others.
+const MaxPending = 500
+
 // Key is what one approval request of a pod is about. The server merges the
 // requests of all pods of a workload.
 type Key struct {
@@ -23,11 +27,16 @@ type Key struct {
 // Attempt counts the connections with the same key.
 type Attempt struct {
 	Key
-	Spec        rules.PeerSpec // what a rule for this request would name
-	Addr        netip.Addr     // the last address
-	Hostnames   []string
+	Seen        rules.Peer // of the last connection
+	Backends    []Backend
 	Count       uint64
 	First, Last time.Time
+}
+
+// Backend is a workload behind a Service, with the port that it listens on.
+type Backend struct {
+	rules.ObjectRef
+	Port uint16
 }
 
 // PeerSpecOf returns the most stable description of a peer: a Service or workload
@@ -63,8 +72,6 @@ func PeerName(s *rules.PeerSpec) string {
 	return "any"
 }
 
-const maxHostnames = 10
-
 // Attempts collects what the server has not confirmed yet. Its size is bounded by
 // the number of pods, because each has a limited number of keys.
 type Attempts struct {
@@ -91,10 +98,10 @@ func (a *Attempts) wake() {
 }
 
 // Add counts one attempt.
-func (a *Attempts) Add(podUID string, c *rules.Conn, now time.Time) {
+func (a *Attempts) Add(podUID string, c *rules.Conn, backends []Backend, now time.Time) {
 	spec := PeerSpecOf(&c.Peer)
 	a.mu.Lock()
-	a.merge(&Attempt{Key: Key{podUID, c.Direction, c.Protocol, c.Port, PeerName(&spec)}, Spec: spec, Addr: c.Peer.Addr.Unmap(), Hostnames: c.Peer.Hostnames, Count: 1, First: now, Last: now})
+	a.merge(&Attempt{Key: Key{podUID, c.Direction, c.Protocol, c.Port, PeerName(&spec)}, Seen: c.Peer, Backends: backends, Count: 1, First: now, Last: now})
 	a.mu.Unlock()
 	a.wake()
 }
@@ -106,7 +113,6 @@ func (a *Attempts) merge(n *Attempt) {
 		old = a.m[n.Key]
 	}
 	if old == nil {
-		n.Hostnames = slices.Clone(n.Hostnames)
 		a.m[n.Key] = n
 		a.pods[n.PodUID]++
 		return
@@ -116,12 +122,7 @@ func (a *Attempts) merge(n *Attempt) {
 		old.First = n.First
 	}
 	if !n.Last.Before(old.Last) {
-		old.Last, old.Addr, old.Spec = n.Last, n.Addr, n.Spec
-	}
-	for _, h := range n.Hostnames {
-		if len(old.Hostnames) < maxHostnames && !slices.Contains(old.Hostnames, h) {
-			old.Hostnames = append(old.Hostnames, h)
-		}
+		old.Last, old.Seen, old.Backends = n.Last, n.Seen, n.Backends
 	}
 }
 
@@ -163,6 +164,9 @@ func (a *Attempts) Return(list []*Attempt) {
 		a.merge(x)
 	}
 	a.mu.Unlock()
+	if len(list) > 0 {
+		a.wake()
+	}
 }
 
 // Forget drops the attempts of a deleted pod that were never delivered to anybody.

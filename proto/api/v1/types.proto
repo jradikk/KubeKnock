@@ -104,3 +104,22 @@ message ModeSetting {
   Workload workload = 3;
   Mode mode = 4;
 }
+
+// PeerInfo is everything known about the other side of a real connection.
+message PeerInfo {
+  string address = 1;
+  repeated string hostnames = 2;
+  // Set if the address belongs to a pod.
+  string namespace = 3;
+  Workload workload = 4;
+  // Services with this address, or with this pod and port behind them.
+  repeated ObjectRef services = 5;
+  // The workloads behind a Service address, with the port that they listen on.
+  repeated Backend backends = 6;
+}
+
+message Backend {
+  string namespace = 1;
+  Workload workload = 2;
+  uint32 port = 3;
+}

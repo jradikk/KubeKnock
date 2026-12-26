@@ -17,6 +17,7 @@ import (
 	"kubeknock/internal/convert"
 	agentv1 "kubeknock/internal/gen/agent/v1"
 	apiv1 "kubeknock/internal/gen/api/v1"
+	"kubeknock/internal/hold"
 	"kubeknock/internal/policy"
 )
 
@@ -37,6 +38,8 @@ type Syncer struct {
 	Apply func(*Snapshot)
 	// Connected is called when the connection to the server comes or goes.
 	Connected func(bool)
+	// Attempts are held connections that need an approval. nil: never any.
+	Attempts *hold.Attempts
 
 	revision string
 	rules    map[string]*apiv1.Rule
@@ -134,6 +137,8 @@ func (s *Syncer) session(ctx context.Context) error {
 	defer t.Stop()
 	renew := time.NewTimer(until.Sub(s.Creds.c.Now()))
 	defer renew.Stop()
+	out := &outbox{Attempts: s.Attempts}
+	defer out.giveBack()
 	answered, first := true, true
 	waiting := time.Now()
 	for {
@@ -154,11 +159,24 @@ func (s *Syncer) session(ctx context.Context) error {
 			if err := poll(); err != nil {
 				return err
 			}
+		case <-out.ready():
+			if m := out.next(); m != nil {
+				if err := stream.Send(m); err != nil {
+					return <-errc
+				}
+			}
+		case <-out.pause:
+			out.pause = nil
 		case m := <-in:
+			if ack := m.GetAttemptsStored(); ack != nil {
+				out.stored(ack, time.Now())
+				continue
+			}
 			answered = true
 			if first {
 				first = false
 				s.Connected(true)
+				out.open = true
 			}
 			if u := m.GetUpdate(); u != nil {
 				if err := s.update(u, true); err != nil {

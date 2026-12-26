@@ -198,9 +198,9 @@ func TestAttempts(t *testing.T) {
 	a := NewAttempts(3)
 	t0 := time.Unix(1000, 0)
 	for i := range 5 {
-		a.Add("p1", conn("a.example", 443), t0.Add(time.Duration(i)*time.Second))
+		a.Add("p1", conn("a.example", 443), nil, t0.Add(time.Duration(i)*time.Second))
 	}
-	a.Add("p2", conn("a.example", 443), t0)
+	a.Add("p2", conn("a.example", 443), nil, t0)
 	<-a.Fresh()
 	got := a.Take(10)
 	if len(got) != 2 || got[0].Count+got[1].Count != 6 {
@@ -210,7 +210,7 @@ func TestAttempts(t *testing.T) {
 		t.Error("taken twice")
 	}
 	// Not delivered, and one more attempt meanwhile.
-	a.Add("p1", conn("a.example", 443), t0.Add(time.Minute))
+	a.Add("p1", conn("a.example", 443), nil, t0.Add(time.Minute))
 	a.Return(got)
 	for _, x := range a.Take(10) {
 		if x.PodUID == "p1" && (x.Count != 6 || !x.First.Equal(t0) || !x.Last.Equal(t0.Add(time.Minute))) {
@@ -219,7 +219,7 @@ func TestAttempts(t *testing.T) {
 	}
 	// A port scan ends up in one item.
 	for i := range 1000 {
-		a.Add("scan", conn("b.example", uint16(i+1)), t0)
+		a.Add("scan", conn("b.example", uint16(i+1)), nil, t0)
 	}
 	got = a.Take(10)
 	total := uint64(0)

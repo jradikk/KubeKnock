@@ -6,6 +6,7 @@ package api.v1;
 
 import "api/v1/types.proto";
 import "google/api/annotations.proto";
+import "google/protobuf/duration.proto";
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -75,6 +76,26 @@ service ClusterService {
   }
   rpc ListWorkloads(ListWorkloadsRequest) returns (ListWorkloadsResponse) {
     option (google.api.http) = {get: "/api/v1/clusters/{cluster}/workloads"};
+  }
+}
+
+// ApprovalService decides about connections that no rule covers. Requests never
+// expire and are never denied by themselves.
+service ApprovalService {
+  rpc ListRequests(ListRequestsRequest) returns (ListRequestsResponse) {
+    option (google.api.http) = {get: "/api/v1/requests"};
+  }
+  rpc GetRequest(GetRequestRequest) returns (ApprovalRequest) {
+    option (google.api.http) = {get: "/api/v1/requests/{id}"};
+  }
+  // Creates the rule and sends it to the agents at once. They release or reject what
+  // is still waiting. Fails with a conflict if the request was closed meanwhile.
+  rpc DecideRequest(DecideRequestRequest) returns (DecideRequestResponse) {
+    option (google.api.http) = {post: "/api/v1/requests/{id}/decide" body: "*"};
+  }
+  // Closes a request without a rule. The next attempt opens it again.
+  rpc DismissRequest(DismissRequestRequest) returns (ApprovalRequest) {
+    option (google.api.http) = {post: "/api/v1/requests/{id}/dismiss" body: "*"};
   }
 }
 
@@ -240,4 +261,71 @@ message AuditEntry {
   string action = 4;
   string target = 5;
   google.protobuf.Struct detail = 6;
+}
+
+enum RequestState {
+  REQUEST_STATE_UNSPECIFIED = 0;
+  REQUEST_STATE_PENDING = 1;
+  REQUEST_STATE_ALLOWED = 2;
+  REQUEST_STATE_DENIED = 3;
+  REQUEST_STATE_DISMISSED = 4;
+}
+message ApprovalRequest {
+  string id = 1;
+  string cluster = 2;
+  string namespace = 3;
+  Workload workload = 4;
+  Direction direction = 5;
+  Protocol protocol = 6;
+  uint32 port = 7;
+  // What a rule for this request names. Missing if this item stands for more
+  // destinations than are listed one by one; it can only be dismissed.
+  Peer peer = 8;
+  // The last attempt.
+  PeerInfo last_peer = 9;
+  uint64 attempts = 10;
+  google.protobuf.Timestamp first_seen = 11;
+  google.protobuf.Timestamp last_seen = 12;
+  RequestState state = 13;
+  string decided_by = 14;
+  google.protobuf.Timestamp decided_at = 15;
+  string comment = 16;
+  // The rule that closed it.
+  string rule_id = 17;
+  // No pod of the workload exists any more.
+  bool workload_gone = 18;
+}
+message ListRequestsRequest {
+  string cluster = 1;
+  // Unspecified: only pending ones.
+  RequestState state = 2;
+  // At most 1000; 0 means 200. The latest attempts come first.
+  uint32 limit = 3;
+}
+message ListRequestsResponse {
+  repeated ApprovalRequest requests = 1;
+  // All pending requests, also those beyond the limit.
+  uint32 pending = 2;
+}
+message GetRequestRequest {
+  string id = 1;
+}
+message DecideRequestRequest {
+  string id = 1;
+  Action action = 2;
+  // Without always, the rule ends after the period.
+  bool always = 3;
+  // Counted from the decision. Missing means one hour.
+  google.protobuf.Duration period = 4;
+  string comment = 5;
+  // Also create the rule for the other side, if that is a workload of the cluster.
+  bool both_sides = 6;
+}
+message DecideRequestResponse {
+  ApprovalRequest request = 1;
+  repeated Rule rules = 2;
+}
+message DismissRequestRequest {
+  string id = 1;
+  string comment = 2;
 }

@@ -317,7 +317,11 @@ func (x *PodEngine) hold(v *view, c *datapath.Connection, p rules.Peer, o rules.
 	ok, repeated := x.held.Add(c)
 	if !repeated {
 		x.e.log.Log(x.event(v, c.Flow, c.Ingress, p, o))
-		x.e.set.Attempts.Add(v.pod.UID, conn(c, p), x.e.now())
+		var behind []hold.Backend
+		if len(p.Services) > 0 && p.Namespace == "" {
+			behind = x.e.backends(p.Services[0], rules.Protocol(c.Protocol))
+		}
+		x.e.set.Attempts.Add(v.pod.UID, conn(c, p), behind, x.e.now())
 	}
 	if !ok {
 		return datapath.Drop
@@ -350,6 +354,14 @@ func (x *PodEngine) Review() {
 		}
 		return datapath.Deny, logged
 	})
+}
+
+func (e *Engine) backends(s rules.ObjectRef, proto rules.Protocol) (out []hold.Backend) {
+	ws, port := e.inv.Backends(s, proto)
+	for _, w := range ws {
+		out = append(out, hold.Backend{ObjectRef: w, Port: port})
+	}
+	return out
 }
 
 // abandoned reports that the application has closed the socket of a held
