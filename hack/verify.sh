@@ -25,7 +25,7 @@ for r in $(seq "$ROUNDS"); do
     v="$(versions "$p")"
     hack/deploy.sh "$p" >>"$out" 2>&1 || { tail -n 20 "$out" >&2; die "round $r, $p: not installed"; }
     rc=0; hack/e2e.sh "$p" >>"$out" 2>&1 || rc=$?
-    pass=$(grep -cE '^\s*--- PASS' "$out"); fail=$(grep -cE '^\s*--- FAIL' "$out"); skip=$(grep -cE '^\s*--- SKIP' "$out")
+    pass=$(grep -cE '^\s*--- PASS' "$out" || true); fail=$(grep -cE '^\s*--- FAIL' "$out" || true); skip=$(grep -cE '^\s*--- SKIP' "$out" || true)
     if [ -n "${REPORT:-}" ]; then
       mkdir -p "$REPORT"
       grep -E '^\s*--- (PASS|FAIL|SKIP)' "$out" | sed -E "s/^\s*--- ([A-Z]+): (\S+) \((.*)\)/$r\t$p\t\1\t\2\t\3/" >>"$REPORT/results.tsv"
