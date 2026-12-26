@@ -2,12 +2,14 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -75,7 +77,8 @@ func (s *Store) Close() { s.db.Close() }
 func (s *Store) Ping(ctx context.Context) error { return s.db.Ping(ctx) }
 
 // migrate runs the files that were not run yet, in one transaction. Replicas that
-// start together wait for each other.
+// start together wait for each other. An older server accepts a newer schema, so that
+// an upgrade can be taken back, unless one of the newer files begins with "-- breaking".
 func (s *Store) migrate(ctx context.Context) error {
 	files, err := fs.Glob(migrations, "migrations/*.sql") // sorted by name
 	if err != nil {
@@ -85,15 +88,19 @@ func (s *Store) migrate(ctx context.Context) error {
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", int64(migrateLock)); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "CREATE TABLE IF NOT EXISTS schema_version (version int NOT NULL)"); err != nil {
+		if _, err := tx.Exec(ctx, "CREATE TABLE IF NOT EXISTS schema_version (version int NOT NULL, oldest int NOT NULL)"); err != nil {
 			return err
 		}
-		var have int
-		if err := tx.QueryRow(ctx, "SELECT coalesce(max(version), 0) FROM schema_version").Scan(&have); err != nil {
+		var have, oldest int // the schema, and the oldest version whose servers can use it
+		if err := tx.QueryRow(ctx, "SELECT coalesce(max(version), 0), coalesce(max(oldest), 1) FROM schema_version").Scan(&have, &oldest); err != nil {
 			return err
+		}
+		if oldest > len(files) {
+			return fmt.Errorf("version %d needs a server that knows at least version %d, and this one knows %d", have, oldest, len(files))
 		}
 		if have > len(files) {
-			return fmt.Errorf("version %d is newer than this server supports (%d)", have, len(files))
+			slog.Warn("the database was upgraded by a newer server", "schema", have, "known", len(files))
+			return nil
 		}
 		for i, f := range files[have:] {
 			b, err := migrations.ReadFile(f)
@@ -103,7 +110,10 @@ func (s *Store) migrate(ctx context.Context) error {
 			if _, err := tx.Exec(ctx, string(b)); err != nil {
 				return fmt.Errorf("%s: %w", f, err)
 			}
-			if _, err := tx.Exec(ctx, "INSERT INTO schema_version VALUES ($1)", have+i+1); err != nil {
+			if bytes.HasPrefix(b, []byte("-- breaking")) {
+				oldest = have + i + 1
+			}
+			if _, err := tx.Exec(ctx, "INSERT INTO schema_version VALUES ($1, $2)", have+i+1, oldest); err != nil {
 				return err
 			}
 		}
