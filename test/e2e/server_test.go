@@ -78,6 +78,25 @@ func api(t testing.TB, method, path string, body any) map[string]any {
 func rollout(t *testing.T, what string) {
 	t.Helper()
 	kubectl(t, "-n", agentNS, "rollout", "status", what, "--timeout=110s")
+	apiAnswers(t, what)
+}
+
+// apiAnswers waits until the node port leads to the new pod of the server. That takes a
+// moment longer than the pod itself.
+func apiAnswers(t *testing.T, what string) {
+	t.Helper()
+	if what != serverDeploy {
+		return
+	}
+	in := 0
+	eventually(t, 30*time.Second, "the API answers", func() bool {
+		if _, err := run(5*time.Second, "", "curl", "-s", "-m", "3", "-o", "/dev/null", "--cacert", caFile(), "https://"+nodeIP(t)+":30080/"); err != nil {
+			in = 0
+			return false
+		}
+		in++
+		return in == 3 // the old pod may still answer once
+	})
 }
 
 func TestServer(t *testing.T) {
@@ -291,6 +310,7 @@ func scale(t *testing.T, ns, what string, n int) {
 		return
 	}
 	kubectl(t, "-n", ns, "rollout", "status", what, "--timeout=110s")
+	apiAnswers(t, what)
 }
 
 func serverDown(t *testing.T) {

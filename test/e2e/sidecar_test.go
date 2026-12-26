@@ -33,6 +33,10 @@ func TestSidecar(t *testing.T) {
 		{"RefusesTricks", sidecarTricks}, {"AdmissionPolicy", admissionPolicy}, {"SeesOnlyItsPod", sidecarSeesOnlyItsPod}, {"InjectorDown", injectorDown},
 		{"Killed", sidecarKilled}, {"ServerDown", sidecarServerDown}, {"Revoke", sidecarRevoke},
 		{"Hold", func(t *testing.T) {
+			// As installed by default. Sidecars get their settings when they are made.
+			helm(t, "defaults.onUnmatched=hold")
+			rollout(t, "deploy/kubeknock-agent-controller")
+			recreate(t)
 			for _, s := range holdSteps {
 				t.Run(s.name, s.fn)
 			}
