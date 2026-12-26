@@ -82,6 +82,11 @@ func TestServer(t *testing.T) {
 		{"Rules", TestRules}, {"Hostnames", TestHostnames}, {"DeniedNeverArrives", TestDeniedNeverArrives}, {"FirstPacket", TestFirstPacket},
 		{"Inventory", serverInventory}, {"PushAndHistory", serverPush}, {"API", serverAPI}, {"Impostors", serverImpostors},
 		{"Revoke", serverRevoke}, {"ServerDown", serverDown}, {"DatabaseDown", databaseDown}, {"ServerRestartKeepsCA", serverRestart},
+		{"Hold", func(t *testing.T) {
+			for _, s := range holdSteps {
+				t.Run(s.name, s.fn)
+			}
+		}},
 		{"Uninstall", serverUninstall},
 	} {
 		if !t.Run(s.name, s.fn) {
@@ -92,6 +97,7 @@ func TestServer(t *testing.T) {
 
 func serverInstall(t *testing.T) {
 	script(t, "deploy.sh", profile, "server")
+	helm(t, "defaults.onUnmatched=deny") // until "ServerRestartKeepsCA" sets the default again
 	ready(t)
 	rollout(t, "deploy/kubeknock-agent-controller")
 	eventually(t, 30*time.Second, "the agent is connected", func() bool { return metric(t, "kubeknock_agent_server_connected") == "1" })

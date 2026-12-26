@@ -21,4 +21,5 @@ for arch in arm64 amd64; do
 done
 # external.sh runs the test server directly on this machine.
 cp "bin/linux-$(go env GOARCH)/tool" bin/tool
+go build -trimpath -ldflags "-s -w -X kubeknock/internal/product.Version=${VERSION:-dev}" -o bin/kubeknock ./cmd/cli
 log "images are in $STATE/images"

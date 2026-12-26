@@ -6,13 +6,14 @@ Last update: 2026-12-26
 |---|---|
 | M0 | Checks done. The three-round gate was restarted after an outage outside the VM broke the first run; the results of that run are in `docs/m0/interrupted/` |
 | M1 | Code, chart and end-to-end suite are written. **Nothing of it has run on a cluster yet**; the datapath has only been compiled |
-| M2 | Started, with unit tests only: identities and CA, token checks, PostgreSQL store, rule sync, enrolment. To do: public API, controller, server command, agent integration, charts, end-to-end tests |
-| M3 to M6 | Not started |
+| M2 | Written, with unit tests: server, API, controller, enrolment, rule sync, agent integration, both charts, end-to-end tests. **Not run on a cluster yet.** To do: the `multi` profile test |
+| M3 | Written, with unit tests: holding, requests, approvals, command line client, end-to-end tests. **Not run on a cluster yet** |
+| M4 to M6 | Not started |
 
 ## Next steps
 
 1. When the M0 gate has finished: add the results to `docs/m0-report.md`, measure performance again on an idle VM, write the Talos script.
-2. Install Docker for image builds and k3d, then run the M1 suite on `flannel` and fix what it finds, before more work on M2.
+2. Install Docker for image builds and k3d, then run the M1 suite on `flannel` and fix what it finds, before relying on anything built on top.
 3. Implement the `multinode` profile and run the M1 gate.
 
 ## Things to know
