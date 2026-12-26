@@ -1,0 +1,48 @@
+# Refuses pods that KubeKnock could not protect: pods on the network of the node, and
+# containers that are able to remove the rules from their own pod. It uses only what
+# Kubernetes 1.30 and later have built in. It covers the namespaces with the label
+#   connections: enforced
+# The container "kubeknock-agent" is the sidecar. Its own webhook makes sure that
+# nothing else uses this name.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: protectable-pods
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+  variables:
+    - name: containers
+      expression: >-
+        object.spec.containers
+        + object.spec.?initContainers.orValue([])
+        + object.spec.?ephemeralContainers.orValue([])
+    - name: others
+      expression: variables.containers.filter(c, c.name != 'kubeknock-agent')
+  validations:
+    - expression: "!object.spec.?hostNetwork.orValue(false)"
+      message: Pods on the network of the node cannot be protected.
+    - expression: variables.others.all(c, !c.?securityContext.?privileged.orValue(false))
+      message: A privileged container can remove the connection rules.
+    - expression: >-
+        variables.others.all(c,
+          c.?securityContext.?capabilities.?add.orValue([]).all(x,
+            !(x in ['ALL', 'NET_ADMIN', 'SYS_ADMIN', 'CAP_NET_ADMIN', 'CAP_SYS_ADMIN'])))
+      message: A container with NET_ADMIN or SYS_ADMIN can remove the connection rules.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: protectable-pods
+spec:
+  policyName: protectable-pods
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        connections: enforced

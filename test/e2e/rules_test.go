@@ -285,3 +285,36 @@ func TestProgram(t *testing.T) {
 		return e.Dst.IP == ext2v4 && e.Dst.Port == 8053 && strings.Contains(e.raw, "strict/Pod/c-none") && strings.Contains(e.raw, `"path":"/tool"`)
 	})
 }
+
+// TestTrackerInPod runs the unit test of the program lookup, which needs root.
+func TestTrackerInPod(t *testing.T) {
+	apply(t, `apiVersion: v1
+kind: Pod
+metadata:
+  name: tracker
+  namespace: peers
+spec:
+  restartPolicy: Never
+  hostPID: true
+  terminationGracePeriodSeconds: 0
+  containers:
+    - name: tool
+      image: kubeknock-tool:dev
+      imagePullPolicy: Never
+      command: ["/process.test", "-test.v", "-test.run", "^TestTracker$"]
+      env:
+        - name: PRIVILEGED_TESTS
+          value: "1"
+      securityContext:
+        privileged: true
+`)
+	defer kubectl(t, "-n", "peers", "delete", "pod", "tracker", "--wait=false")
+	phase := ""
+	eventually(t, time.Minute, "the test ends", func() bool {
+		phase = kubectl(t, "-n", "peers", "get", "pod", "tracker", "-o", "jsonpath={.status.phase}")
+		return phase == "Succeeded" || phase == "Failed"
+	})
+	if log := kubectl(t, "-n", "peers", "logs", "tracker"); phase != "Succeeded" || !strings.Contains(log, "--- PASS: TestTracker") {
+		t.Errorf("%s:\n%s", phase, log)
+	}
+}

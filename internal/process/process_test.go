@@ -10,7 +10,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// TestTracker needs root, so it runs only inside the test clusters; see hack/e2e.sh.
+// TestTracker needs root, so it runs only inside the test clusters; see TestTrackerInPod in test/e2e.
 func TestTracker(t *testing.T) {
 	if os.Getenv("PRIVILEGED_TESTS") == "" {
 		t.Skip("needs a privileged pod of a test cluster")

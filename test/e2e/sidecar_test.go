@@ -30,7 +30,7 @@ func TestSidecar(t *testing.T) {
 		{"DeniedNeverArrives", TestDeniedNeverArrives}, {"Program", TestProgram}, {"ProbesNeedNoRules", TestProbesNeedNoRules}, {"FirstPacket", TestFirstPacket},
 		{"MarksCannotForge", TestMarksCannotForge}, {"RawSocketsCannotSmuggle", TestRawSocketsCannotSmuggle}, {"RemovedRulesComeBack", TestRemovedRulesComeBack},
 		{"PushAndHistory", serverPush}, {"EventsMatchTheSchema", eventsMatchTheSchema}, {"ReportsWhatIsWeak", sidecarReports}, {"Memory", sidecarMemory},
-		{"RefusesTricks", sidecarTricks}, {"SeesOnlyItsPod", sidecarSeesOnlyItsPod}, {"InjectorDown", injectorDown},
+		{"RefusesTricks", sidecarTricks}, {"AdmissionPolicy", admissionPolicy}, {"SeesOnlyItsPod", sidecarSeesOnlyItsPod}, {"InjectorDown", injectorDown},
 		{"Killed", sidecarKilled}, {"ServerDown", sidecarServerDown}, {"Revoke", sidecarRevoke},
 		{"Hold", func(t *testing.T) {
 			for _, s := range holdSteps {
@@ -335,5 +335,39 @@ func sidecarUninstall(t *testing.T) {
 	}
 	if out := script(t, "node.sh", "leftovers"); strings.TrimSpace(out) != "" {
 		t.Errorf("left behind:\n%s", out)
+	}
+}
+
+// admissionPolicy applies the example from the documentation.
+func admissionPolicy(t *testing.T) {
+	const file = "/examples/admission/policy.yaml"
+	kubectl(t, "apply", "-f", root+file)
+	defer func() {
+		kubectl(t, "delete", "-f", root+file)
+		kubectl(t, "label", "namespace", "strict", "connections-")
+	}()
+	kubectl(t, "label", "namespace", "strict", "connections=enforced", "--overwrite")
+	pod := func(name, spec, context string) string {
+		return fmt.Sprintf("apiVersion: v1\nkind: Pod\nmetadata: {name: %s, namespace: strict}\nspec:\n  %s\n  terminationGracePeriodSeconds: 0\n  containers:\n    - {name: tool, image: \"kubeknock-tool:dev\", imagePullPolicy: Never, args: [serve], securityContext: %s}\n", name, spec, context)
+	}
+	bad := map[string]string{
+		"network of the node":         pod("bad-network", "hostNetwork: true", "{}"),
+		"privileged container":        pod("bad-privileged", "restartPolicy: Always", "{privileged: true}"),
+		"with NET_ADMIN or SYS_ADMIN": pod("bad-capability", "restartPolicy: Always", "{capabilities: {add: [NET_ADMIN]}}"),
+	}
+	for want, yaml := range bad {
+		eventually(t, 30*time.Second, "refused: "+want, func() bool { // the policy needs a moment to take effect
+			_, err := run(20*time.Second, yaml, "kubectl", "create", "--dry-run=server", "-f", "-")
+			return err != nil && strings.Contains(err.Error(), want)
+		})
+	}
+	apply(t, pod("good", "restartPolicy: Always", "{capabilities: {drop: [ALL]}}")) // and the sidecar is accepted
+	defer kubectl(t, "-n", "strict", "delete", "pod", "good", "--wait=false")
+	kubectl(t, "-n", "strict", "wait", "pod", "good", "--for=condition=Ready", "--timeout=60s")
+	if s := kubectl(t, "-n", "strict", "get", "pod", "good", "-o", "jsonpath={.spec.initContainers[*].name}"); s != agentDS {
+		t.Errorf("sidecars: %q", s)
+	}
+	if _, err := run(30*time.Second, "", "kubectl", "-n", "strict", "debug", "good", "--image=kubeknock-tool:dev", "--profile=netadmin", "--", "/tool", "serve"); err == nil {
+		t.Error("a debug container with NET_ADMIN was accepted")
 	}
 }

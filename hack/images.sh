@@ -14,6 +14,8 @@ for arch in arm64 amd64; do
   for c in agent:cmd/agent sidecar:cmd/sidecar cni:cmd/cni server:cmd/server controller:cmd/controller tool:test/tool; do
     GOARCH=$arch nice -n 10 go build -trimpath -ldflags "-s -w -X kubeknock/internal/product.Version=${VERSION:-dev}" -o "bin/linux-$arch/${c%%:*}" "./${c#*:}"
   done
+  # A unit test that needs root runs in a pod; see TestTrackerInPod.
+  GOARCH=$arch nice -n 10 go test -c -trimpath -o "bin/linux-$arch/process.test" ./internal/process
   for i in agent server controller tool; do
     out="$STATE/images/$i.tar"; [ $arch = arm64 ] || out="$STATE/images/$i-$arch.tar"
     sudo docker buildx build -q --platform "linux/$arch" --provenance=false --target "$i" -t "kubeknock-$i:dev" --output "type=docker,dest=$out" .
