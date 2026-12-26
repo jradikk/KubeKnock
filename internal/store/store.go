@@ -1,0 +1,204 @@
+// Package store keeps the state of the server in PostgreSQL.
+package store
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+//go:embed migrations/*.sql
+var migrations embed.FS
+
+const (
+	channel     = "kubeknock_changes"
+	migrateLock = 0x6b6e6f636b // any number that only we use
+)
+
+var (
+	ErrNotFound = errors.New("not found")
+	ErrConflict = errors.New("changed or created by somebody else meanwhile")
+)
+
+// Topic says what kind of data changed.
+type Topic string
+
+const (
+	RulesChanged     Topic = "rules" // and modes
+	InventoryChanged Topic = "inventory"
+	AccessChanged    Topic = "access" // clusters and revocations
+)
+
+// Change is a notification from any server replica.
+type Change struct {
+	Topic   Topic  `json:"t"`
+	Cluster string `json:"c,omitempty"` // empty: every cluster
+}
+
+// Actor is who caused a change, for the audit log.
+type Actor struct{ Name, Source, Reason string }
+
+// Store is safe for concurrent use.
+type Store struct{ db *pgxpool.Pool }
+
+// Open connects and brings the schema up to date.
+func Open(ctx context.Context, url string) (*Store, error) {
+	c, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, errors.New("invalid database URL") // the original error could show the password
+	}
+	db, err := pgxpool.NewWithConfig(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	s := &Store{db}
+	if err := s.migrate(ctx); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("database schema: %w", err)
+	}
+	return s, nil
+}
+
+// Close ends all connections.
+func (s *Store) Close() { s.db.Close() }
+
+// Ping reports whether the database answers.
+func (s *Store) Ping(ctx context.Context) error { return s.db.Ping(ctx) }
+
+// migrate runs the files that were not run yet, in one transaction. Replicas that
+// start together wait for each other.
+func (s *Store) migrate(ctx context.Context) error {
+	files, err := fs.Glob(migrations, "migrations/*.sql") // sorted by name
+	if err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", int64(migrateLock)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "CREATE TABLE IF NOT EXISTS schema_version (version int NOT NULL)"); err != nil {
+			return err
+		}
+		var have int
+		if err := tx.QueryRow(ctx, "SELECT coalesce(max(version), 0) FROM schema_version").Scan(&have); err != nil {
+			return err
+		}
+		if have > len(files) {
+			return fmt.Errorf("version %d is newer than this server supports (%d)", have, len(files))
+		}
+		for i, f := range files[have:] {
+			b, err := migrations.ReadFile(f)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, string(b)); err != nil {
+				return fmt.Errorf("%s: %w", f, err)
+			}
+			if _, err := tx.Exec(ctx, "INSERT INTO schema_version VALUES ($1)", have+i+1); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// change runs fn in a transaction that also writes the audit log and notifies all
+// replicas. PostgreSQL delivers the notification only if the transaction commits.
+func (s *Store) change(ctx context.Context, by Actor, action, target string, detail any, c Change, fn func(pgx.Tx) error) error {
+	return translate(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := fn(tx); err != nil {
+			return err
+		}
+		if err := audit(ctx, tx, by, action, target, detail); err != nil {
+			return err
+		}
+		return notify(ctx, tx, c)
+	}))
+}
+
+func audit(ctx context.Context, tx pgx.Tx, by Actor, action, target string, detail any) error {
+	b, err := json.Marshal(detail)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, "INSERT INTO audit_log (actor, action, target, detail) VALUES ($1, $2, $3, $4)", by.Name, action, target, b)
+	return err
+}
+
+func notify(ctx context.Context, tx pgx.Tx, c Change) error {
+	b, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, "SELECT pg_notify($1, $2)", channel, string(b))
+	return err
+}
+
+func translate(err error) error {
+	var pg *pgconn.PgError
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return ErrNotFound
+	case errors.As(err, &pg) && pg.Code == "23505": // unique violation
+		return fmt.Errorf("%w: %s", ErrConflict, pg.ConstraintName)
+	case errors.As(err, &pg) && pg.Code == "23503": // foreign key
+		return fmt.Errorf("%w: the cluster is not registered", ErrNotFound)
+	}
+	return err
+}
+
+// Listen calls fn for every change until the context ends. After each connection
+// it first calls lost, because changes may have been missed before.
+func (s *Store) Listen(ctx context.Context, lost func(), fn func(Change)) error {
+	pooled, err := s.db.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	conn := pooled.Hijack() // a listening connection must not go back to the pool
+	defer func() {
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		defer cancel()
+		_ = conn.Close(cctx)
+	}()
+	if _, err := conn.Exec(ctx, "LISTEN "+channel); err != nil {
+		return err
+	}
+	lost()
+	for {
+		n, err := conn.WaitForNotification(ctx)
+		if err != nil {
+			return err
+		}
+		var c Change
+		if err := json.Unmarshal([]byte(n.Payload), &c); err != nil {
+			lost()
+			continue
+		}
+		fn(c)
+	}
+}
+
+// AuditEntry is one line of the audit log.
+type AuditEntry struct {
+	ID                    int64
+	At                    time.Time
+	Actor, Action, Target string
+	Detail                json.RawMessage
+}
+
+// Audit returns entries older than before, newest first. 0 starts at the end.
+func (s *Store) Audit(ctx context.Context, before int64, limit int) ([]AuditEntry, error) {
+	rows, err := s.db.Query(ctx, "SELECT id, at, actor, action, target, detail FROM audit_log WHERE $1 = 0 OR id < $1 ORDER BY id DESC LIMIT $2", before, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[AuditEntry])
+}

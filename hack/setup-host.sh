@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Install the OS packages the build and tests need, and add swap if there is none.
 source "$(dirname "$0")/lib.sh"
-PKGS="make gcc libc6-dev clang llvm libbpf-dev conntrack iperf3 tcpdump protobuf-compiler libprotobuf-dev nodejs npm jq nftables shellcheck"
+# Unit tests use the PostgreSQL programs, but no service may run.
+PKGS="make gcc libc6-dev clang llvm libbpf-dev conntrack iperf3 tcpdump protobuf-compiler libprotobuf-dev nodejs npm postgresql jq nftables shellcheck"
 missing=""; for p in $PKGS; do dpkg -s "$p" >/dev/null 2>&1 || missing="$missing $p"; done
 if [ -n "$missing" ]; then
+  sudo mkdir -p /etc/postgresql-common
+  [ -e /etc/postgresql-common/createcluster.conf ] || echo 'create_main_cluster = false' | sudo tee /etc/postgresql-common/createcluster.conf >/dev/null
   sudo apt-get update -qq
   # shellcheck disable=SC2086
   sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y -qq --no-install-recommends $missing
