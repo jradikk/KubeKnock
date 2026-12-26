@@ -313,5 +313,8 @@ func cleanSlate(t testing.TB) {
 		}
 	}
 	kubectl(t, "delete", "namespace", agentNS, "kubeknock-db", "kubeknock-idp", "--ignore-not-found", "--timeout=110s")
-	sidecars = false
+	if sidecars { // they stay until their pods are created again
+		sidecars = false
+		recreate(t)
+	}
 }

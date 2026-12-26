@@ -22,7 +22,21 @@ rules() { # our tables in any network namespace, that of the node included
   done
   [ -z "$K3D" ] || sudo nft list tables | grep -w "$NAME" | sed 's/^/machine: /' || true
 }
-wait_api() { for _ in $(seq 90); do kubectl --kubeconfig "$(kubeconfig_for "$PROFILE")" get --raw /readyz >/dev/null 2>&1 && return; sleep 2; done; die "the API did not come back"; }
+wait_api() { # until the API answers and every kubelet knows its pods again
+  local k n
+  k="kubectl --kubeconfig $(kubeconfig_for "$PROFILE")"
+  for _ in $(seq 180); do
+    if $k get --raw /readyz >/dev/null 2>&1; then
+      for n in $($k get node -o name 2>/dev/null || echo none); do
+        n=${n#node/}
+        [ "$($k get --raw "/api/v1/nodes/$n/proxy/pods" 2>/dev/null | jq '.items | length')" -ge "$($k get pod -A --field-selector "spec.nodeName=$n,status.phase=Running" -o name 2>/dev/null | wc -l)" ] 2>/dev/null || { sleep 1; continue 2; }
+      done
+      return
+    fi
+    sleep 1
+  done
+  die "Kubernetes did not come back"
+}
 case $ACTION in
 rules) rules;;
 leftovers)

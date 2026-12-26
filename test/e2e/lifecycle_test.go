@@ -309,6 +309,9 @@ func eventsMatchTheSchema(t *testing.T) {
 				t.Errorf("no event with action %d", a)
 			}
 		}
+		if sidecars { // they have no metrics
+			return
+		}
 		if v := metric(t, "kubeknock_agent_events_dropped_total"); v != "0" {
 			t.Errorf("events were lost: %s", v)
 		}
