@@ -303,7 +303,7 @@ func perNode(t testing.TB, name string) (out []float64) {
 }
 
 // cleanSlate removes the product and its data, whatever an earlier test has left.
-func cleanSlate(t testing.TB) {
+func cleanSlate(t *testing.T) {
 	t.Helper()
 	for _, release := range []string{agentDS, "kubeknock-server"} {
 		if _, err := run(20*time.Second, "", "helm", "status", release, "-n", agentNS); err == nil {
