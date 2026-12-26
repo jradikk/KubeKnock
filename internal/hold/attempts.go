@@ -1,0 +1,177 @@
+package hold
+
+import (
+	"net/netip"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"kubeknock/internal/rules"
+)
+
+// Key is what one approval request of a pod is about. The server merges the
+// requests of all pods of a workload.
+type Key struct {
+	PodUID    string
+	Direction rules.Direction
+	Protocol  rules.Protocol
+	Port      uint16
+	Peer      string // PeerName, or empty for "more destinations"
+}
+
+// Attempt counts the connections with the same key.
+type Attempt struct {
+	Key
+	Spec        rules.PeerSpec // what a rule for this request would name
+	Addr        netip.Addr     // the last address
+	Hostnames   []string
+	Count       uint64
+	First, Last time.Time
+}
+
+// PeerSpecOf returns the most stable description of a peer: a Service or workload
+// before a host name, and an address only if nothing else is known.
+func PeerSpecOf(p *rules.Peer) rules.PeerSpec {
+	switch {
+	case len(p.Services) > 0:
+		s := p.Services[0]
+		return rules.PeerSpec{Service: &rules.ObjectRef{Namespace: s.Namespace, Name: s.Name}}
+	case p.Namespace != "":
+		return rules.PeerSpec{Workload: &rules.ObjectRef{Namespace: p.Namespace, Kind: p.Workload.Kind, Name: p.Workload.Name}}
+	case len(p.Hostnames) > 0:
+		return rules.PeerSpec{Hostname: rules.NormalizeHostname(slices.Min(p.Hostnames))}
+	}
+	a := p.Addr.Unmap()
+	return rules.PeerSpec{CIDR: netip.PrefixFrom(a, a.BitLen())}
+}
+
+// PeerName identifies a peer specification.
+func PeerName(s *rules.PeerSpec) string {
+	switch {
+	case s.Service != nil:
+		return "service/" + s.Service.Namespace + "/" + s.Service.Name
+	case s.Workload != nil:
+		return "workload/" + s.Workload.Namespace + "/" + s.Workload.Kind + "/" + s.Workload.Name
+	case s.Hostname != "":
+		return "host/" + s.Hostname
+	case s.Namespace != "":
+		return "namespace/" + s.Namespace
+	case s.CIDR.IsValid():
+		return "cidr/" + s.CIDR.String()
+	}
+	return "any"
+}
+
+const maxHostnames = 10
+
+// Attempts collects what the server has not confirmed yet. Its size is bounded by
+// the number of pods, because each has a limited number of keys.
+type Attempts struct {
+	perPod int
+	mu     sync.Mutex
+	m      map[Key]*Attempt
+	pods   map[string]int
+	fresh  chan struct{}
+}
+
+// NewAttempts returns an empty collection.
+func NewAttempts(perPod int) *Attempts {
+	return &Attempts{perPod: perPod, m: map[Key]*Attempt{}, pods: map[string]int{}, fresh: make(chan struct{}, 1)}
+}
+
+// Fresh receives a value when there is something to send.
+func (a *Attempts) Fresh() <-chan struct{} { return a.fresh }
+
+func (a *Attempts) wake() {
+	select {
+	case a.fresh <- struct{}{}:
+	default:
+	}
+}
+
+// Add counts one attempt.
+func (a *Attempts) Add(podUID string, c *rules.Conn, now time.Time) {
+	spec := PeerSpecOf(&c.Peer)
+	a.mu.Lock()
+	a.merge(&Attempt{Key: Key{podUID, c.Direction, c.Protocol, c.Port, PeerName(&spec)}, Spec: spec, Addr: c.Peer.Addr.Unmap(), Hostnames: c.Peer.Hostnames, Count: 1, First: now, Last: now})
+	a.mu.Unlock()
+	a.wake()
+}
+
+func (a *Attempts) merge(n *Attempt) {
+	old := a.m[n.Key]
+	if old == nil && a.pods[n.PodUID] >= a.perPod { // a port scan, for example
+		n.Key = Key{PodUID: n.PodUID, Direction: n.Direction}
+		old = a.m[n.Key]
+	}
+	if old == nil {
+		n.Hostnames = slices.Clone(n.Hostnames)
+		a.m[n.Key] = n
+		a.pods[n.PodUID]++
+		return
+	}
+	old.Count += n.Count
+	if n.First.Before(old.First) {
+		old.First = n.First
+	}
+	if !n.Last.Before(old.Last) {
+		old.Last, old.Addr, old.Spec = n.Last, n.Addr, n.Spec
+	}
+	for _, h := range n.Hostnames {
+		if len(old.Hostnames) < maxHostnames && !slices.Contains(old.Hostnames, h) {
+			old.Hostnames = append(old.Hostnames, h)
+		}
+	}
+}
+
+// Take removes and returns up to n attempts, the oldest first.
+func (a *Attempts) Take(n int) []*Attempt {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := make([]*Attempt, 0, len(a.m))
+	for _, x := range a.m {
+		out = append(out, x)
+	}
+	slices.SortFunc(out, func(x, y *Attempt) int {
+		if c := x.First.Compare(y.First); c != 0 {
+			return c
+		}
+		return strings.Compare(x.PodUID+x.Peer, y.PodUID+y.Peer)
+	})
+	if len(out) > n {
+		out = out[:n]
+		a.wake()
+	}
+	for _, x := range out {
+		a.remove(x.Key)
+	}
+	return out
+}
+
+func (a *Attempts) remove(k Key) {
+	delete(a.m, k)
+	if a.pods[k.PodUID]--; a.pods[k.PodUID] <= 0 {
+		delete(a.pods, k.PodUID)
+	}
+}
+
+// Return puts back what could not be delivered.
+func (a *Attempts) Return(list []*Attempt) {
+	a.mu.Lock()
+	for _, x := range list {
+		a.merge(x)
+	}
+	a.mu.Unlock()
+}
+
+// Forget drops the attempts of a deleted pod that were never delivered to anybody.
+func (a *Attempts) Forget(podUID string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for k := range a.m {
+		if k.PodUID == podUID {
+			a.remove(k)
+		}
+	}
+}
