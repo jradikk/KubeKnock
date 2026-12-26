@@ -23,7 +23,9 @@ own=$(sudo sed -n 's/^PROFILE=//p' "$OWNER_FILE" 2>/dev/null || true)
 if [ -n "$own" ]; then warn "test cluster '$own' from these scripts is present"
 else
   found=""
-  for p in /etc/rancher /var/lib/rancher /etc/kubernetes /var/lib/kubelet /etc/cni/net.d /var/snap/microk8s /var/lib/k0s; do [ -e "$p" ] && found="$found $p"; done
+  for p in /etc/rancher /var/lib/rancher /etc/kubernetes /var/lib/kubelet /var/snap/microk8s /var/lib/k0s; do [ -e "$p" ] && found="$found $p"; done
+  # containerd, which Docker starts, leaves this directory behind, but empty.
+  [ -z "$(sudo ls -A /etc/cni/net.d 2>/dev/null)" ] || found="$found /etc/cni/net.d"
   pgrep -x 'kubelet|k3s|k3s-server|k0s' >/dev/null && found="$found running-kubelet"
   command -v docker >/dev/null && sudo docker ps -aq --filter label=app=k3d 2>/dev/null | grep -q . && found="$found k3d-containers"
   [ -z "$found" ] && ok "no other Kubernetes cluster" || fail "Kubernetes that these scripts did not create:$found"
