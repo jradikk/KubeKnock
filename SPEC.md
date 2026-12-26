@@ -50,7 +50,7 @@ Alternatives considered:
 - **eBPF redirect to a userspace proxy:** gives access to the TLS server name, but puts a proxy in the data path, changes the peer address the app sees, and needs host privileges that a sidecar should not have.
 - **Envoy or Istio `ext_authz`:** depends on the mesh and does not cover non-mesh workloads.
 
-Checked on 2026-12-26: the current Talos amd64 kernel config has `NETFILTER_NETLINK_QUEUE`, `NFT_QUEUE`, `NETFILTER_NETLINK_GLUE_CT`, `NF_CONNTRACK_MARK`, `NFT_SOCKET` and BTF enabled. **The hold itself has not been tested yet.** Milestone M0 is the gate.
+Checked on 2026-12-26: the current Talos amd64 kernel config has `NETFILTER_NETLINK_QUEUE`, `NFT_QUEUE`, `NETFILTER_NETLINK_GLUE_CT`, `NF_CONNTRACK_MARK`, `NFT_SOCKET` and BTF enabled. Milestone M0 tested the hold on k3s; see `docs/m0-report.md`.
 
 ## 3. Components
 
@@ -102,6 +102,8 @@ In DaemonSet mode, the CNI plugin calls the node agent over a Unix socket during
 
 `kube-system` and the agent's own namespace never block.
 
+Some CNIs rewrite their configuration on restart, so the installer watches it and restores its entry. Cilium reverts any change at once unless it is installed with `cni.exclusive=false`, which Istio ambient also requires. That setting is a prerequisite on Cilium.
+
 CNI directories and the containerd socket differ between distributions; k3s and Talos do not all use the usual paths. The installer detects them, and Helm values can override them.
 
 ## 5. Datapath
@@ -115,17 +117,29 @@ table inet kubeknock {
   chain output {
     type filter hook output priority -140; policy accept;
     ct mark and 0x30000000 == 0x10000000 accept
+    ct mark and 0x30000000 == 0x20000000 ct state related accept
     ct mark and 0x30000000 == 0x20000000 meta l4proto tcp reject with tcp reset
     ct mark and 0x30000000 == 0x20000000 reject with icmpx admin-prohibited
     ct state new meta l4proto { tcp, udp } queue num 100-103
+    meta l4proto != { tcp, udp, icmp, icmpv6 } drop
   }
   chain input {
     type filter hook input priority 0; policy accept;
     ct state established udp sport 53 queue num 110 bypass
     ct mark and 0x30000000 == 0x10000000 accept
+    ct mark and 0x30000000 == 0x20000000 ct state related accept
     ct mark and 0x30000000 == 0x20000000 meta l4proto tcp reject with tcp reset
     ct mark and 0x30000000 == 0x20000000 reject with icmpx admin-prohibited
     ct state new meta l4proto { tcp, udp } queue num 104-107
+    meta l4proto != { tcp, udp, icmp, icmpv6 } drop
+  }
+}
+table netdev kubeknock {
+  chain egress {
+    type filter hook egress device "eth0" priority 0; policy accept;
+    ether type arp accept
+    meta rtclassid >= 0 accept
+    drop
   }
 }
 ```
@@ -134,8 +148,11 @@ Requirements:
 
 - Output priority sits after conntrack (-200) and before destination NAT (-100), so the agent sees the original destination and runs before Istio's redirect.
 - The mark uses two high bits and must never touch the low bits that Istio ambient uses. The mask is configurable.
-- The agent sets the **conntrack** mark directly through the NFQUEUE conntrack attributes. It must not pass verdicts through the **packet** mark: a container with `NET_RAW`, a common default capability, can set packet marks on its own sockets and forge an "allow".
+- The agent sets the **conntrack** mark directly through the NFQUEUE conntrack attributes, always with a mask, so that bits set by a mesh survive. It must not pass verdicts through the **packet** mark: a container with `NET_RAW`, a common default capability, can set packet marks on its own sockets and forge an "allow".
 - A connection denied by a rule gets a reset, so applications fail fast. UDP gets an ICMP error. A connection that is only waiting for approval is never reset.
+- The reset or ICMP error for a denied connection inherits that connection's mark. The `ct state related` rule lets it through; without it the kernel drops its own reset and the application times out.
+- `NET_RAW` also allows `AF_PACKET` and `AF_XDP` sockets, which send below the output hook. The `netdev` chain drops frames that have no route, which are those from `AF_PACKET`. No hook sees `AF_XDP`, so the agent binds an `AF_XDP` socket to every queue of the pod's interface, and the kernel then refuses any other.
+- In restrictive mode, protocols other than TCP, UDP and ICMP are dropped, because rules cannot describe them. In permissive mode neither these rules nor the `netdev` chain are loaded.
 - Connections already established when the agent attaches are left alone and logged once as `preexisting`.
 - The DNS queue takes only replies to queries that were already checked. Without `ct state established`, anyone could skip the ingress check by sending from port 53.
 - DNS over TCP must also be parsed, or treated as unresolved.
@@ -157,8 +174,8 @@ Exempt traffic is visible in the UI as built-in rules. Each can be narrowed, exc
 
 - KubeKnock's own server, controller and agents.
 - Loopback traffic where both addresses belong to the pod.
-- Kubelet health probes, matched by node IP **and** declared probe port, never by node IP alone.
-- DNS to the configured cluster resolvers only.
+- Kubelet health probes, matched by node address **and** declared probe port, never by node address alone. "Node address" means any address of the node itself: probes come from the CNI bridge with Flannel, from the router address with Cilium, and from `169.254.7.127` with Istio ambient, not from the node IP.
+- DNS to the configured cluster resolvers only, or to a pod behind a resolver's Service address, which is what the agent sees when the CNI translates Service addresses at `connect()`.
 
 By default `kube-system` and the KubeKnock namespace are not enforced.
 
@@ -167,10 +184,10 @@ By default `kube-system` and the KubeKnock namespace are not enforced.
 The ztunnel proxy uses sockets inside the pod's network namespace, so the agent sees both the app's connection and ztunnel's.
 
 - **Outbound:** evaluate the app's original connection. Skip the follow-up connection that ztunnel makes.
-- **Inbound:** evaluate the connection that ztunnel delivers to the app port, which should carry the original client address. Skip the tunnel itself on port 15008.
+- **Inbound:** evaluate the connection that ztunnel delivers to the app port. It carries the original client address but a new source port, and it passes the pod's output hook before the input hook. Skip it on output and evaluate it on input. Skip the tunnel itself on port 15008, but only if ztunnel owns the listening socket.
 - **Do not trust Istio's packet mark alone** to recognise ztunnel, because an app with `NET_RAW` can set it. Confirm the socket's owner by cgroup, or require that protected pods drop `NET_RAW` and `NET_ADMIN`.
 
-M0 must confirm all three points. Sidecar-mode Istio needs the same treatment for Envoy.
+M0 confirmed these points; see `docs/m0-report.md`. Sidecar-mode Istio needs the same treatment for Envoy.
 
 ### 5.5 Process attribution
 
@@ -184,7 +201,7 @@ A rule contains:
 
 - **Scope:** cluster, namespace, and workload (kind and name) or ServiceAccount, or a label selector.
 - **Direction:** `egress` or `ingress`.
-- **Peer:** workload, Service, namespace, hostname (`api.github.com`, `*.github.com`), CIDR, or `any`.
+- **Peer:** workload, Service (its address, or a pod behind it on a target port), namespace, hostname (`api.github.com`, `*.github.com`), CIDR, or `any`.
 - **Ports and protocol.**
 - **Process path:** optional, egress only, DaemonSet only.
 - **Action:** `allow` or `deny`.

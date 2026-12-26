@@ -1,0 +1,29 @@
+# Decisions
+
+Choices made while building KubeKnock that the specification left open, and small corrections to it. Newest last.
+
+## M0
+
+**1. Own NFQUEUE client.** `florianl/go-nfqueue` v2.1.0 can set the conntrack mark in a verdict but not a mask, so it erases Istio's bits (`0x111`). `internal/nfq` is a small replacement that sends `CTA_MARK_MASK`. The alternative was to fork the library.
+
+**2. Spec 5.1 corrected: denied connections were not reset.** The kernel's reset carries the denied connection's mark, went back through our own chain and was dropped, so applications timed out. A `ct state related` rule lets it through.
+
+**3. Spec 5.1 extended: raw sockets below the output hook.** With default container capabilities, a pod could send to a denied port through `AF_PACKET` and `AF_XDP`. A `netdev` egress chain stops the first. Reserving the interface's `AF_XDP` queues stops the second. The datapath in section 2 does not change.
+
+**4. Spec 5.1 extended: other protocols.** The ruleset accepted everything that is not TCP or UDP, such as SCTP, UDP-Lite and raw IP. Rules cannot describe these, so restrictive mode drops them. ICMP stays open.
+
+**5. Spec 5.3 corrected: where probes come from.** No tested profile sends probes from the node IP. The exemption uses all of the node's own addresses, plus Istio's fixed probe address in ambient mode. The declared probe port is still required.
+
+**6. Spec 5.3 and 6.1 clarified: Service addresses on Cilium.** Cilium translates a Service address before the packet exists, so the agent sees the backend pod. A Service peer and the resolver exemption therefore also match the pods behind that Service.
+
+**7. Prerequisite on Cilium:** `cni.exclusive=false`. Without it Cilium removes our CNI entry within 50 ms, and pods start unprotected until the agent attaches.
+
+**8. ztunnel is recognised by the cgroup of its sockets**, read through `sock_diag`. A mark alone is never trusted.
+
+**9. A sidecar will also need `NET_RAW`** to reserve the `AF_XDP` queues. To be confirmed in M5.
+
+**10. Inbound holds keep one packet per flow.** A remote client's retransmits each arrive as a new packet. The agent keeps the newest and drops the older ones.
+
+**11. The Go module is called `kubeknock`**, without a domain, because the final domain is not settled (spec section 16).
+
+**12. Test clusters are dual-stack**, using a test-only IPv6 address on the VM's interface that is removed with the cluster.
