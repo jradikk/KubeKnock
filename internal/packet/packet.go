@@ -16,6 +16,9 @@ const (
 	protoAH       = 51
 	protoDestOpts = 60
 
+	flagSYN = 0x02
+	flagACK = 0x10
+
 	maxExtHeaders = 8
 )
 
@@ -30,60 +33,71 @@ type Flow struct {
 	Src, Dst netip.AddrPort
 }
 
-// Parse returns the flow and the transport payload. The payload is a part of b,
-// and is shorter than the original if the packet was copied only in part.
-func Parse(b []byte) (Flow, []byte, error) {
-	var f Flow
+// Reverse returns the flow as seen from the other side.
+func (f Flow) Reverse() Flow { return Flow{f.Protocol, f.Dst, f.Src} }
+
+// Info is what Parse finds in one packet.
+type Info struct {
+	Flow
+	SYN     bool   // the first packet of a TCP connection
+	Payload []byte // a part of the input; short if the packet was copied in part
+}
+
+// Parse reads the headers of a TCP or UDP packet.
+func Parse(b []byte) (Info, error) {
+	var f Info
 	if len(b) == 0 {
-		return f, nil, ErrShort
+		return f, ErrShort
 	}
 	var src, dst netip.Addr
 	var l4 []byte
 	switch b[0] >> 4 {
 	case 4:
 		if len(b) < 20 {
-			return f, nil, ErrShort
+			return f, ErrShort
 		}
 		ihl := int(b[0]&15) * 4
 		if ihl < 20 || len(b) < ihl {
-			return f, nil, ErrShort
+			return f, ErrShort
 		}
 		if binary.BigEndian.Uint16(b[6:])&0x1fff != 0 {
-			return f, nil, ErrUnsupported // a later fragment has no ports
+			return f, ErrUnsupported // a later fragment has no ports
 		}
 		f.Protocol, l4 = b[9], b[ihl:]
 		src, dst = netip.AddrFrom4([4]byte(b[12:16])), netip.AddrFrom4([4]byte(b[16:20]))
 	case 6:
 		if len(b) < 40 {
-			return f, nil, ErrShort
+			return f, ErrShort
 		}
 		src, dst = netip.AddrFrom16([16]byte(b[8:24])), netip.AddrFrom16([16]byte(b[24:40]))
 		var err error
 		if f.Protocol, l4, err = skipExtHeaders(b[6], b[40:]); err != nil {
-			return f, nil, err
+			return f, err
 		}
 	default:
-		return f, nil, ErrUnsupported
+		return f, ErrUnsupported
 	}
 	head := 0
 	switch f.Protocol {
 	case protoTCP:
 		if len(l4) < 20 {
-			return f, nil, ErrShort
+			return f, ErrShort
 		}
 		if head = int(l4[12]>>4) * 4; head < 20 {
-			return f, nil, ErrUnsupported
+			return f, ErrUnsupported
 		}
+		f.SYN = l4[13]&(flagSYN|flagACK) == flagSYN
 	case protoUDP:
 		if head = 8; len(l4) < head {
-			return f, nil, ErrShort
+			return f, ErrShort
 		}
 	default:
-		return f, nil, ErrUnsupported
+		return f, ErrUnsupported
 	}
 	f.Src = netip.AddrPortFrom(src, binary.BigEndian.Uint16(l4))
 	f.Dst = netip.AddrPortFrom(dst, binary.BigEndian.Uint16(l4[2:]))
-	return f, l4[min(head, len(l4)):], nil
+	f.Payload = l4[min(head, len(l4)):]
+	return f, nil
 }
 
 func skipExtHeaders(next uint8, b []byte) (uint8, []byte, error) {

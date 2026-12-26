@@ -63,9 +63,9 @@ EOF`))
 	cancel()
 	nf.Close()
 
-	q, err := nfq.Open(nfq.Config{Queue: 5, MaxLen: 16, CopyRange: 128, Flags: nfq.FlagConntrack})
+	q, err := nfq.Open(0, nfq.Config{Queue: 5, MaxLen: 16, CopyRange: 128, Flags: nfq.FlagConntrack})
 	check(err)
-	go q.Run(func(p *nfq.Packet) { q.SetVerdict(p.ID, nfq.Accept, allow, mask) }, func(err error) { fmt.Println(err) })
+	go q.Run(func(p *nfq.Packet) { q.SetVerdict(p.Queue, p.ID, nfq.Accept, allow, mask) }, func(err error) { fmt.Println(err) })
 	run("internal/nfq, mark 0x10000000 with CTA_MARK_MASK 0x30000000")
 	q.Close()
 }

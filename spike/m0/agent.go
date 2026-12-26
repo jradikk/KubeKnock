@@ -75,7 +75,8 @@ func (f flow) String() string {
 }
 
 type heldPkt struct {
-	q    *nfq.Queue
+	q    *nfq.Conn
+	n    uint16
 	id   uint32
 	f    flow
 	at   time.Time
@@ -86,7 +87,7 @@ type heldPkt struct {
 type pod struct {
 	ns    string
 	diag  *sockdiag.Conn
-	qs    []*nfq.Queue
+	qs    []*nfq.Conn
 	mu    sync.Mutex
 	held  map[string]*heldPkt
 	count atomic.Uint64
@@ -186,7 +187,7 @@ func attach(ns string) (*pod, error) {
 			if n == 110 {
 				cr = 0xffff
 			}
-			q, err := nfq.Open(nfq.Config{Queue: n, MaxLen: 4096, CopyRange: cr, RecvBuf: 4 << 20,
+			q, err := nfq.Open(4<<20, nfq.Config{Queue: n, MaxLen: 4096, CopyRange: cr,
 				Flags: nfq.FlagConntrack | nfq.FlagUIDGID | nfq.FlagGSO})
 			if err != nil {
 				return err
@@ -228,16 +229,16 @@ func (p *pod) close() {
 	}
 }
 
-func (p *pod) handle(q *nfq.Queue, pk *nfq.Packet) {
+func (p *pod) handle(q *nfq.Conn, pk *nfq.Packet) {
 	p.count.Add(1)
 	if pk.Queue == 110 {
-		q.SetVerdict(pk.ID, nfq.Accept, 0, 0)
+		q.SetVerdict(pk.Queue, pk.ID, nfq.Accept, 0, 0)
 		jlog("ev", "dns_reply", "bytes", len(pk.Payload))
 		return
 	}
 	f, ok := parseFlow(pk.Payload)
 	if !ok {
-		q.SetVerdict(pk.ID, nfq.Accept, 0, 0)
+		q.SetVerdict(pk.Queue, pk.ID, nfq.Accept, 0, 0)
 		return
 	}
 	act := "allow"
@@ -248,12 +249,12 @@ func (p *pod) handle(q *nfq.Queue, pk *nfq.Packet) {
 	}
 	switch act {
 	case "allow":
-		q.SetVerdict(pk.ID, nfq.Accept, allow, mask)
+		q.SetVerdict(pk.Queue, pk.ID, nfq.Accept, allow, mask)
 	case "deny":
-		q.SetVerdict(pk.ID, nfq.Repeat, deny, mask)
+		q.SetVerdict(pk.Queue, pk.ID, nfq.Repeat, deny, mask)
 	case "hold":
 		p.mu.Lock()
-		p.held[fmt.Sprintf("%d/%d", pk.Queue, pk.ID)] = &heldPkt{q: q, id: pk.ID, f: f, at: time.Now(), hook: pk.Hook}
+		p.held[fmt.Sprintf("%d/%d", pk.Queue, pk.ID)] = &heldPkt{q: q, n: pk.Queue, id: pk.ID, f: f, at: time.Now(), hook: pk.Hook}
 		p.mu.Unlock()
 	}
 	if quiet && act == "allow" {
@@ -296,7 +297,7 @@ func (p *pod) watch() {
 				h.last = st
 			}
 			if st == "gone" && !noGiveup {
-				h.q.SetVerdict(h.id, nfq.Drop, 0, 0)
+				h.q.SetVerdict(h.n, h.id, nfq.Drop, 0, 0)
 				delete(p.held, k)
 				jlog("ev", "gave_up_dropped", "flow", h.f.String(), "held_s", time.Since(h.at).Seconds())
 			}
@@ -310,7 +311,7 @@ func (p *pod) decide(port uint16, v nfq.Verdict, mark uint32) (n int) {
 	defer p.mu.Unlock()
 	for k, h := range p.held {
 		if h.f.dst.Port() == port {
-			err := h.q.SetVerdict(h.id, v, mark, mask)
+			err := h.q.SetVerdict(h.n, h.id, v, mark, mask)
 			jlog("ev", "decided", "flow", h.f.String(), "held_s", time.Since(h.at).Seconds(), "verdict", v, "err", fmt.Sprint(err))
 			delete(p.held, k)
 			n++

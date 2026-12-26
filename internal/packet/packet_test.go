@@ -61,12 +61,12 @@ func TestParse(t *testing.T) {
 		{"empty", nil, Flow{}, "", ErrShort},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f, data, err := Parse(tc.in)
+			f, err := Parse(tc.in)
 			if !errors.Is(err, tc.err) {
 				t.Fatalf("error %v, want %v", err, tc.err)
 			}
-			if err == nil && (f != tc.want || string(data) != tc.data) {
-				t.Errorf("got %+v %q", f, data)
+			if err == nil && (f.Flow != tc.want || string(f.Payload) != tc.data || f.SYN != (f.Protocol == protoTCP)) {
+				t.Errorf("got %+v", f)
 			}
 		})
 	}
@@ -76,7 +76,7 @@ func FuzzParse(f *testing.F) {
 	f.Add(v4(6, 0, 0, l4(6, "x")))
 	f.Add(v6(0, append([]byte{17, 0, 0, 0, 0, 0, 0, 0}, l4(17, "x")...)))
 	f.Fuzz(func(t *testing.T, b []byte) {
-		if fl, _, err := Parse(b); err == nil && (!fl.Src.IsValid() || !fl.Dst.IsValid()) {
+		if fl, err := Parse(b); err == nil && (!fl.Src.IsValid() || !fl.Dst.IsValid()) {
 			t.Fatal("no error, but an address is missing")
 		}
 	})

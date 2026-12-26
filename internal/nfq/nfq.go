@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"os"
 	"sync"
-	"time"
+	"syscall"
 
 	"golang.org/x/sys/unix"
 )
@@ -78,85 +78,89 @@ type Config struct {
 	MaxLen    uint32
 	CopyRange uint32
 	Flags     uint32
-	RecvBuf   int
 }
 
-// Queue is a bound NFQUEUE. Verdicts may be sent from any goroutine.
-type Queue struct {
-	cfg  Config
-	fd   int
+// Conn is one netlink socket that serves any number of queues in one network
+// namespace. Verdicts may be sent from any goroutine.
+type Conn struct {
+	file *os.File
+	raw  syscall.RawConn
 	mu   sync.Mutex
 	wbuf []byte
 	seq  uint32
-	once sync.Once
 }
 
-// Open binds the queue in the network namespace of the calling OS thread.
-func Open(cfg Config) (*Queue, error) {
+// Reading into a shared buffer keeps an idle pod cheap: a buffer is taken only
+// once there is something to read.
+var buffers = sync.Pool{New: func() any { b := make([]byte, 1<<17); return &b }}
+
+// Open binds the queues in the network namespace of the calling OS thread.
+func Open(recvBuf int, queues ...Config) (*Conn, error) {
 	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW|unix.SOCK_CLOEXEC, unix.NETLINK_NETFILTER)
 	if err != nil {
 		return nil, fmt.Errorf("netlink socket: %w", err)
 	}
-	q := &Queue{cfg: cfg, fd: fd}
-	if err := q.setup(); err != nil {
+	c := &Conn{}
+	if err := c.setup(fd, recvBuf, queues); err != nil {
 		unix.Close(fd)
-		return nil, fmt.Errorf("queue %d: %w", cfg.Queue, err)
+		return nil, err
 	}
-	return q, nil
+	if err := unix.SetNonblock(fd, true); err != nil {
+		unix.Close(fd)
+		return nil, err
+	}
+	// From here the Go runtime polls the socket, so waiting needs no OS thread.
+	c.file = os.NewFile(uintptr(fd), "nfqueue")
+	if c.raw, err = c.file.SyscallConn(); err != nil {
+		c.file.Close()
+		return nil, err
+	}
+	return c, nil
 }
 
-func (q *Queue) setup() error {
-	if err := unix.Bind(q.fd, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
+func (c *Conn) setup(fd, recvBuf int, queues []Config) error {
+	if err := unix.Bind(fd, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
 		return err
 	}
-	if q.cfg.RecvBuf > 0 {
-		if err := unix.SetsockoptInt(q.fd, unix.SOL_SOCKET, unix.SO_RCVBUFFORCE, q.cfg.RecvBuf); err != nil {
+	if recvBuf > 0 {
+		if err := unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_RCVBUFFORCE, recvBuf); err != nil {
 			// RCVBUFFORCE needs NET_ADMIN in the initial user namespace.
-			_ = unix.SetsockoptInt(q.fd, unix.SOL_SOCKET, unix.SO_RCVBUF, q.cfg.RecvBuf)
+			_ = unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_RCVBUF, recvBuf)
 		}
 	}
 	// Losing a message must not fail the read loop; the kernel drops that packet.
-	if err := unix.SetsockoptInt(q.fd, unix.SOL_NETLINK, unix.NETLINK_NO_ENOBUFS, 1); err != nil {
+	if err := unix.SetsockoptInt(fd, unix.SOL_NETLINK, unix.NETLINK_NO_ENOBUFS, 1); err != nil {
 		return err
 	}
-	if err := q.request(msgConfig, attr(nil, cfgCmd, []byte{cmdBind, 0, 0, 0})); err != nil {
-		return fmt.Errorf("bind: %w", err)
+	for _, q := range queues {
+		if err := c.request(fd, q.Queue, attr(nil, cfgCmd, []byte{cmdBind, 0, 0, 0})); err != nil {
+			return fmt.Errorf("bind queue %d: %w", q.Queue, err)
+		}
+		p := binary.BigEndian.AppendUint32(nil, q.CopyRange)
+		b := attr(nil, cfgParams, append(p, copyPacket))
+		if q.MaxLen > 0 {
+			b = attr(b, cfgMaxLen, binary.BigEndian.AppendUint32(nil, q.MaxLen))
+		}
+		b = attr(b, cfgFlags, binary.BigEndian.AppendUint32(nil, q.Flags))
+		b = attr(b, cfgMask, binary.BigEndian.AppendUint32(nil, FlagFailOpen|FlagConntrack|FlagGSO|FlagUIDGID))
+		if err := c.request(fd, q.Queue, b); err != nil {
+			return fmt.Errorf("configure queue %d: %w", q.Queue, err)
+		}
 	}
-	p := binary.BigEndian.AppendUint32(nil, q.cfg.CopyRange)
-	b := attr(nil, cfgParams, append(p, copyPacket))
-	if q.cfg.MaxLen > 0 {
-		b = attr(b, cfgMaxLen, binary.BigEndian.AppendUint32(nil, q.cfg.MaxLen))
-	}
-	b = attr(b, cfgFlags, binary.BigEndian.AppendUint32(nil, q.cfg.Flags))
-	b = attr(b, cfgMask, binary.BigEndian.AppendUint32(nil, FlagFailOpen|FlagConntrack|FlagGSO|FlagUIDGID))
-	if err := q.request(msgConfig, b); err != nil {
-		return fmt.Errorf("configure: %w", err)
-	}
-	// Wake the read loop regularly so that Close is noticed.
-	tv := unix.NsecToTimeval(int64(500 * time.Millisecond))
-	return unix.SetsockoptTimeval(q.fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &tv)
+	return nil
 }
 
-// Close unbinds the queue. The kernel drops every packet that is still held.
-func (q *Queue) Close() error {
-	var err error
-	q.once.Do(func() {
-		q.mu.Lock()
-		defer q.mu.Unlock()
-		err = unix.Close(q.fd)
-		q.fd = -1
-	})
-	return err
-}
+// Close unbinds every queue. The kernel drops the packets that are still held.
+func (c *Conn) Close() error { return c.file.Close() }
 
-func (q *Queue) header(b []byte, typ, flags uint16) []byte {
-	q.seq++
+func (c *Conn) header(b []byte, queue, typ, flags uint16) []byte {
+	c.seq++
 	b = append(b, 0, 0, 0, 0)
 	b = binary.NativeEndian.AppendUint16(b, typ)
 	b = binary.NativeEndian.AppendUint16(b, flags)
-	b = binary.NativeEndian.AppendUint32(b, q.seq)
+	b = binary.NativeEndian.AppendUint32(b, c.seq)
 	b = append(b, 0, 0, 0, 0, unix.AF_UNSPEC, 0)
-	return binary.BigEndian.AppendUint16(b, q.cfg.Queue)
+	return binary.BigEndian.AppendUint16(b, queue)
 }
 
 func attr(b []byte, typ uint16, data []byte) []byte {
@@ -169,15 +173,21 @@ func attr(b []byte, typ uint16, data []byte) []byte {
 	return b
 }
 
-func (q *Queue) request(typ uint16, attrs []byte) error {
-	b := append(q.header(nil, typ, unix.NLM_F_REQUEST|unix.NLM_F_ACK), attrs...)
+// request sends a configuration message and waits for the answer. It is used only
+// before the read loop starts. Packets that arrive in between stay undecided in
+// the kernel, so they are dropped when the caller has not started reading yet.
+func (c *Conn) request(fd int, queue uint16, attrs []byte) error {
+	b := append(c.header(nil, queue, msgConfig, unix.NLM_F_REQUEST|unix.NLM_F_ACK), attrs...)
 	binary.NativeEndian.PutUint32(b, uint32(len(b)))
-	if err := unix.Sendto(q.fd, b, 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
+	if err := unix.Sendto(fd, b, 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
 		return err
 	}
 	buf := make([]byte, 65536)
 	for {
-		n, _, err := unix.Recvfrom(q.fd, buf, 0)
+		n, _, err := unix.Recvfrom(fd, buf, 0)
+		if errors.Is(err, unix.EINTR) {
+			continue
+		}
 		if err != nil {
 			return err
 		}
@@ -190,15 +200,9 @@ func (q *Queue) request(typ uint16, attrs []byte) error {
 	}
 }
 
-// SetVerdict decides one packet. If mask is not zero, the conntrack mark bits in
-// mask are replaced with those of mark; all other bits are left as they are.
-func (q *Queue) SetVerdict(id uint32, v Verdict, mark, mask uint32) error {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if q.fd < 0 {
-		return os.ErrClosed
-	}
-	b := q.header(q.wbuf[:0], msgVerdict, unix.NLM_F_REQUEST)
+func (c *Conn) appendVerdict(b []byte, queue uint16, id uint32, v Verdict, mark, mask uint32) []byte {
+	start := len(b)
+	b = c.header(b, queue, msgVerdict, unix.NLM_F_REQUEST)
 	b = binary.NativeEndian.AppendUint16(b, 12)
 	b = binary.NativeEndian.AppendUint16(b, attrVerdictHdr)
 	b = binary.BigEndian.AppendUint32(b, uint32(v))
@@ -213,54 +217,82 @@ func (q *Queue) SetVerdict(id uint32, v Verdict, mark, mask uint32) error {
 		b = binary.NativeEndian.AppendUint16(b, ctaMarkMask)
 		b = binary.BigEndian.AppendUint32(b, mask)
 	}
-	binary.NativeEndian.PutUint32(b, uint32(len(b)))
-	q.wbuf = b
-	return unix.Sendto(q.fd, b, 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK})
+	binary.NativeEndian.PutUint32(b[start:], uint32(len(b)-start))
+	return b
 }
 
-// Run reads packets until the queue is closed. The handler must not block:
+// SetVerdict decides one packet. If mask is not zero, the conntrack mark bits in
+// mask are replaced with those of mark; all other bits are left as they are.
+func (c *Conn) SetVerdict(queue uint16, id uint32, v Verdict, mark, mask uint32) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.wbuf = c.appendVerdict(c.wbuf[:0], queue, id, v, mark, mask)
+	var err error
+	if e := c.raw.Write(func(fd uintptr) bool {
+		err = unix.Sendto(int(fd), c.wbuf, 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK})
+		return !errors.Is(err, unix.EAGAIN)
+	}); e != nil {
+		return e
+	}
+	return err
+}
+
+// Run reads packets until the connection is closed. The handler must not block:
 // a packet that has no decision yet is handed off and decided later by its ID.
-func (q *Queue) Run(handle func(*Packet), onError func(error)) error {
-	buf := make([]byte, 1<<18)
+func (c *Conn) Run(handle func(*Packet), onError func(error)) error {
 	var p Packet
 	for {
-		q.mu.Lock()
-		fd := q.fd
-		q.mu.Unlock()
-		if fd < 0 {
-			return nil
+		var n int
+		var err error
+		var buf *[]byte
+		if e := c.raw.Read(func(fd uintptr) bool {
+			buf = buffers.Get().(*[]byte)
+			n, _, err = unix.Recvfrom(int(fd), *buf, 0)
+			if errors.Is(err, unix.EAGAIN) {
+				buffers.Put(buf)
+				return false
+			}
+			return true
+		}); e != nil {
+			if errors.Is(e, os.ErrClosed) {
+				return nil
+			}
+			return e
 		}
-		n, _, err := unix.Recvfrom(fd, buf, 0)
 		switch {
-		case errors.Is(err, unix.EAGAIN), errors.Is(err, unix.EINTR):
-			continue
-		case errors.Is(err, unix.EBADF):
-			return nil
-		case errors.Is(err, unix.ENOBUFS):
+		case err == nil:
+			dispatch((*buf)[:n], &p, handle, onError)
+		case errors.Is(err, unix.EINTR), errors.Is(err, unix.ENOBUFS):
 			onError(err)
-			continue
-		case err != nil:
+		default:
+			buffers.Put(buf)
 			return err
 		}
-		for m := buf[:n]; len(m) >= 16; {
-			l := int(binary.NativeEndian.Uint32(m))
-			if l < 16 || l > len(m) {
-				break
-			}
-			switch binary.NativeEndian.Uint16(m[4:]) {
-			case msgPacket:
-				if Parse(m[16:l], &p) == nil {
-					handle(&p)
-				}
-			case unix.NLMSG_ERROR:
-				if l >= 20 {
-					if e := int32(binary.NativeEndian.Uint32(m[16:])); e != 0 {
-						onError(fmt.Errorf("verdict: %w", unix.Errno(-e)))
-					}
-				}
-			}
-			m = m[min(len(m), (l+3)&^3):]
+		buffers.Put(buf)
+	}
+}
+
+func dispatch(m []byte, p *Packet, handle func(*Packet), onError func(error)) {
+	for len(m) >= 16 {
+		l := int(binary.NativeEndian.Uint32(m))
+		if l < 16 || l > len(m) {
+			return
 		}
+		switch binary.NativeEndian.Uint16(m[4:]) {
+		case msgPacket:
+			if err := Parse(m[16:l], p); err != nil {
+				onError(err)
+			} else {
+				handle(p)
+			}
+		case unix.NLMSG_ERROR:
+			if l >= 20 {
+				if e := int32(binary.NativeEndian.Uint32(m[16:])); e != 0 {
+					onError(fmt.Errorf("verdict: %w", unix.Errno(-e)))
+				}
+			}
+		}
+		m = m[min(len(m), (l+3)&^3):]
 	}
 }
 

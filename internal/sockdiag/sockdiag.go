@@ -50,7 +50,13 @@ func Open() (*Conn, error) {
 }
 
 // Close releases the socket.
-func (c *Conn) Close() error { c.mu.Lock(); defer c.mu.Unlock(); return unix.Close(c.fd) }
+func (c *Conn) Close() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	fd := c.fd
+	c.fd = -1 // a later lookup must not hit a reused descriptor
+	return unix.Close(fd)
+}
 
 // Lookup finds the socket with this local and remote address. It returns nil and
 // no error if there is none.
@@ -112,4 +118,90 @@ func (c *Conn) Lookup(proto uint8, local, remote netip.AddrPort) (*Socket, error
 		a = a[min(len(a), (l+3)&^3):]
 	}
 	return s, nil
+}
+
+// Entry is one socket from a dump.
+type Entry struct {
+	Protocol      uint8
+	Listening     bool
+	Local, Remote netip.AddrPort
+}
+
+const (
+	stateListen = 10
+	// Every TCP state in which two sides are connected or closing, and LISTEN.
+	tcpStates = 1<<StateEstablished | 1<<3 | 1<<4 | 1<<5 | 1<<8 | 1<<9 | 1<<stateListen | 1<<11
+	udpStates = 1 << StateEstablished // connected sockets only
+)
+
+// Dump lists the connected and listening TCP sockets and the connected UDP
+// sockets of the namespace, at most limit of them.
+func (c *Conn) Dump(limit int) ([]Entry, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []Entry
+	buf := make([]byte, 1<<16)
+	for _, fam := range []byte{unix.AF_INET, unix.AF_INET6} {
+		for _, q := range []struct {
+			proto  uint8
+			states uint32
+		}{{unix.IPPROTO_TCP, tcpStates}, {unix.IPPROTO_UDP, udpStates}} {
+			b := make([]byte, 72)
+			ne := binary.NativeEndian
+			ne.PutUint32(b, 72)
+			ne.PutUint16(b[4:], unix.SOCK_DIAG_BY_FAMILY)
+			ne.PutUint16(b[6:], unix.NLM_F_REQUEST|unix.NLM_F_DUMP)
+			b[16], b[17] = fam, q.proto
+			ne.PutUint32(b[20:], q.states)
+			if err := unix.Sendto(c.fd, b, 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
+				return nil, err
+			}
+			for done := false; !done; {
+				n, _, err := unix.Recvfrom(c.fd, buf, 0)
+				if errors.Is(err, unix.EINTR) {
+					continue
+				}
+				if err != nil {
+					return nil, err
+				}
+				for m := buf[:n]; len(m) >= 16 && !done; {
+					l := int(ne.Uint32(m))
+					if l < 16 || l > len(m) {
+						return nil, errors.New("sockdiag: bad message")
+					}
+					switch ne.Uint16(m[4:]) {
+					case unix.NLMSG_DONE:
+						done = true
+					case unix.NLMSG_ERROR:
+						if l < 20 {
+							return nil, errors.New("sockdiag: short reply")
+						}
+						return nil, unix.Errno(-int32(ne.Uint32(m[16:])))
+					default:
+						if e, ok := parseEntry(m[16:l], q.proto); ok && len(out) < limit {
+							out = append(out, e)
+						}
+					}
+					m = m[min(len(m), (l+3)&^3):]
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+func parseEntry(d []byte, proto uint8) (Entry, bool) {
+	if len(d) < 72 {
+		return Entry{}, false
+	}
+	addr := func(b []byte) netip.Addr {
+		if d[0] == unix.AF_INET {
+			return netip.AddrFrom4([4]byte(b[:4]))
+		}
+		return netip.AddrFrom16([16]byte(b[:16])).Unmap()
+	}
+	be := binary.BigEndian
+	return Entry{Protocol: proto, Listening: proto == unix.IPPROTO_TCP && d[1] == stateListen,
+		Local:  netip.AddrPortFrom(addr(d[8:]), be.Uint16(d[4:])),
+		Remote: netip.AddrPortFrom(addr(d[24:]), be.Uint16(d[6:]))}, true
 }
