@@ -15,7 +15,10 @@ ns()  { echo "/proc/$(pid "$1" "$2")/ns/net"; }
 inpod() { sudo nsenter -t "$(pid "$1" "$2")" -n "${@:3}"; }
 start_agent() { # log, args...
   local l=$1; shift
-  sudo "$M0" agent -ctl "$RUN/ctl.sock" "$@" >"$l" 2>&1 & AGENT=$!
+  local x=()
+  # In ambient, skip ztunnel's own sockets, matched by the cgroup of its pod.
+  if [ "$PROFILE" = ambient ] && [ -z "${NO_SKIP:-}" ]; then x=(-extra "socket cgroupv2 level 3 \"$(dirname "$(zt_cgroup)")\" accept"); fi
+  sudo "$M0" agent -ctl "$RUN/ctl.sock" "${x[@]}" "$@" >"$l" 2>&1 & AGENT=$!
   for _ in $(seq 50); do grep -q '"ready"' "$l" && return; sleep 0.1; done; cat "$l"; die "agent did not start"
 }
 stop_agent() { sudo pkill -TERM -P "$AGENT" 2>/dev/null || sudo kill "$AGENT" 2>/dev/null || true; wait "$AGENT" 2>/dev/null || true; }
@@ -26,7 +29,12 @@ section() { printf '\n### %s\n' "$*"; }
 
 deploy() {
   sed "s#M0_BIN_DIR#$ROOT/bin#" "$ROOT/spike/m0/k8s/workloads.yaml" | k apply -f - >/dev/null
-  k wait --for=condition=Ready pod --all --timeout=120s >/dev/null
+  [ "$PROFILE" = ambient ] && k label ns m0 istio.io/dataplane-mode=ambient --overwrite >/dev/null
+  k wait --for=condition=Ready pod --all --timeout=120s >/dev/null; sleep 5
+}
+zt_cgroup() { # cgroup path of the ztunnel container, without the leading slash
+  local id; id=$(k -n istio-system get pod -l app=ztunnel -o jsonpath='{.items[0].status.containerStatuses[0].containerID}'); id=${id#containerd://}
+  sudo sed 's/^0::\///' "/proc/$(sudo k3s crictl inspect "$id" | jq .info.pid)/cgroup"
 }
 
 hold() { # check 1: hold for 20 s and 100 s, give up and retry, kernel timeout, other flows
@@ -213,6 +221,32 @@ perf() { # check 6. Indicative only: small shared VM.
   section "established traffic with the agent"; tput; stop_agent; section "established traffic without the agent"; tput
 }
 tput() { for _ in 1 2 3; do c stream -addr "$(podip server):8080" -for 5s -every 1ms | sed 's/.*established_p50/established round trip p50/'; done; }
+
+observe() { local NO_SKIP=1 # what the agent sees around ztunnel, with the plain SPEC ruleset
+  local z; z=$(zt_cgroup); echo "ztunnel cgroup: $z (id $(stat -c %i "/sys/fs/cgroup/$z"))"
+  for p in client server; do echo "$p app cgroup id: $(sudo stat -c %i "/sys/fs/cgroup$(sudo sed 's/^0:://' "/proc/$(pid $p $p)/cgroup")")"; done
+  section "Istio's own rules in the client pod"; inpod client client iptables-save 2>/dev/null | grep -E '^-A' || inpod client client nft list ruleset
+  local r; r=$(podip client); echo "client is $r, server is $(podip server)"
+  start_agent "$RUN/obs-c.log" -netns "$(ns client client)"; local a=$AGENT; mv "$RUN/ctl.sock" "$RUN/c.sock" 2>/dev/null || sudo mv "$RUN/ctl.sock" "$RUN/c.sock"
+  start_agent "$RUN/obs-s.log" -netns "$(ns server server)"
+  c connect -addr "$(svc):8080" -timeout 5s; sleep 3
+  c connect -net udp -addr "$(svc):8080" -timeout 3s; sleep 1
+  stop_agent; AGENT=$a; stop_agent
+  for w in c s; do [ $w = c ] && section "seen in the client pod" || section "seen in the server pod"
+    jq -c 'select(.ev=="packet")|{q,hook,flow,pktmark,ctmark,uid,sock_cgroup,in,out}' "$RUN/obs-$w.log"; done
+}
+
+dns() { # which queue sees DNS replies, over UDP, for a cluster name
+  start_agent "$RUN/dns.log" -netns "$(ns client client)"
+  k exec client -- nslookup -type=a server.m0.svc.cluster.local 2>&1 | tail -4; sleep 1
+  section "agent"; jq -c '{ev,q,hook,flow,bytes,pktmark}' "$RUN/dns.log"
+  stop_agent
+}
+listener() { # who owns the socket that will receive an inbound packet to :15008?
+  echo "ztunnel cgroup id: $(stat -c %i "/sys/fs/cgroup/$(zt_cgroup)")"
+  section "sock_diag lookup of 15008 in the server pod's namespace"
+  sudo nsenter -t "$(pid server server)" -n ss -ltnpe 'sport = :15008 or sport = :8080'
+}
 
 all() { for t in "$@"; do log "$PROFILE: $t"; { echo "# $t on $PROFILE, $(date -Is), kernel $(uname -r)"; $t; } 2>&1 | tee "$OUT/$t.txt"; done; }
 trap 'stop_agent 2>/dev/null || true' EXIT

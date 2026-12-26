@@ -1,0 +1,59 @@
+# stale on ambient, 2026-12-26T09:03:49+00:00, kernel 7.0.0-28-generic
+09:03:51.090 connecting to 10.43.239.233:7200
+09:03:53.091 FAILED after 2.001s: dial tcp 10.43.239.233:7200: i/o timeout
+socket is gone; releasing the SYN anyway: released 1
+
+### wire, at the server
+
+
+### server application
+09:03:47.271 tcp accept from 10.42.0.8:34061
+09:03:47.324 tcp accept from 10.42.0.8:55447
+09:03:47.377 tcp accept from 10.42.0.8:57317
+09:03:47.429 tcp accept from 10.42.0.8:53767
+09:03:47.480 tcp accept from 10.42.0.8:33769
+09:03:47.531 tcp accept from 10.42.0.8:34087
+09:03:47.584 tcp accept from 10.42.0.8:39275
+09:03:47.636 tcp accept from 10.42.0.8:58459
+09:03:47.688 tcp accept from 10.42.0.8:39925
+09:03:47.740 tcp accept from 10.42.0.8:56391
+09:03:47.799 tcp accept from 10.42.0.8:60259
+09:03:47.851 tcp accept from 10.42.0.8:54707
+09:03:47.903 tcp accept from 10.42.0.8:60871
+09:03:47.956 tcp accept from 10.42.0.8:33541
+09:03:48.009 tcp accept from 10.42.0.8:38711
+09:03:48.061 tcp accept from 10.42.0.8:35753
+09:03:48.114 tcp accept from 10.42.0.8:33905
+09:03:48.166 tcp accept from 10.42.0.8:48565
+09:03:48.219 tcp accept from 10.42.0.8:35181
+09:03:48.270 tcp accept from 10.42.0.8:54231
+09:03:48.323 tcp accept from 10.42.0.8:34023
+09:03:48.376 tcp accept from 10.42.0.8:58733
+09:03:48.428 tcp accept from 10.42.0.8:36759
+09:03:48.479 tcp accept from 10.42.0.8:55031
+09:03:48.531 tcp accept from 10.42.0.8:45049
+09:03:48.583 tcp accept from 10.42.0.8:33619
+09:03:48.634 tcp accept from 10.42.0.8:51625
+09:03:48.686 tcp accept from 10.42.0.8:51557
+09:03:48.739 tcp accept from 10.42.0.8:53431
+09:03:48.790 tcp accept from 10.42.0.8:58973
+09:03:48.842 tcp accept from 10.42.0.8:42175
+09:03:48.895 tcp accept from 10.42.0.8:39159
+09:03:48.947 tcp accept from 10.42.0.8:54519
+09:03:48.992 tcp accept from 169.254.7.127:37958
+09:03:48.999 tcp accept from 10.42.0.8:55411
+09:03:49.052 tcp accept from 10.42.0.8:53735
+09:03:49.105 tcp accept from 10.42.0.8:35101
+09:03:49.158 tcp accept from 10.42.0.8:53189
+09:03:49.210 tcp accept from 10.42.0.8:40575
+09:03:49.262 tcp accept from 10.42.0.8:55393
+09:03:50.993 tcp accept from 169.254.7.127:37962
+09:03:52.991 tcp accept from 169.254.7.127:37972
+09:03:54.991 tcp accept from 169.254.7.127:37982
+09:03:56.991 tcp accept from 169.254.7.127:60758
+09:03:58.991 tcp accept from 169.254.7.127:60764
+09:04:00.991 tcp accept from 169.254.7.127:60768
+
+### agent
+{"ev":"sock_change","flow":"tcp 10.42.0.8:45264-\u003e10.43.239.233:7200","held_s":2.299114455,"now":"gone","t":"09:03:53.389"}
+{"err":"\u003cnil\u003e","ev":"decided","flow":"tcp 10.42.0.8:45264-\u003e10.43.239.233:7200","held_s":4.031564731,"t":"09:03:55.122","verdict":1}

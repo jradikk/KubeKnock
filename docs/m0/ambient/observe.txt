@@ -1,0 +1,43 @@
+# observe on ambient, 2026-12-26T09:02:38+00:00, kernel 7.0.0-28-generic
+ztunnel cgroup: kubepods.slice/kubepods-burstable.slice/kubepods-burstable-poded44618e_fd9f_447c_82b3_75b139037039.slice/cri-containerd-6d92ecca990dc6ea4a5c655d1b63f3da34fb45334b50b12ce236d8c66e7d9835.scope (id 19238)
+client app cgroup id: 20067
+server app cgroup id: 19966
+
+### Istio's own rules in the client pod
+-A PREROUTING -j ISTIO_PRERT
+-A OUTPUT -j ISTIO_OUTPUT
+-A ISTIO_OUTPUT -m connmark --mark 0x111/0xfff -j CONNMARK --restore-mark --nfmask 0xffffffff --ctmask 0xffffffff
+-A ISTIO_PRERT -m mark --mark 0x539/0xfff -j CONNMARK --set-xmark 0x111/0xfff
+-A PREROUTING -j ISTIO_PRERT
+-A OUTPUT -j ISTIO_OUTPUT
+-A ISTIO_OUTPUT -p udp -m mark --mark 0x539/0xfff -m udp --dport 53 -j CT --zone 1
+-A ISTIO_PRERT -p udp -m mark ! --mark 0x539/0xfff -m udp --sport 53 -j CT --zone 1
+-A PREROUTING -j ISTIO_PRERT
+-A OUTPUT -j ISTIO_OUTPUT
+-A ISTIO_OUTPUT -d 169.254.7.127/32 -p tcp -m tcp -j ACCEPT
+-A ISTIO_OUTPUT ! -o lo -p udp -m mark ! --mark 0x539/0xfff -m udp --dport 53 -j REDIRECT --to-ports 15053
+-A ISTIO_OUTPUT ! -d 127.0.0.1/32 -p tcp -m tcp --dport 53 -m mark ! --mark 0x539/0xfff -j REDIRECT --to-ports 15053
+-A ISTIO_OUTPUT -p tcp -m mark --mark 0x111/0xfff -j ACCEPT
+-A ISTIO_OUTPUT ! -d 127.0.0.1/32 -o lo -j ACCEPT
+-A ISTIO_OUTPUT ! -d 127.0.0.1/32 -p tcp -m mark ! --mark 0x539/0xfff -j REDIRECT --to-ports 15001
+-A ISTIO_PRERT -s 169.254.7.127/32 -p tcp -m tcp -j ACCEPT
+-A ISTIO_PRERT ! -d 127.0.0.1/32 -p tcp -m tcp ! --dport 15008 -m mark ! --mark 0x539/0xfff -j REDIRECT --to-ports 15006
+client is 10.42.0.8, server is 10.42.0.7
+09:02:39.335 connecting to 10.43.239.233:8080
+09:02:39.335 CONNECTED after 0.000s local=10.42.0.8:47304
+09:02:39.337 REPLY after 0.002s: "you are 10.42.0.8:33851" err=<nil>
+09:02:42.476 connecting to 10.43.239.233:8080
+09:02:42.476 CONNECTED after 0.000s local=10.42.0.8:40786
+09:02:42.476 REPLY after 0.000s: "you are 10.42.0.8:40786" err=<nil>
+
+### seen in the client pod
+{"q":102,"hook":"output","flow":"tcp 10.42.0.8:47304->10.43.239.233:8080","pktmark":"0x0","ctmark":"0x0","uid":0,"sock_cgroup":20067,"in":0,"out":2}
+{"q":103,"hook":"output","flow":"tcp 10.42.0.8:40138->10.42.0.7:15008","pktmark":"0x539","ctmark":"0x0","uid":0,"sock_cgroup":19238,"in":0,"out":2}
+{"q":103,"hook":"output","flow":"udp 10.42.0.8:40786->10.43.239.233:8080","pktmark":"0x0","ctmark":"0x0","uid":0,"sock_cgroup":20067,"in":0,"out":2}
+
+### seen in the server pod
+{"q":107,"hook":"input","flow":"tcp 10.42.0.8:40138->10.42.0.7:15008","pktmark":"0x0","ctmark":"0x0","uid":null,"sock_cgroup":null,"in":2,"out":0}
+{"q":103,"hook":"output","flow":"tcp 10.42.0.8:33851->10.42.0.7:8080","pktmark":"0x539","ctmark":"0x0","uid":0,"sock_cgroup":19238,"in":0,"out":1}
+{"q":104,"hook":"input","flow":"tcp 169.254.7.127:32846->10.42.0.7:8080","pktmark":"0x0","ctmark":"0x0","uid":null,"sock_cgroup":null,"in":2,"out":0}
+{"q":106,"hook":"input","flow":"udp 10.42.0.8:40786->10.42.0.7:8080","pktmark":"0x0","ctmark":"0x0","uid":null,"sock_cgroup":null,"in":2,"out":0}
+{"q":104,"hook":"input","flow":"tcp 169.254.7.127:32860->10.42.0.7:8080","pktmark":"0x0","ctmark":"0x0","uid":null,"sock_cgroup":null,"in":2,"out":0}
