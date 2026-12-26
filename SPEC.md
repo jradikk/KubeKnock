@@ -104,7 +104,9 @@ In DaemonSet mode, the CNI plugin calls the node agent over a Unix socket during
 
 Some CNIs rewrite their configuration on restart, so the installer watches it and restores its entry. Cilium reverts any change at once unless it is installed with `cni.exclusive=false`, which Istio ambient also requires. That setting is a prerequisite on Cilium.
 
-CNI directories and the containerd socket differ between distributions; k3s and Talos do not all use the usual paths. The installer detects them, and Helm values can override them.
+CNI directories and the containerd socket differ between distributions; k3s and Talos do not all use the usual paths. The installer asks the container runtime for them, and Helm values can override them.
+
+The agent also finds the network namespace of a pod through the container runtime: from the process of the pod's sandbox, checked against the pod's cgroup. When it is uninstalled, it removes its rules from every pod and its files from the node. It tells an uninstall from a restart by watching its own DaemonSet. A restart leaves the rules in place.
 
 ## 5. Datapath
 
@@ -121,6 +123,7 @@ table inet kubeknock {
     ct mark and 0x30000000 == 0x20000000 meta l4proto tcp reject with tcp reset
     ct mark and 0x30000000 == 0x20000000 reject with icmpx admin-prohibited
     ct state new meta l4proto { tcp, udp } queue num 100-103
+    meta l4proto { tcp, udp } ct state invalid drop
     meta l4proto != { tcp, udp, icmp, icmpv6 } drop
   }
   chain input {
@@ -131,6 +134,7 @@ table inet kubeknock {
     ct mark and 0x30000000 == 0x20000000 meta l4proto tcp reject with tcp reset
     ct mark and 0x30000000 == 0x20000000 reject with icmpx admin-prohibited
     ct state new meta l4proto { tcp, udp } queue num 104-107
+    meta l4proto { tcp, udp } ct state invalid drop
     meta l4proto != { tcp, udp, icmp, icmpv6 } drop
   }
 }
@@ -152,7 +156,7 @@ Requirements:
 - A connection denied by a rule gets a reset, so applications fail fast. UDP gets an ICMP error. A connection that is only waiting for approval is never reset.
 - The reset or ICMP error for a denied connection inherits that connection's mark. The `ct state related` rule lets it through; without it the kernel drops its own reset and the application times out.
 - `NET_RAW` also allows `AF_PACKET` and `AF_XDP` sockets, which send below the output hook. The `netdev` chain drops frames that have no route, which are those from `AF_PACKET`. No hook sees `AF_XDP`, so the agent binds an `AF_XDP` socket to every queue of the pod's interface, and the kernel then refuses any other.
-- In restrictive mode, protocols other than TCP, UDP and ICMP are dropped, because rules cannot describe them. In permissive mode neither these rules nor the `netdev` chain are loaded.
+- In restrictive mode, protocols other than TCP, UDP and ICMP are dropped, because rules cannot describe them. TCP and UDP packets that conntrack calls `invalid` are dropped too: they belong to no connection, so no verdict covers them. In permissive mode neither these rules nor the `netdev` chain are loaded.
 - Connections already established when the agent attaches are left alone and logged once as `preexisting`.
 - The DNS queue takes only replies to queries that were already checked. Without `ct state established`, anyone could skip the ingress check by sending from port 53.
 - DNS over TCP must also be parsed, or treated as unresolved.
@@ -212,7 +216,7 @@ Pod IPs are never stored in rules. Bare pods use their name; other pods use the 
 
 ### 6.2 Evaluation
 
-`deny` beats `allow`, and `allow` beats the mode's default. There are no priorities, so order never matters. Mode resolves from the most specific setting: workload, then namespace, then cluster.
+`deny` beats `allow`, and `allow` beats the mode's default. There are no priorities, so order never matters. Mode resolves from the most specific setting: workload, then namespace, then cluster. The rules sent to an agent always hold every mode setting of its cluster, so that a missing setting never looks like a permissive one.
 
 A connection between two protected pods is checked twice: as egress at the source and ingress at the destination. Both must pass. The approval screen offers to create both rules together so that one connection does not cause two prompts.
 
@@ -256,6 +260,19 @@ spec:
   action: allow
   expiresAt: null
   reason: Payment processing
+```
+
+Modes use a second kind. Without `workload` it applies to the namespace, and without `namespace` to the cluster.
+
+```yaml
+apiVersion: kubeknock.io/v1alpha1
+kind: ModeSetting
+metadata:
+  name: billing
+spec:
+  cluster: prod-eu-1
+  namespace: billing
+  mode: restrictive
 ```
 
 ## 7. Holding and approvals
@@ -318,7 +335,8 @@ There is no "allow once" button, because applications retry and open several con
 - The agent keeps a compiled, immutable rule set in memory and swaps it atomically.
 - It polls every `sync.interval` (default 10 s) with its current revision. The server answers "not modified", a delta, or a full snapshot.
 - The same stream carries urgent pushes: approvals, revoked rules and mode changes.
-- An agent receives only the rules and inventory its own pods need.
+- An agent receives only the rules and inventory its own pods need. A DaemonSet agent reads pods and Services from its own cluster's API, so that it can enforce without the server.
+- The revision is a hash of what the agent should have, so any replica of the server can answer any agent.
 - The DaemonSet agent also stores the last snapshot on disk (mode 0600) so it can enforce after a restart without the server. Sidecars keep it in memory only.
 - Revoking a rule affects new connections. A `terminateExisting` option also resets existing matching flows.
 
@@ -331,7 +349,7 @@ There is no "allow once" button, because applications retry and open several con
 | Agent process down | Traffic flows (fail-open) | New connections blocked (fail-closed), established ones continue |
 | Queue full | Traffic flows | Dropped silently, as if held |
 
-`failurePolicy` can override the restrictive column per namespace. A break-glass command, `kubeknock-agent detach --all`, removes all rules on a node without the server, and is logged.
+`failurePolicy` can override the restrictive column per namespace. A break-glass command, `kubeknock-agent detach --all`, removes all rules on a node without the server, and is logged. The node stays detached, also after a restart of the agent, until `kubeknock-agent attach`.
 
 ## 9. Identity and secure transport
 
