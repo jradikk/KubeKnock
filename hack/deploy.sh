@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Install the product into the test cluster: deploy.sh <profile> [files|server]
+# Install the product into the test cluster: deploy.sh <profile> [files|server|sidecar]
 #   files   only agents, with the rules in a ConfigMap
+#   sidecar like server, but the agents run inside the pods
 #   server  PostgreSQL, an identity provider, the server, the controller and the agents. The rules come later
 source "$(dirname "$0")/lib.sh"
 PROFILE=${1:-}; require_profile "$PROFILE"; assert_owned "$PROFILE"
@@ -17,7 +18,7 @@ for i in agent server controller tool; do
   if [ -n "$nodes" ]; then for n in $nodes; do load $i "$n"; done; else load $i ""; fi
   echo "$id" >"$STATE/$PROFILE/image-$i"
 done
-MODE=${2:-files}
+MODE=${2:-files}; [ "$PROFILE" = multi ] && MODE=server
 K="kubectl --kubeconfig $KC"; H="helm --kubeconfig $KC"; T="$ROOT/test/e2e/testdata"
 namespace() { $K create namespace "$1" --dry-run=client -o yaml | $K apply -f - >/dev/null; }
 field() { $K -n kubeknock get secret "$1" -o jsonpath="{.data.$2}" | base64 -d; }
@@ -60,12 +61,17 @@ sed "s/NODE_ADDRESS/$node/g" "$T/idp.yaml" | $K apply -f - >/dev/null
 $K -n kubeknock-idp rollout status deployment/dex --timeout=180s >/dev/null
 # 3. The server.
 $H upgrade --install kubeknock-server "$ROOT/charts/server" -n kubeknock --reset-values -f "$T/values-server.yaml" \
-  --set "oidc.issuer=https://$node:30556/dex" --set "oidc.url=https://$node:30080" --wait --timeout 6m >/dev/null
-# 4. Register this cluster: the server accepts only tokens signed with these keys.
-$K get --raw /openid/v1/jwks | jq -Rs --arg iss "$($K get --raw /.well-known/openid-configuration | jq -r .issuer)" \
-  '{cluster: {issuer: $iss, jwks: ., agentNamespace: "kubeknock", agentServiceAccount: "kubeknock-agent", controllerServiceAccount: "kubeknock-agent-controller"}, comment: "test"}' |
-  curl -fsS -m 20 --cacert "$STATE/$PROFILE/ca.crt" -X PUT -H "Authorization: Bearer $(field kubeknock-server-admin token)" -H 'Content-Type: application/json' -d @- "https://$node:30080/api/v1/clusters/e2e" >/dev/null
-# 5. The agents and the controller, with the root certificate of the server.
-$H upgrade --install kubeknock-agent "$ROOT/charts/agent" -n kubeknock --reset-values -f "$T/values.yaml" \
-  --set server.address=kubeknock-server-agents.kubeknock.svc:8443 --set-file server.caCert=<(field kubeknock-server-ca 'tls\.crt') --wait --timeout 4m >/dev/null
+  --set "oidc.issuer=https://$node:30556/dex" --set "oidc.url=https://$node:30080" --set "agents.names={$node}" --wait --timeout 6m >/dev/null
+mode=daemonset; [ "$MODE" = sidecar ] && mode=sidecar
+connect() { # kubeconfig, name of the cluster, address of the server
+  # 4. Register the cluster: the server accepts only tokens signed with these keys.
+  kubectl --kubeconfig "$1" get --raw /openid/v1/jwks | jq -Rs --arg iss "$(kubectl --kubeconfig "$1" get --raw /.well-known/openid-configuration | jq -r .issuer)" \
+    '{cluster: {issuer: $iss, jwks: ., agentNamespace: "kubeknock", agentServiceAccount: "kubeknock-agent", controllerServiceAccount: "kubeknock-agent-controller"}, comment: "test"}' |
+    curl -fsS -m 20 --cacert "$STATE/$PROFILE/ca.crt" -X PUT -H "Authorization: Bearer $(field kubeknock-server-admin token)" -H 'Content-Type: application/json' -d @- "https://$node:30080/api/v1/clusters/$2" >/dev/null
+  # 5. The agents and the controller, with the root certificate of the server.
+  helm --kubeconfig "$1" upgrade --install kubeknock-agent "$ROOT/charts/agent" -n kubeknock --create-namespace --reset-values -f "$T/values.yaml" \
+    --set cluster.name="$2" --set agentMode.default=$mode --set server.address="$3" --set-file server.caCert=<(field kubeknock-server-ca 'tls\.crt') --wait --timeout 4m >/dev/null
+}
+connect "$KC" e2e kubeknock-server-agents.kubeknock.svc:8443
+[ "$PROFILE" != multi ] || connect "$KC-b" e2e-b "$node:30443"
 log "server, controller and agents installed on $PROFILE"

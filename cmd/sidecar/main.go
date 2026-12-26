@@ -36,6 +36,7 @@ const (
 	tokenFile  = "/var/run/secrets/server/token"
 	readyFile  = "/run/agent/ready"
 	meshFile   = "/run/agent/ambient"
+	rulesFile  = "/run/agent/rules" // in memory; gone with the pod
 	attachWait = 20 * time.Second
 	// rulesWait is how long the application waits for the first answer of the server.
 	// After that it starts without rules, as a pod does under an agent on the node.
@@ -138,7 +139,7 @@ func run(ctx context.Context) error {
 	isKnown := sync.OnceFunc(func() { close(known) })
 	creds := link.NewCredentials(link.Config{Address: c.Server.Address, CA: []byte(os.Getenv("SERVER_CA")), TokenFile: tokenFile, Cluster: c.Cluster.Name, Role: agentv1.Role_ROLE_SIDECAR, Now: time.Now,
 		Dial: func(ctx context.Context, a string) (net.Conn, error) { return own.Dial(ctx, "tcp", a) }})
-	syncer := &link.Syncer{Creds: creds, Interval: c.Sync.Interval.Duration, Attempts: set.Attempts, Stats: set.Stats,
+	syncer := &link.Syncer{Creds: creds, Interval: c.Sync.Interval.Duration, CacheFile: rulesFile, Attempts: set.Attempts, Stats: set.Stats,
 		Status: func() *agentv1.AgentStatus {
 			s := status.Load()
 			return &agentv1.AgentStatus{Version: product.Version, PodsProtected: uint32(s.Attached), PodsFailed: uint32(s.Failed), RulesRestored: s.Tampered}
@@ -159,6 +160,11 @@ func run(ctx context.Context) error {
 	}
 	slog.Info("starting", "version", product.Version, "cluster", c.Cluster.Name, "pod", self.Namespace+"/"+self.Name, "resolvers", set.Resolvers, "ambient", mesh.Enabled)
 
+	// After a restart of this container, the application runs already. It must not
+	// get the default mode because the server is away.
+	if _, err := syncer.LoadCache(); err != nil {
+		slog.Error("the saved rules cannot be read", "error", err)
+	}
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	ctx, cancel := context.WithCancel(ctx)

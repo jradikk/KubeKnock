@@ -5,10 +5,14 @@ PROFILE=${1:-}; require_profile "$PROFILE"; shift; assert_owned "$PROFILE"
 export PROFILE ROOT; KUBECONFIG="$(kubeconfig_for "$PROFILE")"; export KUBECONFIG
 "$ROOT/hack/external.sh" up
 trap '"$ROOT/hack/external.sh" down' EXIT
+all="$KUBECONFIG"; [ "$PROFILE" != multi ] || all="$all $KUBECONFIG-b"
+for KUBECONFIG in $all; do
 kubectl apply -f "$ROOT/test/e2e/testdata/dns.yaml" >/dev/null
 kubectl -n kube-system rollout restart deploy/coredns >/dev/null; kubectl -n kube-system rollout status deploy/coredns --timeout=120s >/dev/null
 kubectl apply -f "$ROOT/test/e2e/testdata/workloads.yaml" >/dev/null 2>"$STATE/$PROFILE/apply.log" || { cat "$STATE/$PROFILE/apply.log" >&2; die "workloads"; }
 for ns in peers strict gated; do kubectl -n $ns wait pod --all --for=condition=Ready --timeout=180s >/dev/null; done
+done; KUBECONFIG="${all%% *}"
+[ "$PROFILE" != multi ] || set -- -run TestMulti "$@" # the other profiles run everything else
 "$ROOT/hack/hostsnap.sh" save "$STATE/$PROFILE/e2e-before"
 (cd "$ROOT/ui" && PLAYWRIGHT_BROWSERS_PATH="$TOOLS/browsers" npx playwright install --only-shell chromium >/dev/null)
 cd "$ROOT/test/e2e"

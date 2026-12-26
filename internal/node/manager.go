@@ -164,6 +164,9 @@ func (m *Manager) pass(ctx context.Context) {
 			continue
 		}
 		if err := m.attachSandbox(ctx, p, box); err != nil {
+			if now, e := m.find.Sandboxes(ctx); e == nil && now[uid] != box {
+				continue // it ended in the meantime
+			}
 			st.Failed++
 			slog.Error("the pod is not protected", "pod", p.Namespace+"/"+p.Name, "error", err)
 		} else if m.missed(uid) || a == nil && m.first {

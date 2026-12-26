@@ -43,7 +43,7 @@ wait-cni) # on every node
   done;;
 kill-agent) # on every node; the processes of k3d nodes are visible here too
   assert_owned "$PROFILE"
-  for p in $(pgrep -f '^/agent run '); do grep -q kubepods "/proc/$p/cgroup" && sudo kill -KILL "$p"; done;;
+  for p in $(pgrep -f '^/(agent run |sidecar run$)'); do grep -q kubepods "/proc/$p/cgroup" && sudo kill -KILL "$p"; done;;
 pause-agent|resume-agent)
   assert_owned "$PROFILE"; sig=STOP; [ "$ACTION" = resume-agent ] && sig=CONT
   for p in $(pgrep -f '^/agent run '); do grep -q kubepods "/proc/$p/cgroup" && sudo kill -$sig "$p"; done;;

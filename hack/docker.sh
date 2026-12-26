@@ -17,6 +17,7 @@ down)
   "$ROOT/hack/netguard.sh" start
   sudo systemctl stop docker.socket docker.service containerd.service
   sudo ip link del docker0 2>/dev/null || true
+  sudo rmdir /etc/cni/net.d /etc/cni 2>/dev/null || true # made by its containerd; only if empty
   # Docker leaves its chains behind, and rules that name its bridges.
   NFT_MATCH='DOCKER|docker0|"br-[0-9a-f]{12}"' "$ROOT/hack/nft-cleanup.sh"
   sudo sysctl -q -p $SYSCTL

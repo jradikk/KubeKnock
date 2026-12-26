@@ -61,6 +61,10 @@ func (n *fakeNode) Attach(_ int, m datapath.Mode, _ datapath.Handler) (datapath.
 }
 func (n *fakeNode) Sandboxes(context.Context) (map[string]string, error) { return n.boxes, nil }
 func (n *fakeNode) OpenNetNS(_ context.Context, box string) (int, error) {
+	if box == "ending" {
+		n.boxes = map[string]string{}
+		return -1, unix.ENOENT
+	}
 	return unix.Open(filepath.Join(n.dir, box), unix.O_CREAT|unix.O_RDONLY|unix.O_CLOEXEC, 0o600)
 }
 
@@ -293,5 +297,15 @@ func TestAddedWaitsForRules(t *testing.T) {
 		if took := time.Since(start); took < min(d, ruleWait) || took > ruleWait+time.Second {
 			t.Errorf("waited %s for rules that come after %s", took, d)
 		}
+	}
+}
+
+func TestAPodThatEndsIsNoFailure(t *testing.T) {
+	f := setup(t)
+	f.inv.SetPod(pod("job", "a", "n1"))
+	f.n.boxes["job"] = "ending"
+	f.pass(t.Context())
+	if f.st != (Status{}) {
+		t.Errorf("status %+v", f.st)
 	}
 }

@@ -31,7 +31,7 @@ func helm(t *testing.T, set ...string) {
 // agentDown removes the agent from the node but keeps it installed.
 func agentDown(t *testing.T) {
 	t.Helper()
-	helm(t, "nodeSelector.absent=yes")
+	helm(t, `nodeSelector.kubernetes\.io/os=none`)
 	eventually(t, time.Minute, "agent is gone", func() bool {
 		return kubectl(t, "-n", agentNS, "get", "pod", "-o", "name") == ""
 	})
@@ -39,12 +39,16 @@ func agentDown(t *testing.T) {
 
 func agentUp(t *testing.T) {
 	t.Helper()
-	helm(t, "nodeSelector.absent=null")
+	helm(t, `nodeSelector.kubernetes\.io/os=linux`)
 	ready(t)
 }
 
 func ready(t *testing.T) {
 	t.Helper()
+	if sidecars {
+		sidecarsReady(t)
+		return
+	}
 	eventually(t, 3*time.Minute, "agent is ready", func() bool {
 		out, err := run(10*time.Second, "", "kubectl", "-n", agentNS, "get", "ds", agentDS, "-o", "jsonpath={.status.numberReady}/{.status.desiredNumberScheduled} {.status.observedGeneration}={.metadata.generation} {.status.updatedNumberScheduled}")
 		if err != nil {
@@ -198,7 +202,7 @@ func namespaceFailurePolicy(t *testing.T) {
 	}
 	agentUp(t)
 	expect(t, "peers/client", "tcp4", gated, closed)
-	helm(t, "defaults.namespaceFailurePolicy.gated=null")
+	helm(t, "defaults.namespaceFailurePolicy.gated=closed")
 	ready(t)
 	stillEnforced(t)
 }

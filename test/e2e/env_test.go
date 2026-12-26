@@ -160,9 +160,14 @@ func agentPods(t testing.TB) []string {
 	return strings.Fields(kubectl(t, "-n", agentNS, "get", "pod", "-l", "app.kubernetes.io/name="+agentDS, "-o", "jsonpath={.items[*].metadata.name}"))
 }
 
-// restartAgents deletes the agents of all nodes. The DaemonSet makes new ones.
-func restartAgents(t testing.TB) {
+// restartAgents deletes the agents of all nodes. The DaemonSet makes new ones. A
+// sidecar cannot be deleted without its pod, so its process is killed.
+func restartAgents(t *testing.T) {
 	t.Helper()
+	if sidecars {
+		script(t, "node.sh", "kill-agent")
+		return
+	}
 	kubectl(t, "-n", agentNS, "delete", "pod", "-l", "app.kubernetes.io/name="+agentDS)
 }
 
@@ -171,8 +176,19 @@ func restartAgents(t testing.TB) {
 func agentLog(t testing.TB) (events []event, messages string) {
 	t.Helper()
 	var msg strings.Builder
-	for _, p := range agentPods(t) {
-		for _, l := range strings.Split(kubectl(t, "-n", agentNS, "logs", p, "--tail=-1"), "\n") {
+	var logs []string
+	if sidecars {
+		for _, ns := range sidecarNS {
+			// Pods that are just starting have no log yet.
+			logs = append(logs, kubectl(t, "-n", ns, "logs", "-l", "!none", "-c", agentDS, "--tail=-1", "--ignore-errors", "--max-log-requests=100"))
+		}
+	} else {
+		for _, p := range agentPods(t) {
+			logs = append(logs, kubectl(t, "-n", agentNS, "logs", p, "--tail=-1"))
+		}
+	}
+	for _, log := range logs {
+		for _, l := range strings.Split(log, "\n") {
 			var e event
 			if strings.Contains(l, `"class_uid"`) {
 				if err := json.Unmarshal([]byte(l), &e); err != nil {

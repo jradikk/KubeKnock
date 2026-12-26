@@ -64,6 +64,6 @@ func TestRemovedRulesComeBack(t *testing.T) {
 	t.Logf("restored after %s", time.Since(start).Round(time.Second))
 	eventually(t, 20*time.Second, "an alert", func() bool {
 		_, msg := agentLog(t)
-		return strings.Contains(msg, "the rules in the pod were changed") && metric(t, "kubeknock_agent_restored_rules") != "0"
+		return strings.Contains(msg, "the rules in the pod were changed") && (sidecars || metric(t, "kubeknock_agent_restored_rules") != "0")
 	})
 }

@@ -354,7 +354,7 @@ There is no "allow once" button, because applications retry and open several con
 - The same stream carries urgent pushes: approvals, revoked rules and mode changes.
 - An agent receives only the rules and inventory its own pods need. A DaemonSet agent reads pods and Services from its own cluster's API, so that it can enforce without the server.
 - The revision is a hash of what the agent should have, so any replica of the server can answer any agent.
-- The DaemonSet agent also stores the last snapshot on disk (mode 0600) so it can enforce after a restart without the server. Sidecars keep it in memory only.
+- The DaemonSet agent also stores the last snapshot on disk (mode 0600) so it can enforce after a restart without the server. A sidecar keeps it in a volume in memory that no other container of the pod may mount. It survives a restart of the container, but not the pod.
 - Revoking a rule affects new connections. A `terminateExisting` option also resets existing matching flows.
 
 ### Failure behaviour

@@ -115,3 +115,5 @@ Choices made while building KubeKnock that the specification left open, and smal
 **55. An application waits at most 10 s for the first rules from the server**, then starts with the default mode of the cluster, as under the DaemonSet. If the packet rules cannot be loaded at all, it does not start.
 
 **56. Containers with `NET_ADMIN`, `SYS_ADMIN` or `privileged` in a pod with a sidecar are reported, not refused.** They can remove the rules. Debug containers count too. Refusing them is the job of an admission policy.
+
+**57. A sidecar keeps the last rules in its own volume in memory.** The spec said "in memory only". A sidecar that restarts while the server is away would then fall back to the default mode, which can be permissive, under a running application.
