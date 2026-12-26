@@ -14,7 +14,9 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"kubeknock/internal/access"
 	"kubeknock/internal/convert"
+	agentv1 "kubeknock/internal/gen/agent/v1"
 	apiv1 "kubeknock/internal/gen/api/v1"
 	"kubeknock/internal/identity"
 	"kubeknock/internal/policy"
@@ -35,6 +37,7 @@ type API struct {
 	apiv1.UnimplementedClusterServiceServer
 	apiv1.UnimplementedAuditServiceServer
 	apiv1.UnimplementedApprovalServiceServer
+	apiv1.UnimplementedAccessServiceServer
 	Store *store.Store
 }
 
@@ -72,6 +75,47 @@ func actor(ctx context.Context, source, comment string) (store.Actor, error) {
 	return store.Actor{Name: p.Name, Source: source, Reason: comment}, nil
 }
 
+// need checks the role of the caller for a place.
+func need(ctx context.Context, role access.Role, cluster, namespace string) error {
+	if principalFrom(ctx).Can(role, cluster, namespace) {
+		return nil
+	}
+	where := func(s, all string) string {
+		if s == "" {
+			return all
+		}
+		return fmt.Sprintf("%q", s)
+	}
+	return status.Errorf(codes.PermissionDenied, "this needs the role %s for cluster %s and namespace %s", role, where(cluster, "(all)"), where(namespace, "(all)"))
+}
+
+func needScope(ctx context.Context, role access.Role, s *apiv1.Scope) error {
+	return need(ctx, role, s.GetCluster(), s.GetNamespace())
+}
+
+func sees(ctx context.Context, s *apiv1.Scope) bool {
+	return principalFrom(ctx).Sees(s.GetCluster(), s.GetNamespace())
+}
+
+// changeable returns a rule for a change by the caller. The revision is checked
+// here too: the scope that the permission is for must be the one that is changed.
+func (a *API) changeable(ctx context.Context, id string, revision int64) error {
+	r, err := a.Store.Rule(ctx, id)
+	if err != nil {
+		return fail(err)
+	}
+	if !sees(ctx, r.Scope) {
+		return fail(store.ErrNotFound)
+	}
+	if err := needScope(ctx, access.Editor, r.Scope); err != nil {
+		return err
+	}
+	if r.Revision != revision {
+		return fail(store.ErrConflict)
+	}
+	return nil
+}
+
 func checkRule(r *apiv1.Rule) error {
 	if r == nil {
 		return invalid("the rule is missing")
@@ -88,12 +132,16 @@ func checkRule(r *apiv1.Rule) error {
 // ListRules implements RuleService.
 func (a *API) ListRules(ctx context.Context, q *apiv1.ListRulesRequest) (*apiv1.ListRulesResponse, error) {
 	l, err := a.Store.Rules(ctx, q.Cluster)
+	l = slices.DeleteFunc(l, func(r *apiv1.Rule) bool { return !sees(ctx, r.Scope) })
 	return &apiv1.ListRulesResponse{Rules: l}, fail(err)
 }
 
 // GetRule implements RuleService.
 func (a *API) GetRule(ctx context.Context, q *apiv1.GetRuleRequest) (*apiv1.Rule, error) {
 	r, err := a.Store.Rule(ctx, q.Id)
+	if err == nil && !sees(ctx, r.Scope) {
+		r, err = nil, store.ErrNotFound
+	}
 	return r, fail(err)
 }
 
@@ -104,6 +152,9 @@ func (a *API) CreateRule(ctx context.Context, q *apiv1.CreateRuleRequest) (*apiv
 		return nil, err
 	}
 	if err := checkRule(q.Rule); err != nil {
+		return nil, err
+	}
+	if err := needScope(ctx, access.Editor, q.Rule.Scope); err != nil {
 		return nil, err
 	}
 	r, err := a.Store.CreateRule(ctx, by, q.Rule)
@@ -119,6 +170,12 @@ func (a *API) UpdateRule(ctx context.Context, q *apiv1.UpdateRuleRequest) (*apiv
 	if err := checkRule(q.Rule); err != nil {
 		return nil, err
 	}
+	if err := a.changeable(ctx, q.Rule.Id, q.Rule.Revision); err != nil {
+		return nil, err
+	}
+	if err := needScope(ctx, access.Editor, q.Rule.Scope); err != nil {
+		return nil, err
+	}
 	r, err := a.Store.UpdateRule(ctx, by, q.Rule)
 	return r, fail(err)
 }
@@ -129,7 +186,20 @@ func (a *API) DeleteRule(ctx context.Context, q *apiv1.DeleteRuleRequest) (*apiv
 	if err != nil {
 		return nil, err
 	}
+	if err := a.changeable(ctx, q.Id, q.Revision); err != nil {
+		return nil, err
+	}
 	return &apiv1.DeleteRuleResponse{}, fail(a.Store.DeleteRule(ctx, by, q.Id, q.Revision))
+}
+
+// seesHistory needs the right to see every place that the rule has ever been in.
+func seesHistory(ctx context.Context, h []store.Revision) bool {
+	for _, v := range h {
+		if v.Before != nil && !sees(ctx, v.Before.Scope) || v.After != nil && !sees(ctx, v.After.Scope) {
+			return false
+		}
+	}
+	return true
 }
 
 // ListRuleRevisions implements RuleService.
@@ -139,6 +209,9 @@ func (a *API) ListRuleRevisions(ctx context.Context, q *apiv1.ListRuleRevisionsR
 		return nil, fail(err)
 	}
 	out := &apiv1.ListRuleRevisionsResponse{}
+	if !seesHistory(ctx, h) {
+		return nil, fail(store.ErrNotFound)
+	}
 	for _, v := range h {
 		out.Revisions = append(out.Revisions, &apiv1.RuleRevision{Revision: v.Revision, Author: v.Author, Comment: v.Reason, At: timestamppb.New(v.At), Before: v.Before, After: v.After})
 	}
@@ -155,6 +228,9 @@ func (a *API) RollbackRule(ctx context.Context, q *apiv1.RollbackRuleRequest) (*
 	if err != nil {
 		return nil, fail(err)
 	}
+	if !seesHistory(ctx, h) {
+		return nil, fail(store.ErrNotFound)
+	}
 	i := slices.IndexFunc(h, func(v store.Revision) bool { return v.Revision == q.ToRevision })
 	if i < 0 || h[i].After == nil {
 		return nil, invalid("revision %d has no content to restore", q.ToRevision)
@@ -163,9 +239,15 @@ func (a *API) RollbackRule(ctx context.Context, q *apiv1.RollbackRuleRequest) (*
 		by.Reason = fmt.Sprintf("rollback to revision %d", q.ToRevision)
 	}
 	r := h[i].After
+	if err := needScope(ctx, access.Editor, r.Scope); err != nil {
+		return nil, err
+	}
 	if h[0].After == nil { // deleted
 		out, err := a.Store.CreateRule(ctx, by, r)
 		return out, fail(err)
+	}
+	if err := a.changeable(ctx, q.Id, q.Revision); err != nil {
+		return nil, err
 	}
 	r.Id, r.Revision = q.Id, q.Revision
 	out, err := a.Store.UpdateRule(ctx, by, r)
@@ -191,11 +273,20 @@ func (a *API) ImportRules(ctx context.Context, q *apiv1.ImportRulesRequest) (*ap
 		if err := checkRule(r); err != nil {
 			return nil, err
 		}
+		if err := needScope(ctx, access.Editor, r.Scope); err != nil {
+			return nil, err
+		}
 		rs = append(rs, r)
 	}
 	var ms []*apiv1.ModeSetting
 	for i := range p.Modes {
+		if err := need(ctx, access.Admin, p.Modes[i].Cluster, p.Modes[i].Namespace); err != nil {
+			return nil, err
+		}
 		ms = append(ms, convert.FromMode(&p.Modes[i]))
+	}
+	if len(rs)+len(ms) == 0 {
+		return nil, invalid("the file has no rules and no modes")
 	}
 	res, err := a.Store.Import(ctx, by, rs, ms, q.DryRun)
 	if err != nil {
@@ -210,6 +301,9 @@ func (a *API) ExportRules(ctx context.Context, q *apiv1.ExportRulesRequest) (*ap
 	if err != nil {
 		return nil, fail(err)
 	}
+	who := principalFrom(ctx)
+	p.Rules = slices.DeleteFunc(p.Rules, func(r rules.Rule) bool { return !who.Sees(r.Scope.Cluster, r.Scope.Namespace) })
+	p.Modes = slices.DeleteFunc(p.Modes, func(m policy.ModeSetting) bool { return !who.Sees(m.Cluster, m.Namespace) })
 	b, err := policy.Format(p)
 	return &apiv1.ExportRulesResponse{Content: string(b)}, fail(err)
 }
@@ -244,6 +338,7 @@ func (a *API) policy(ctx context.Context, cluster string) (*policy.Policy, error
 // ListModes implements RuleService.
 func (a *API) ListModes(ctx context.Context, q *apiv1.ListModesRequest) (*apiv1.ListModesResponse, error) {
 	l, err := a.Store.Modes(ctx, q.Cluster)
+	l = slices.DeleteFunc(l, func(m *apiv1.ModeSetting) bool { return !principalFrom(ctx).Sees(m.Cluster, m.Namespace) })
 	return &apiv1.ListModesResponse{Modes: l}, fail(err)
 }
 
@@ -255,6 +350,9 @@ func (a *API) SetMode(ctx context.Context, q *apiv1.SetModeRequest) (*apiv1.SetM
 	}
 	if q.Mode == nil {
 		return nil, invalid("the mode is missing")
+	}
+	if err := need(ctx, access.Admin, q.Mode.Cluster, q.Mode.Namespace); err != nil {
+		return nil, err
 	}
 	if q.Mode.Mode != apiv1.Mode_MODE_UNSPECIFIED {
 		if _, err := convert.Mode(q.Mode); err != nil {
@@ -269,6 +367,9 @@ func (a *API) ListClusters(ctx context.Context, _ *apiv1.ListClustersRequest) (*
 	l, err := a.Store.Clusters(ctx)
 	out := &apiv1.ListClustersResponse{}
 	for _, c := range l {
+		if !principalFrom(ctx).Sees(c.Name, "") {
+			continue
+		}
 		out.Clusters = append(out.Clusters, &apiv1.Cluster{Name: c.Name, Issuer: c.Issuer, Jwks: string(c.JWKS), AgentNamespace: c.AgentNamespace, AgentServiceAccount: c.AgentAccount, ControllerServiceAccount: c.ControllerAccount})
 	}
 	return out, fail(err)
@@ -281,6 +382,9 @@ func (a *API) PutCluster(ctx context.Context, q *apiv1.PutClusterRequest) (*apiv
 		return nil, err
 	}
 	c := q.Cluster
+	if err := need(ctx, access.Admin, c.GetName(), ""); err != nil {
+		return nil, err
+	}
 	if c.GetIssuer() == "" || c.GetAgentNamespace() == "" || c.GetAgentServiceAccount() == "" || c.GetControllerServiceAccount() == "" {
 		return nil, invalid("issuer, agent_namespace, agent_service_account and controller_service_account are required")
 	}
@@ -303,11 +407,17 @@ func (a *API) DeleteCluster(ctx context.Context, q *apiv1.DeleteClusterRequest) 
 	if err != nil {
 		return nil, err
 	}
+	if err := need(ctx, access.Admin, q.Name, ""); err != nil {
+		return nil, err
+	}
 	return &apiv1.DeleteClusterResponse{}, fail(a.Store.DeleteCluster(ctx, by, q.Name))
 }
 
 // ListAgents implements ClusterService.
 func (a *API) ListAgents(ctx context.Context, q *apiv1.ListAgentsRequest) (*apiv1.ListAgentsResponse, error) {
+	if !principalFrom(ctx).Sees(q.Cluster, "") || q.Cluster == "" {
+		return nil, need(ctx, access.Viewer, q.Cluster, "")
+	}
 	l, err := a.Store.Agents(ctx, q.Cluster)
 	out := &apiv1.ListAgentsResponse{}
 	for _, x := range l {
@@ -320,6 +430,9 @@ func (a *API) ListAgents(ctx context.Context, q *apiv1.ListAgentsRequest) (*apiv
 func (a *API) RevokeAgent(ctx context.Context, q *apiv1.RevokeAgentRequest) (*apiv1.RevokeAgentResponse, error) {
 	by, err := actor(ctx, "api", q.Comment)
 	if err != nil {
+		return nil, err
+	}
+	if err := need(ctx, access.Admin, q.Cluster, ""); err != nil {
 		return nil, err
 	}
 	id, err := identity.Parse(q.Identity)
@@ -339,6 +452,7 @@ func (a *API) ListWorkloads(ctx context.Context, q *apiv1.ListWorkloadsRequest) 
 	if err != nil {
 		return nil, fail(err)
 	}
+	pods = slices.DeleteFunc(pods, func(p *agentv1.Pod) bool { return !principalFrom(ctx).Sees(q.Cluster, p.Namespace) })
 	found := map[string]*apiv1.WorkloadInfo{}
 	out := &apiv1.ListWorkloadsResponse{}
 	for _, x := range pods {
@@ -362,6 +476,9 @@ func (a *API) ListWorkloads(ctx context.Context, q *apiv1.ListWorkloadsRequest) 
 
 // ListAuditEntries implements AuditService.
 func (a *API) ListAuditEntries(ctx context.Context, q *apiv1.ListAuditEntriesRequest) (*apiv1.ListAuditEntriesResponse, error) {
+	if err := need(ctx, access.Admin, "", ""); err != nil {
+		return nil, err
+	}
 	n := int(q.Limit)
 	if n == 0 {
 		n = 100

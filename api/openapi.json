@@ -1029,6 +1029,117 @@
         }
       }
     },
+    "/api/v1/whoami": {
+      "get": {
+        "tags": [
+          "AccessService"
+        ],
+        "operationId": "AccessService_WhoAmI",
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.WhoAmIResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/grants": {
+      "get": {
+        "tags": [
+          "AccessService"
+        ],
+        "operationId": "AccessService_ListGrants",
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.ListGrantsResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "AccessService"
+        ],
+        "summary": "Sets or removes the role for a place. Only an administrator of that place can.",
+        "operationId": "AccessService_PutGrant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "comment": {
+                    "type": "string"
+                  },
+                  "grant": {
+                    "$ref": "#/components/schemas/api.v1.Grant"
+                  },
+                  "remove": {
+                    "type": "boolean",
+                    "description": "Remove the grant. Its role is ignored."
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.PutGrantResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/audit": {
       "get": {
         "tags": [
@@ -1287,6 +1398,28 @@
           }
         }
       },
+      "api.v1.Grant": {
+        "type": "object",
+        "properties": {
+          "cluster": {
+            "type": "string",
+            "description": "Empty means all."
+          },
+          "group": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/api.v1.Role"
+          },
+          "user": {
+            "type": "string",
+            "description": "One of these two, as the identity provider names them."
+          }
+        }
+      },
       "api.v1.ImportRulesResponse": {
         "type": "object",
         "properties": {
@@ -1341,6 +1474,17 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/api.v1.Cluster"
+            }
+          }
+        }
+      },
+      "api.v1.ListGrantsResponse": {
+        "type": "object",
+        "properties": {
+          "grants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.Grant"
             }
           }
         }
@@ -1629,6 +1773,9 @@
           "PROTOCOL_UDP"
         ]
       },
+      "api.v1.PutGrantResponse": {
+        "type": "object"
+      },
       "api.v1.RequestState": {
         "type": "string",
         "enum": [
@@ -1641,6 +1788,16 @@
       },
       "api.v1.RevokeAgentResponse": {
         "type": "object"
+      },
+      "api.v1.Role": {
+        "type": "string",
+        "enum": [
+          "ROLE_UNSPECIFIED",
+          "ROLE_VIEWER",
+          "ROLE_APPROVER",
+          "ROLE_EDITOR",
+          "ROLE_ADMIN"
+        ]
       },
       "api.v1.Rule": {
         "type": "object",
@@ -1758,6 +1915,21 @@
       "api.v1.SetModeResponse": {
         "type": "object"
       },
+      "api.v1.WhoAmIResponse": {
+        "type": "object",
+        "properties": {
+          "grants": {
+            "type": "array",
+            "description": "What applies to the caller, without saying through which group.",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.Grant"
+            }
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "api.v1.Workload": {
         "type": "object",
         "properties": {
@@ -1849,6 +2021,10 @@
     {
       "name": "ApprovalService",
       "description": "ApprovalService decides about connections that no rule covers. Requests never\nexpire and are never denied by themselves."
+    },
+    {
+      "name": "AccessService",
+      "description": "AccessService shows and changes who may do what."
     },
     {
       "name": "AuditService"

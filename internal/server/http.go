@@ -11,26 +11,27 @@ import (
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 
 	"kubeknock/api"
+	"kubeknock/internal/access"
 	apiv1 "kubeknock/internal/gen/api/v1"
 )
 
 const maxBody = 8 << 20
 
-// Principal is a person or program that uses the API.
-type Principal struct{ Name string }
-
 type principalKey struct{}
 
-func principalFrom(ctx context.Context) *Principal {
-	p, _ := ctx.Value(principalKey{}).(*Principal)
+func principalFrom(ctx context.Context) *access.Principal {
+	p, _ := ctx.Value(principalKey{}).(*access.Principal)
 	return p
 }
 
 // Authenticator finds out who sent a request.
 type Authenticator interface {
 	// Authenticate returns an error if the token is not valid.
-	Authenticate(ctx context.Context, token string) (*Principal, error)
+	Authenticate(ctx context.Context, token string) (*access.Principal, error)
 }
+
+// BootstrapName is the bootstrap admin in the audit log. Nobody else can use it.
+const BootstrapName = "bootstrap-admin"
 
 // BootstrapAdmin accepts one fixed token, for the time before single sign-on works.
 type BootstrapAdmin struct{ hash [32]byte }
@@ -44,19 +45,19 @@ func NewBootstrapAdmin(token string) (*BootstrapAdmin, error) {
 }
 
 // Authenticate implements Authenticator.
-func (b *BootstrapAdmin) Authenticate(_ context.Context, token string) (*Principal, error) {
+func (b *BootstrapAdmin) Authenticate(_ context.Context, token string) (*access.Principal, error) {
 	h := sha256.Sum256([]byte(token))
 	if subtle.ConstantTimeCompare(h[:], b.hash[:]) != 1 {
 		return nil, errors.New("unknown token")
 	}
-	return &Principal{Name: "bootstrap-admin"}, nil
+	return &access.Principal{Name: BootstrapName, Grants: []access.Grant{{Role: access.Admin}}}, nil
 }
 
 // NewHandler serves the public API. Every path below /api/ needs a login, except
 // the OpenAPI document. ready reports whether the server can work.
 func NewHandler(ctx context.Context, a *API, auth Authenticator, ready func(context.Context) error) (http.Handler, error) {
 	gw := runtime.NewServeMux()
-	if err := errors.Join(apiv1.RegisterRuleServiceHandlerServer(ctx, gw, a), apiv1.RegisterClusterServiceHandlerServer(ctx, gw, a), apiv1.RegisterAuditServiceHandlerServer(ctx, gw, a), apiv1.RegisterApprovalServiceHandlerServer(ctx, gw, a)); err != nil {
+	if err := errors.Join(apiv1.RegisterRuleServiceHandlerServer(ctx, gw, a), apiv1.RegisterClusterServiceHandlerServer(ctx, gw, a), apiv1.RegisterAuditServiceHandlerServer(ctx, gw, a), apiv1.RegisterApprovalServiceHandlerServer(ctx, gw, a), apiv1.RegisterAccessServiceHandlerServer(ctx, gw, a)); err != nil {
 		return nil, err
 	}
 	m := http.NewServeMux()
@@ -88,7 +89,7 @@ func headers(next http.Handler) http.Handler {
 func login(auth Authenticator, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		var p *Principal
+		var p *access.Principal
 		if ok {
 			p, _ = auth.Authenticate(r.Context(), t)
 		}

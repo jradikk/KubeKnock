@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"google.golang.org/protobuf/types/known/durationpb"
+	"kubeknock/internal/access"
 	"kubeknock/internal/hold"
 	"kubeknock/internal/rules"
 	"net"
@@ -478,7 +479,7 @@ func TestApprovals(t *testing.T) {
 	defer a.start(t)()
 	a.until(t)
 	api := &API{Store: w.st}
-	ctx := context.WithValue(t.Context(), principalKey{}, &Principal{Name: "ann"})
+	ctx := context.WithValue(t.Context(), principalKey{}, &access.Principal{Name: "ann", Grants: []access.Grant{{Role: access.Admin}}})
 	pending := func(n int, attempts uint64) []*apiv1.ApprovalRequest {
 		t.Helper()
 		for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {

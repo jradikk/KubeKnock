@@ -83,6 +83,61 @@ func (RequestState) EnumDescriptor() ([]byte, []int) {
 	return file_api_v1_api_proto_rawDescGZIP(), []int{0}
 }
 
+type Role int32
+
+const (
+	Role_ROLE_UNSPECIFIED Role = 0
+	Role_ROLE_VIEWER      Role = 1
+	Role_ROLE_APPROVER    Role = 2
+	Role_ROLE_EDITOR      Role = 3
+	Role_ROLE_ADMIN       Role = 4
+)
+
+// Enum value maps for Role.
+var (
+	Role_name = map[int32]string{
+		0: "ROLE_UNSPECIFIED",
+		1: "ROLE_VIEWER",
+		2: "ROLE_APPROVER",
+		3: "ROLE_EDITOR",
+		4: "ROLE_ADMIN",
+	}
+	Role_value = map[string]int32{
+		"ROLE_UNSPECIFIED": 0,
+		"ROLE_VIEWER":      1,
+		"ROLE_APPROVER":    2,
+		"ROLE_EDITOR":      3,
+		"ROLE_ADMIN":       4,
+	}
+)
+
+func (x Role) Enum() *Role {
+	p := new(Role)
+	*p = x
+	return p
+}
+
+func (x Role) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (Role) Descriptor() protoreflect.EnumDescriptor {
+	return file_api_v1_api_proto_enumTypes[1].Descriptor()
+}
+
+func (Role) Type() protoreflect.EnumType {
+	return &file_api_v1_api_proto_enumTypes[1]
+}
+
+func (x Role) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use Role.Descriptor instead.
+func (Role) EnumDescriptor() ([]byte, []int) {
+	return file_api_v1_api_proto_rawDescGZIP(), []int{1}
+}
+
 type ListRulesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Only rules that can apply to this cluster.
@@ -2514,6 +2569,350 @@ func (x *DismissRequestRequest) GetComment() string {
 	return ""
 }
 
+type Grant struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// One of these two, as the identity provider names them.
+	User  string `protobuf:"bytes,1,opt,name=user,proto3" json:"user,omitempty"`
+	Group string `protobuf:"bytes,2,opt,name=group,proto3" json:"group,omitempty"`
+	// Empty means all.
+	Cluster       string `protobuf:"bytes,3,opt,name=cluster,proto3" json:"cluster,omitempty"`
+	Namespace     string `protobuf:"bytes,4,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	Role          Role   `protobuf:"varint,5,opt,name=role,proto3,enum=api.v1.Role" json:"role,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Grant) Reset() {
+	*x = Grant{}
+	mi := &file_api_v1_api_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Grant) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Grant) ProtoMessage() {}
+
+func (x *Grant) ProtoReflect() protoreflect.Message {
+	mi := &file_api_v1_api_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Grant.ProtoReflect.Descriptor instead.
+func (*Grant) Descriptor() ([]byte, []int) {
+	return file_api_v1_api_proto_rawDescGZIP(), []int{43}
+}
+
+func (x *Grant) GetUser() string {
+	if x != nil {
+		return x.User
+	}
+	return ""
+}
+
+func (x *Grant) GetGroup() string {
+	if x != nil {
+		return x.Group
+	}
+	return ""
+}
+
+func (x *Grant) GetCluster() string {
+	if x != nil {
+		return x.Cluster
+	}
+	return ""
+}
+
+func (x *Grant) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+func (x *Grant) GetRole() Role {
+	if x != nil {
+		return x.Role
+	}
+	return Role_ROLE_UNSPECIFIED
+}
+
+type WhoAmIRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WhoAmIRequest) Reset() {
+	*x = WhoAmIRequest{}
+	mi := &file_api_v1_api_proto_msgTypes[44]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WhoAmIRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WhoAmIRequest) ProtoMessage() {}
+
+func (x *WhoAmIRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_api_v1_api_proto_msgTypes[44]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WhoAmIRequest.ProtoReflect.Descriptor instead.
+func (*WhoAmIRequest) Descriptor() ([]byte, []int) {
+	return file_api_v1_api_proto_rawDescGZIP(), []int{44}
+}
+
+type WhoAmIResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// What applies to the caller, without saying through which group.
+	Grants        []*Grant `protobuf:"bytes,2,rep,name=grants,proto3" json:"grants,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WhoAmIResponse) Reset() {
+	*x = WhoAmIResponse{}
+	mi := &file_api_v1_api_proto_msgTypes[45]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WhoAmIResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WhoAmIResponse) ProtoMessage() {}
+
+func (x *WhoAmIResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_api_v1_api_proto_msgTypes[45]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WhoAmIResponse.ProtoReflect.Descriptor instead.
+func (*WhoAmIResponse) Descriptor() ([]byte, []int) {
+	return file_api_v1_api_proto_rawDescGZIP(), []int{45}
+}
+
+func (x *WhoAmIResponse) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *WhoAmIResponse) GetGrants() []*Grant {
+	if x != nil {
+		return x.Grants
+	}
+	return nil
+}
+
+type ListGrantsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListGrantsRequest) Reset() {
+	*x = ListGrantsRequest{}
+	mi := &file_api_v1_api_proto_msgTypes[46]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListGrantsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListGrantsRequest) ProtoMessage() {}
+
+func (x *ListGrantsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_api_v1_api_proto_msgTypes[46]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListGrantsRequest.ProtoReflect.Descriptor instead.
+func (*ListGrantsRequest) Descriptor() ([]byte, []int) {
+	return file_api_v1_api_proto_rawDescGZIP(), []int{46}
+}
+
+type ListGrantsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Grants        []*Grant               `protobuf:"bytes,1,rep,name=grants,proto3" json:"grants,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListGrantsResponse) Reset() {
+	*x = ListGrantsResponse{}
+	mi := &file_api_v1_api_proto_msgTypes[47]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListGrantsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListGrantsResponse) ProtoMessage() {}
+
+func (x *ListGrantsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_api_v1_api_proto_msgTypes[47]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListGrantsResponse.ProtoReflect.Descriptor instead.
+func (*ListGrantsResponse) Descriptor() ([]byte, []int) {
+	return file_api_v1_api_proto_rawDescGZIP(), []int{47}
+}
+
+func (x *ListGrantsResponse) GetGrants() []*Grant {
+	if x != nil {
+		return x.Grants
+	}
+	return nil
+}
+
+type PutGrantRequest struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Grant   *Grant                 `protobuf:"bytes,1,opt,name=grant,proto3" json:"grant,omitempty"`
+	Comment string                 `protobuf:"bytes,2,opt,name=comment,proto3" json:"comment,omitempty"`
+	// Remove the grant. Its role is ignored.
+	Remove        bool `protobuf:"varint,3,opt,name=remove,proto3" json:"remove,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PutGrantRequest) Reset() {
+	*x = PutGrantRequest{}
+	mi := &file_api_v1_api_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PutGrantRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PutGrantRequest) ProtoMessage() {}
+
+func (x *PutGrantRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_api_v1_api_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PutGrantRequest.ProtoReflect.Descriptor instead.
+func (*PutGrantRequest) Descriptor() ([]byte, []int) {
+	return file_api_v1_api_proto_rawDescGZIP(), []int{48}
+}
+
+func (x *PutGrantRequest) GetGrant() *Grant {
+	if x != nil {
+		return x.Grant
+	}
+	return nil
+}
+
+func (x *PutGrantRequest) GetComment() string {
+	if x != nil {
+		return x.Comment
+	}
+	return ""
+}
+
+func (x *PutGrantRequest) GetRemove() bool {
+	if x != nil {
+		return x.Remove
+	}
+	return false
+}
+
+type PutGrantResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PutGrantResponse) Reset() {
+	*x = PutGrantResponse{}
+	mi := &file_api_v1_api_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PutGrantResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PutGrantResponse) ProtoMessage() {}
+
+func (x *PutGrantResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_api_v1_api_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PutGrantResponse.ProtoReflect.Descriptor instead.
+func (*PutGrantResponse) Descriptor() ([]byte, []int) {
+	return file_api_v1_api_proto_rawDescGZIP(), []int{49}
+}
+
 var File_api_v1_api_proto protoreflect.FileDescriptor
 
 const file_api_v1_api_proto_rawDesc = "" +
@@ -2676,13 +3075,38 @@ const file_api_v1_api_proto_rawDesc = "" +
 	"\x05rules\x18\x02 \x03(\v2\f.api.v1.RuleR\x05rules\"A\n" +
 	"\x15DismissRequestRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
-	"\acomment\x18\x02 \x01(\tR\acomment*\x9a\x01\n" +
+	"\acomment\x18\x02 \x01(\tR\acomment\"\x8b\x01\n" +
+	"\x05Grant\x12\x12\n" +
+	"\x04user\x18\x01 \x01(\tR\x04user\x12\x14\n" +
+	"\x05group\x18\x02 \x01(\tR\x05group\x12\x18\n" +
+	"\acluster\x18\x03 \x01(\tR\acluster\x12\x1c\n" +
+	"\tnamespace\x18\x04 \x01(\tR\tnamespace\x12 \n" +
+	"\x04role\x18\x05 \x01(\x0e2\f.api.v1.RoleR\x04role\"\x0f\n" +
+	"\rWhoAmIRequest\"K\n" +
+	"\x0eWhoAmIResponse\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12%\n" +
+	"\x06grants\x18\x02 \x03(\v2\r.api.v1.GrantR\x06grants\"\x13\n" +
+	"\x11ListGrantsRequest\";\n" +
+	"\x12ListGrantsResponse\x12%\n" +
+	"\x06grants\x18\x01 \x03(\v2\r.api.v1.GrantR\x06grants\"h\n" +
+	"\x0fPutGrantRequest\x12#\n" +
+	"\x05grant\x18\x01 \x01(\v2\r.api.v1.GrantR\x05grant\x12\x18\n" +
+	"\acomment\x18\x02 \x01(\tR\acomment\x12\x16\n" +
+	"\x06remove\x18\x03 \x01(\bR\x06remove\"\x12\n" +
+	"\x10PutGrantResponse*\x9a\x01\n" +
 	"\fRequestState\x12\x1d\n" +
 	"\x19REQUEST_STATE_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15REQUEST_STATE_PENDING\x10\x01\x12\x19\n" +
 	"\x15REQUEST_STATE_ALLOWED\x10\x02\x12\x18\n" +
 	"\x14REQUEST_STATE_DENIED\x10\x03\x12\x1b\n" +
-	"\x17REQUEST_STATE_DISMISSED\x10\x042\x95\b\n" +
+	"\x17REQUEST_STATE_DISMISSED\x10\x04*a\n" +
+	"\x04Role\x12\x14\n" +
+	"\x10ROLE_UNSPECIFIED\x10\x00\x12\x0f\n" +
+	"\vROLE_VIEWER\x10\x01\x12\x11\n" +
+	"\rROLE_APPROVER\x10\x02\x12\x0f\n" +
+	"\vROLE_EDITOR\x10\x03\x12\x0e\n" +
+	"\n" +
+	"ROLE_ADMIN\x10\x042\x95\b\n" +
 	"\vRuleService\x12W\n" +
 	"\tListRules\x12\x18.api.v1.ListRulesRequest\x1a\x19.api.v1.ListRulesResponse\"\x15\x82\xd3\xe4\x93\x02\x0f\x12\r/api/v1/rules\x12K\n" +
 	"\aGetRule\x12\x16.api.v1.GetRuleRequest\x1a\f.api.v1.Rule\"\x1a\x82\xd3\xe4\x93\x02\x14\x12\x12/api/v1/rules/{id}\x12O\n" +
@@ -2712,7 +3136,12 @@ const file_api_v1_api_proto_rawDesc = "" +
 	"\n" +
 	"GetRequest\x12\x19.api.v1.GetRequestRequest\x1a\x17.api.v1.ApprovalRequest\"\x1d\x82\xd3\xe4\x93\x02\x17\x12\x15/api/v1/requests/{id}\x12u\n" +
 	"\rDecideRequest\x12\x1c.api.v1.DecideRequestRequest\x1a\x1d.api.v1.DecideRequestResponse\"'\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/v1/requests/{id}/decide\x12r\n" +
-	"\x0eDismissRequest\x12\x1d.api.v1.DismissRequestRequest\x1a\x17.api.v1.ApprovalRequest\"(\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/api/v1/requests/{id}/dismiss2|\n" +
+	"\x0eDismissRequest\x12\x1d.api.v1.DismissRequestRequest\x1a\x17.api.v1.ApprovalRequest\"(\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/api/v1/requests/{id}/dismiss2\x97\x02\n" +
+	"\rAccessService\x12O\n" +
+	"\x06WhoAmI\x12\x15.api.v1.WhoAmIRequest\x1a\x16.api.v1.WhoAmIResponse\"\x16\x82\xd3\xe4\x93\x02\x10\x12\x0e/api/v1/whoami\x12[\n" +
+	"\n" +
+	"ListGrants\x12\x19.api.v1.ListGrantsRequest\x1a\x1a.api.v1.ListGrantsResponse\"\x16\x82\xd3\xe4\x93\x02\x10\x12\x0e/api/v1/grants\x12X\n" +
+	"\bPutGrant\x12\x17.api.v1.PutGrantRequest\x1a\x18.api.v1.PutGrantResponse\"\x19\x82\xd3\xe4\x93\x02\x13:\x01*\x1a\x0e/api/v1/grants2|\n" +
 	"\fAuditService\x12l\n" +
 	"\x10ListAuditEntries\x12\x1f.api.v1.ListAuditEntriesRequest\x1a .api.v1.ListAuditEntriesResponse\"\x15\x82\xd3\xe4\x93\x02\x0f\x12\r/api/v1/auditB%Z#kubeknock/internal/gen/api/v1;apiv1b\x06proto3"
 
@@ -2728,150 +3157,168 @@ func file_api_v1_api_proto_rawDescGZIP() []byte {
 	return file_api_v1_api_proto_rawDescData
 }
 
-var file_api_v1_api_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_api_v1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 43)
+var file_api_v1_api_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_api_v1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 50)
 var file_api_v1_api_proto_goTypes = []any{
 	(RequestState)(0),                 // 0: api.v1.RequestState
-	(*ListRulesRequest)(nil),          // 1: api.v1.ListRulesRequest
-	(*ListRulesResponse)(nil),         // 2: api.v1.ListRulesResponse
-	(*GetRuleRequest)(nil),            // 3: api.v1.GetRuleRequest
-	(*CreateRuleRequest)(nil),         // 4: api.v1.CreateRuleRequest
-	(*UpdateRuleRequest)(nil),         // 5: api.v1.UpdateRuleRequest
-	(*DeleteRuleRequest)(nil),         // 6: api.v1.DeleteRuleRequest
-	(*DeleteRuleResponse)(nil),        // 7: api.v1.DeleteRuleResponse
-	(*ListRuleRevisionsRequest)(nil),  // 8: api.v1.ListRuleRevisionsRequest
-	(*ListRuleRevisionsResponse)(nil), // 9: api.v1.ListRuleRevisionsResponse
-	(*RuleRevision)(nil),              // 10: api.v1.RuleRevision
-	(*RollbackRuleRequest)(nil),       // 11: api.v1.RollbackRuleRequest
-	(*ImportRulesRequest)(nil),        // 12: api.v1.ImportRulesRequest
-	(*ImportRulesResponse)(nil),       // 13: api.v1.ImportRulesResponse
-	(*ExportRulesRequest)(nil),        // 14: api.v1.ExportRulesRequest
-	(*ExportRulesResponse)(nil),       // 15: api.v1.ExportRulesResponse
-	(*ListModesRequest)(nil),          // 16: api.v1.ListModesRequest
-	(*ListModesResponse)(nil),         // 17: api.v1.ListModesResponse
-	(*SetModeRequest)(nil),            // 18: api.v1.SetModeRequest
-	(*SetModeResponse)(nil),           // 19: api.v1.SetModeResponse
-	(*Cluster)(nil),                   // 20: api.v1.Cluster
-	(*ListClustersRequest)(nil),       // 21: api.v1.ListClustersRequest
-	(*ListClustersResponse)(nil),      // 22: api.v1.ListClustersResponse
-	(*PutClusterRequest)(nil),         // 23: api.v1.PutClusterRequest
-	(*DeleteClusterRequest)(nil),      // 24: api.v1.DeleteClusterRequest
-	(*DeleteClusterResponse)(nil),     // 25: api.v1.DeleteClusterResponse
-	(*ListAgentsRequest)(nil),         // 26: api.v1.ListAgentsRequest
-	(*ListAgentsResponse)(nil),        // 27: api.v1.ListAgentsResponse
-	(*Agent)(nil),                     // 28: api.v1.Agent
-	(*RevokeAgentRequest)(nil),        // 29: api.v1.RevokeAgentRequest
-	(*RevokeAgentResponse)(nil),       // 30: api.v1.RevokeAgentResponse
-	(*ListWorkloadsRequest)(nil),      // 31: api.v1.ListWorkloadsRequest
-	(*ListWorkloadsResponse)(nil),     // 32: api.v1.ListWorkloadsResponse
-	(*WorkloadInfo)(nil),              // 33: api.v1.WorkloadInfo
-	(*ListAuditEntriesRequest)(nil),   // 34: api.v1.ListAuditEntriesRequest
-	(*ListAuditEntriesResponse)(nil),  // 35: api.v1.ListAuditEntriesResponse
-	(*AuditEntry)(nil),                // 36: api.v1.AuditEntry
-	(*ApprovalRequest)(nil),           // 37: api.v1.ApprovalRequest
-	(*ListRequestsRequest)(nil),       // 38: api.v1.ListRequestsRequest
-	(*ListRequestsResponse)(nil),      // 39: api.v1.ListRequestsResponse
-	(*GetRequestRequest)(nil),         // 40: api.v1.GetRequestRequest
-	(*DecideRequestRequest)(nil),      // 41: api.v1.DecideRequestRequest
-	(*DecideRequestResponse)(nil),     // 42: api.v1.DecideRequestResponse
-	(*DismissRequestRequest)(nil),     // 43: api.v1.DismissRequestRequest
-	(*Rule)(nil),                      // 44: api.v1.Rule
-	(*timestamppb.Timestamp)(nil),     // 45: google.protobuf.Timestamp
-	(*ModeSetting)(nil),               // 46: api.v1.ModeSetting
-	(*Workload)(nil),                  // 47: api.v1.Workload
-	(Mode)(0),                         // 48: api.v1.Mode
-	(*structpb.Struct)(nil),           // 49: google.protobuf.Struct
-	(Direction)(0),                    // 50: api.v1.Direction
-	(Protocol)(0),                     // 51: api.v1.Protocol
-	(*Peer)(nil),                      // 52: api.v1.Peer
-	(*PeerInfo)(nil),                  // 53: api.v1.PeerInfo
-	(Action)(0),                       // 54: api.v1.Action
-	(*durationpb.Duration)(nil),       // 55: google.protobuf.Duration
+	(Role)(0),                         // 1: api.v1.Role
+	(*ListRulesRequest)(nil),          // 2: api.v1.ListRulesRequest
+	(*ListRulesResponse)(nil),         // 3: api.v1.ListRulesResponse
+	(*GetRuleRequest)(nil),            // 4: api.v1.GetRuleRequest
+	(*CreateRuleRequest)(nil),         // 5: api.v1.CreateRuleRequest
+	(*UpdateRuleRequest)(nil),         // 6: api.v1.UpdateRuleRequest
+	(*DeleteRuleRequest)(nil),         // 7: api.v1.DeleteRuleRequest
+	(*DeleteRuleResponse)(nil),        // 8: api.v1.DeleteRuleResponse
+	(*ListRuleRevisionsRequest)(nil),  // 9: api.v1.ListRuleRevisionsRequest
+	(*ListRuleRevisionsResponse)(nil), // 10: api.v1.ListRuleRevisionsResponse
+	(*RuleRevision)(nil),              // 11: api.v1.RuleRevision
+	(*RollbackRuleRequest)(nil),       // 12: api.v1.RollbackRuleRequest
+	(*ImportRulesRequest)(nil),        // 13: api.v1.ImportRulesRequest
+	(*ImportRulesResponse)(nil),       // 14: api.v1.ImportRulesResponse
+	(*ExportRulesRequest)(nil),        // 15: api.v1.ExportRulesRequest
+	(*ExportRulesResponse)(nil),       // 16: api.v1.ExportRulesResponse
+	(*ListModesRequest)(nil),          // 17: api.v1.ListModesRequest
+	(*ListModesResponse)(nil),         // 18: api.v1.ListModesResponse
+	(*SetModeRequest)(nil),            // 19: api.v1.SetModeRequest
+	(*SetModeResponse)(nil),           // 20: api.v1.SetModeResponse
+	(*Cluster)(nil),                   // 21: api.v1.Cluster
+	(*ListClustersRequest)(nil),       // 22: api.v1.ListClustersRequest
+	(*ListClustersResponse)(nil),      // 23: api.v1.ListClustersResponse
+	(*PutClusterRequest)(nil),         // 24: api.v1.PutClusterRequest
+	(*DeleteClusterRequest)(nil),      // 25: api.v1.DeleteClusterRequest
+	(*DeleteClusterResponse)(nil),     // 26: api.v1.DeleteClusterResponse
+	(*ListAgentsRequest)(nil),         // 27: api.v1.ListAgentsRequest
+	(*ListAgentsResponse)(nil),        // 28: api.v1.ListAgentsResponse
+	(*Agent)(nil),                     // 29: api.v1.Agent
+	(*RevokeAgentRequest)(nil),        // 30: api.v1.RevokeAgentRequest
+	(*RevokeAgentResponse)(nil),       // 31: api.v1.RevokeAgentResponse
+	(*ListWorkloadsRequest)(nil),      // 32: api.v1.ListWorkloadsRequest
+	(*ListWorkloadsResponse)(nil),     // 33: api.v1.ListWorkloadsResponse
+	(*WorkloadInfo)(nil),              // 34: api.v1.WorkloadInfo
+	(*ListAuditEntriesRequest)(nil),   // 35: api.v1.ListAuditEntriesRequest
+	(*ListAuditEntriesResponse)(nil),  // 36: api.v1.ListAuditEntriesResponse
+	(*AuditEntry)(nil),                // 37: api.v1.AuditEntry
+	(*ApprovalRequest)(nil),           // 38: api.v1.ApprovalRequest
+	(*ListRequestsRequest)(nil),       // 39: api.v1.ListRequestsRequest
+	(*ListRequestsResponse)(nil),      // 40: api.v1.ListRequestsResponse
+	(*GetRequestRequest)(nil),         // 41: api.v1.GetRequestRequest
+	(*DecideRequestRequest)(nil),      // 42: api.v1.DecideRequestRequest
+	(*DecideRequestResponse)(nil),     // 43: api.v1.DecideRequestResponse
+	(*DismissRequestRequest)(nil),     // 44: api.v1.DismissRequestRequest
+	(*Grant)(nil),                     // 45: api.v1.Grant
+	(*WhoAmIRequest)(nil),             // 46: api.v1.WhoAmIRequest
+	(*WhoAmIResponse)(nil),            // 47: api.v1.WhoAmIResponse
+	(*ListGrantsRequest)(nil),         // 48: api.v1.ListGrantsRequest
+	(*ListGrantsResponse)(nil),        // 49: api.v1.ListGrantsResponse
+	(*PutGrantRequest)(nil),           // 50: api.v1.PutGrantRequest
+	(*PutGrantResponse)(nil),          // 51: api.v1.PutGrantResponse
+	(*Rule)(nil),                      // 52: api.v1.Rule
+	(*timestamppb.Timestamp)(nil),     // 53: google.protobuf.Timestamp
+	(*ModeSetting)(nil),               // 54: api.v1.ModeSetting
+	(*Workload)(nil),                  // 55: api.v1.Workload
+	(Mode)(0),                         // 56: api.v1.Mode
+	(*structpb.Struct)(nil),           // 57: google.protobuf.Struct
+	(Direction)(0),                    // 58: api.v1.Direction
+	(Protocol)(0),                     // 59: api.v1.Protocol
+	(*Peer)(nil),                      // 60: api.v1.Peer
+	(*PeerInfo)(nil),                  // 61: api.v1.PeerInfo
+	(Action)(0),                       // 62: api.v1.Action
+	(*durationpb.Duration)(nil),       // 63: google.protobuf.Duration
 }
 var file_api_v1_api_proto_depIdxs = []int32{
-	44, // 0: api.v1.ListRulesResponse.rules:type_name -> api.v1.Rule
-	44, // 1: api.v1.CreateRuleRequest.rule:type_name -> api.v1.Rule
-	44, // 2: api.v1.UpdateRuleRequest.rule:type_name -> api.v1.Rule
-	10, // 3: api.v1.ListRuleRevisionsResponse.revisions:type_name -> api.v1.RuleRevision
-	45, // 4: api.v1.RuleRevision.at:type_name -> google.protobuf.Timestamp
-	44, // 5: api.v1.RuleRevision.before:type_name -> api.v1.Rule
-	44, // 6: api.v1.RuleRevision.after:type_name -> api.v1.Rule
-	46, // 7: api.v1.ListModesResponse.modes:type_name -> api.v1.ModeSetting
-	46, // 8: api.v1.SetModeRequest.mode:type_name -> api.v1.ModeSetting
-	20, // 9: api.v1.ListClustersResponse.clusters:type_name -> api.v1.Cluster
-	20, // 10: api.v1.PutClusterRequest.cluster:type_name -> api.v1.Cluster
-	28, // 11: api.v1.ListAgentsResponse.agents:type_name -> api.v1.Agent
-	45, // 12: api.v1.Agent.last_seen:type_name -> google.protobuf.Timestamp
-	33, // 13: api.v1.ListWorkloadsResponse.workloads:type_name -> api.v1.WorkloadInfo
-	47, // 14: api.v1.WorkloadInfo.workload:type_name -> api.v1.Workload
-	48, // 15: api.v1.WorkloadInfo.mode:type_name -> api.v1.Mode
-	36, // 16: api.v1.ListAuditEntriesResponse.entries:type_name -> api.v1.AuditEntry
-	45, // 17: api.v1.AuditEntry.at:type_name -> google.protobuf.Timestamp
-	49, // 18: api.v1.AuditEntry.detail:type_name -> google.protobuf.Struct
-	47, // 19: api.v1.ApprovalRequest.workload:type_name -> api.v1.Workload
-	50, // 20: api.v1.ApprovalRequest.direction:type_name -> api.v1.Direction
-	51, // 21: api.v1.ApprovalRequest.protocol:type_name -> api.v1.Protocol
-	52, // 22: api.v1.ApprovalRequest.peer:type_name -> api.v1.Peer
-	53, // 23: api.v1.ApprovalRequest.last_peer:type_name -> api.v1.PeerInfo
-	45, // 24: api.v1.ApprovalRequest.first_seen:type_name -> google.protobuf.Timestamp
-	45, // 25: api.v1.ApprovalRequest.last_seen:type_name -> google.protobuf.Timestamp
+	52, // 0: api.v1.ListRulesResponse.rules:type_name -> api.v1.Rule
+	52, // 1: api.v1.CreateRuleRequest.rule:type_name -> api.v1.Rule
+	52, // 2: api.v1.UpdateRuleRequest.rule:type_name -> api.v1.Rule
+	11, // 3: api.v1.ListRuleRevisionsResponse.revisions:type_name -> api.v1.RuleRevision
+	53, // 4: api.v1.RuleRevision.at:type_name -> google.protobuf.Timestamp
+	52, // 5: api.v1.RuleRevision.before:type_name -> api.v1.Rule
+	52, // 6: api.v1.RuleRevision.after:type_name -> api.v1.Rule
+	54, // 7: api.v1.ListModesResponse.modes:type_name -> api.v1.ModeSetting
+	54, // 8: api.v1.SetModeRequest.mode:type_name -> api.v1.ModeSetting
+	21, // 9: api.v1.ListClustersResponse.clusters:type_name -> api.v1.Cluster
+	21, // 10: api.v1.PutClusterRequest.cluster:type_name -> api.v1.Cluster
+	29, // 11: api.v1.ListAgentsResponse.agents:type_name -> api.v1.Agent
+	53, // 12: api.v1.Agent.last_seen:type_name -> google.protobuf.Timestamp
+	34, // 13: api.v1.ListWorkloadsResponse.workloads:type_name -> api.v1.WorkloadInfo
+	55, // 14: api.v1.WorkloadInfo.workload:type_name -> api.v1.Workload
+	56, // 15: api.v1.WorkloadInfo.mode:type_name -> api.v1.Mode
+	37, // 16: api.v1.ListAuditEntriesResponse.entries:type_name -> api.v1.AuditEntry
+	53, // 17: api.v1.AuditEntry.at:type_name -> google.protobuf.Timestamp
+	57, // 18: api.v1.AuditEntry.detail:type_name -> google.protobuf.Struct
+	55, // 19: api.v1.ApprovalRequest.workload:type_name -> api.v1.Workload
+	58, // 20: api.v1.ApprovalRequest.direction:type_name -> api.v1.Direction
+	59, // 21: api.v1.ApprovalRequest.protocol:type_name -> api.v1.Protocol
+	60, // 22: api.v1.ApprovalRequest.peer:type_name -> api.v1.Peer
+	61, // 23: api.v1.ApprovalRequest.last_peer:type_name -> api.v1.PeerInfo
+	53, // 24: api.v1.ApprovalRequest.first_seen:type_name -> google.protobuf.Timestamp
+	53, // 25: api.v1.ApprovalRequest.last_seen:type_name -> google.protobuf.Timestamp
 	0,  // 26: api.v1.ApprovalRequest.state:type_name -> api.v1.RequestState
-	45, // 27: api.v1.ApprovalRequest.decided_at:type_name -> google.protobuf.Timestamp
+	53, // 27: api.v1.ApprovalRequest.decided_at:type_name -> google.protobuf.Timestamp
 	0,  // 28: api.v1.ListRequestsRequest.state:type_name -> api.v1.RequestState
-	37, // 29: api.v1.ListRequestsResponse.requests:type_name -> api.v1.ApprovalRequest
-	54, // 30: api.v1.DecideRequestRequest.action:type_name -> api.v1.Action
-	55, // 31: api.v1.DecideRequestRequest.period:type_name -> google.protobuf.Duration
-	37, // 32: api.v1.DecideRequestResponse.request:type_name -> api.v1.ApprovalRequest
-	44, // 33: api.v1.DecideRequestResponse.rules:type_name -> api.v1.Rule
-	1,  // 34: api.v1.RuleService.ListRules:input_type -> api.v1.ListRulesRequest
-	3,  // 35: api.v1.RuleService.GetRule:input_type -> api.v1.GetRuleRequest
-	4,  // 36: api.v1.RuleService.CreateRule:input_type -> api.v1.CreateRuleRequest
-	5,  // 37: api.v1.RuleService.UpdateRule:input_type -> api.v1.UpdateRuleRequest
-	6,  // 38: api.v1.RuleService.DeleteRule:input_type -> api.v1.DeleteRuleRequest
-	8,  // 39: api.v1.RuleService.ListRuleRevisions:input_type -> api.v1.ListRuleRevisionsRequest
-	11, // 40: api.v1.RuleService.RollbackRule:input_type -> api.v1.RollbackRuleRequest
-	12, // 41: api.v1.RuleService.ImportRules:input_type -> api.v1.ImportRulesRequest
-	14, // 42: api.v1.RuleService.ExportRules:input_type -> api.v1.ExportRulesRequest
-	16, // 43: api.v1.RuleService.ListModes:input_type -> api.v1.ListModesRequest
-	18, // 44: api.v1.RuleService.SetMode:input_type -> api.v1.SetModeRequest
-	21, // 45: api.v1.ClusterService.ListClusters:input_type -> api.v1.ListClustersRequest
-	23, // 46: api.v1.ClusterService.PutCluster:input_type -> api.v1.PutClusterRequest
-	24, // 47: api.v1.ClusterService.DeleteCluster:input_type -> api.v1.DeleteClusterRequest
-	26, // 48: api.v1.ClusterService.ListAgents:input_type -> api.v1.ListAgentsRequest
-	29, // 49: api.v1.ClusterService.RevokeAgent:input_type -> api.v1.RevokeAgentRequest
-	31, // 50: api.v1.ClusterService.ListWorkloads:input_type -> api.v1.ListWorkloadsRequest
-	38, // 51: api.v1.ApprovalService.ListRequests:input_type -> api.v1.ListRequestsRequest
-	40, // 52: api.v1.ApprovalService.GetRequest:input_type -> api.v1.GetRequestRequest
-	41, // 53: api.v1.ApprovalService.DecideRequest:input_type -> api.v1.DecideRequestRequest
-	43, // 54: api.v1.ApprovalService.DismissRequest:input_type -> api.v1.DismissRequestRequest
-	34, // 55: api.v1.AuditService.ListAuditEntries:input_type -> api.v1.ListAuditEntriesRequest
-	2,  // 56: api.v1.RuleService.ListRules:output_type -> api.v1.ListRulesResponse
-	44, // 57: api.v1.RuleService.GetRule:output_type -> api.v1.Rule
-	44, // 58: api.v1.RuleService.CreateRule:output_type -> api.v1.Rule
-	44, // 59: api.v1.RuleService.UpdateRule:output_type -> api.v1.Rule
-	7,  // 60: api.v1.RuleService.DeleteRule:output_type -> api.v1.DeleteRuleResponse
-	9,  // 61: api.v1.RuleService.ListRuleRevisions:output_type -> api.v1.ListRuleRevisionsResponse
-	44, // 62: api.v1.RuleService.RollbackRule:output_type -> api.v1.Rule
-	13, // 63: api.v1.RuleService.ImportRules:output_type -> api.v1.ImportRulesResponse
-	15, // 64: api.v1.RuleService.ExportRules:output_type -> api.v1.ExportRulesResponse
-	17, // 65: api.v1.RuleService.ListModes:output_type -> api.v1.ListModesResponse
-	19, // 66: api.v1.RuleService.SetMode:output_type -> api.v1.SetModeResponse
-	22, // 67: api.v1.ClusterService.ListClusters:output_type -> api.v1.ListClustersResponse
-	20, // 68: api.v1.ClusterService.PutCluster:output_type -> api.v1.Cluster
-	25, // 69: api.v1.ClusterService.DeleteCluster:output_type -> api.v1.DeleteClusterResponse
-	27, // 70: api.v1.ClusterService.ListAgents:output_type -> api.v1.ListAgentsResponse
-	30, // 71: api.v1.ClusterService.RevokeAgent:output_type -> api.v1.RevokeAgentResponse
-	32, // 72: api.v1.ClusterService.ListWorkloads:output_type -> api.v1.ListWorkloadsResponse
-	39, // 73: api.v1.ApprovalService.ListRequests:output_type -> api.v1.ListRequestsResponse
-	37, // 74: api.v1.ApprovalService.GetRequest:output_type -> api.v1.ApprovalRequest
-	42, // 75: api.v1.ApprovalService.DecideRequest:output_type -> api.v1.DecideRequestResponse
-	37, // 76: api.v1.ApprovalService.DismissRequest:output_type -> api.v1.ApprovalRequest
-	35, // 77: api.v1.AuditService.ListAuditEntries:output_type -> api.v1.ListAuditEntriesResponse
-	56, // [56:78] is the sub-list for method output_type
-	34, // [34:56] is the sub-list for method input_type
-	34, // [34:34] is the sub-list for extension type_name
-	34, // [34:34] is the sub-list for extension extendee
-	0,  // [0:34] is the sub-list for field type_name
+	38, // 29: api.v1.ListRequestsResponse.requests:type_name -> api.v1.ApprovalRequest
+	62, // 30: api.v1.DecideRequestRequest.action:type_name -> api.v1.Action
+	63, // 31: api.v1.DecideRequestRequest.period:type_name -> google.protobuf.Duration
+	38, // 32: api.v1.DecideRequestResponse.request:type_name -> api.v1.ApprovalRequest
+	52, // 33: api.v1.DecideRequestResponse.rules:type_name -> api.v1.Rule
+	1,  // 34: api.v1.Grant.role:type_name -> api.v1.Role
+	45, // 35: api.v1.WhoAmIResponse.grants:type_name -> api.v1.Grant
+	45, // 36: api.v1.ListGrantsResponse.grants:type_name -> api.v1.Grant
+	45, // 37: api.v1.PutGrantRequest.grant:type_name -> api.v1.Grant
+	2,  // 38: api.v1.RuleService.ListRules:input_type -> api.v1.ListRulesRequest
+	4,  // 39: api.v1.RuleService.GetRule:input_type -> api.v1.GetRuleRequest
+	5,  // 40: api.v1.RuleService.CreateRule:input_type -> api.v1.CreateRuleRequest
+	6,  // 41: api.v1.RuleService.UpdateRule:input_type -> api.v1.UpdateRuleRequest
+	7,  // 42: api.v1.RuleService.DeleteRule:input_type -> api.v1.DeleteRuleRequest
+	9,  // 43: api.v1.RuleService.ListRuleRevisions:input_type -> api.v1.ListRuleRevisionsRequest
+	12, // 44: api.v1.RuleService.RollbackRule:input_type -> api.v1.RollbackRuleRequest
+	13, // 45: api.v1.RuleService.ImportRules:input_type -> api.v1.ImportRulesRequest
+	15, // 46: api.v1.RuleService.ExportRules:input_type -> api.v1.ExportRulesRequest
+	17, // 47: api.v1.RuleService.ListModes:input_type -> api.v1.ListModesRequest
+	19, // 48: api.v1.RuleService.SetMode:input_type -> api.v1.SetModeRequest
+	22, // 49: api.v1.ClusterService.ListClusters:input_type -> api.v1.ListClustersRequest
+	24, // 50: api.v1.ClusterService.PutCluster:input_type -> api.v1.PutClusterRequest
+	25, // 51: api.v1.ClusterService.DeleteCluster:input_type -> api.v1.DeleteClusterRequest
+	27, // 52: api.v1.ClusterService.ListAgents:input_type -> api.v1.ListAgentsRequest
+	30, // 53: api.v1.ClusterService.RevokeAgent:input_type -> api.v1.RevokeAgentRequest
+	32, // 54: api.v1.ClusterService.ListWorkloads:input_type -> api.v1.ListWorkloadsRequest
+	39, // 55: api.v1.ApprovalService.ListRequests:input_type -> api.v1.ListRequestsRequest
+	41, // 56: api.v1.ApprovalService.GetRequest:input_type -> api.v1.GetRequestRequest
+	42, // 57: api.v1.ApprovalService.DecideRequest:input_type -> api.v1.DecideRequestRequest
+	44, // 58: api.v1.ApprovalService.DismissRequest:input_type -> api.v1.DismissRequestRequest
+	46, // 59: api.v1.AccessService.WhoAmI:input_type -> api.v1.WhoAmIRequest
+	48, // 60: api.v1.AccessService.ListGrants:input_type -> api.v1.ListGrantsRequest
+	50, // 61: api.v1.AccessService.PutGrant:input_type -> api.v1.PutGrantRequest
+	35, // 62: api.v1.AuditService.ListAuditEntries:input_type -> api.v1.ListAuditEntriesRequest
+	3,  // 63: api.v1.RuleService.ListRules:output_type -> api.v1.ListRulesResponse
+	52, // 64: api.v1.RuleService.GetRule:output_type -> api.v1.Rule
+	52, // 65: api.v1.RuleService.CreateRule:output_type -> api.v1.Rule
+	52, // 66: api.v1.RuleService.UpdateRule:output_type -> api.v1.Rule
+	8,  // 67: api.v1.RuleService.DeleteRule:output_type -> api.v1.DeleteRuleResponse
+	10, // 68: api.v1.RuleService.ListRuleRevisions:output_type -> api.v1.ListRuleRevisionsResponse
+	52, // 69: api.v1.RuleService.RollbackRule:output_type -> api.v1.Rule
+	14, // 70: api.v1.RuleService.ImportRules:output_type -> api.v1.ImportRulesResponse
+	16, // 71: api.v1.RuleService.ExportRules:output_type -> api.v1.ExportRulesResponse
+	18, // 72: api.v1.RuleService.ListModes:output_type -> api.v1.ListModesResponse
+	20, // 73: api.v1.RuleService.SetMode:output_type -> api.v1.SetModeResponse
+	23, // 74: api.v1.ClusterService.ListClusters:output_type -> api.v1.ListClustersResponse
+	21, // 75: api.v1.ClusterService.PutCluster:output_type -> api.v1.Cluster
+	26, // 76: api.v1.ClusterService.DeleteCluster:output_type -> api.v1.DeleteClusterResponse
+	28, // 77: api.v1.ClusterService.ListAgents:output_type -> api.v1.ListAgentsResponse
+	31, // 78: api.v1.ClusterService.RevokeAgent:output_type -> api.v1.RevokeAgentResponse
+	33, // 79: api.v1.ClusterService.ListWorkloads:output_type -> api.v1.ListWorkloadsResponse
+	40, // 80: api.v1.ApprovalService.ListRequests:output_type -> api.v1.ListRequestsResponse
+	38, // 81: api.v1.ApprovalService.GetRequest:output_type -> api.v1.ApprovalRequest
+	43, // 82: api.v1.ApprovalService.DecideRequest:output_type -> api.v1.DecideRequestResponse
+	38, // 83: api.v1.ApprovalService.DismissRequest:output_type -> api.v1.ApprovalRequest
+	47, // 84: api.v1.AccessService.WhoAmI:output_type -> api.v1.WhoAmIResponse
+	49, // 85: api.v1.AccessService.ListGrants:output_type -> api.v1.ListGrantsResponse
+	51, // 86: api.v1.AccessService.PutGrant:output_type -> api.v1.PutGrantResponse
+	36, // 87: api.v1.AuditService.ListAuditEntries:output_type -> api.v1.ListAuditEntriesResponse
+	63, // [63:88] is the sub-list for method output_type
+	38, // [38:63] is the sub-list for method input_type
+	38, // [38:38] is the sub-list for extension type_name
+	38, // [38:38] is the sub-list for extension extendee
+	0,  // [0:38] is the sub-list for field type_name
 }
 
 func init() { file_api_v1_api_proto_init() }
@@ -2885,10 +3332,10 @@ func file_api_v1_api_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_v1_api_proto_rawDesc), len(file_api_v1_api_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   43,
+			NumEnums:      2,
+			NumMessages:   50,
 			NumExtensions: 0,
-			NumServices:   4,
+			NumServices:   5,
 		},
 		GoTypes:           file_api_v1_api_proto_goTypes,
 		DependencyIndexes: file_api_v1_api_proto_depIdxs,

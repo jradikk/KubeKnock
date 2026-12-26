@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"kubeknock/internal/access"
 	"kubeknock/internal/convert"
 	apiv1 "kubeknock/internal/gen/api/v1"
 	"kubeknock/internal/hold"
@@ -223,9 +224,27 @@ func (r *requestRow) conn() (*rules.Conn, error) {
 	return convert.Conn(r.Direction, r.Protocol, r.Port, r.LastPeer)
 }
 
-// Requests returns the requests in a state, those with the latest attempts first.
-func (s *Store) Requests(ctx context.Context, cluster string, state apiv1.RequestState, limit int) (out []*apiv1.ApprovalRequest, npending int, err error) {
-	rows, err := s.db.Query(ctx, "SELECT "+requestColumns+" FROM requests WHERE ($1 = '' OR cluster = $1) AND state = $2 ORDER BY last_seen DESC, id LIMIT $3", cluster, int16(state), limit)
+// visible limits a query to the places of some grants. nil means everything.
+const visible = "($%d::text[] IS NULL OR EXISTS (SELECT FROM unnest($%d::text[], $%d::text[]) AS g(c, n) WHERE g.c IN ('', cluster) AND g.n IN ('', namespace)))"
+
+func places(gs []access.Grant) (clusters, namespaces []string) {
+	if gs == nil {
+		return nil, nil
+	}
+	clusters, namespaces = []string{}, []string{}
+	for _, g := range gs {
+		if g.Role >= access.Viewer {
+			clusters, namespaces = append(clusters, g.Cluster), append(namespaces, g.Namespace)
+		}
+	}
+	return clusters, namespaces
+}
+
+// Requests returns the requests in a state, those with the latest attempts first,
+// that somebody with these grants may see. nil means all.
+func (s *Store) Requests(ctx context.Context, grants []access.Grant, cluster string, state apiv1.RequestState, limit int) (out []*apiv1.ApprovalRequest, npending int, err error) {
+	cs, ns := places(grants)
+	rows, err := s.db.Query(ctx, "SELECT "+requestColumns+" FROM requests WHERE ($1 = '' OR cluster = $1) AND state = $2 AND "+fmt.Sprintf(visible, 4, 4, 5)+" ORDER BY last_seen DESC, id LIMIT $3", cluster, int16(state), limit, cs, ns)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -236,7 +255,7 @@ func (s *Store) Requests(ctx context.Context, cluster string, state apiv1.Reques
 	for _, r := range list {
 		out = append(out, r.ApprovalRequest)
 	}
-	return out, npending, s.db.QueryRow(ctx, "SELECT count(*) FROM requests WHERE state = 1 AND ($1 = '' OR cluster = $1)", cluster).Scan(&npending)
+	return out, npending, s.db.QueryRow(ctx, "SELECT count(*) FROM requests WHERE state = 1 AND ($1 = '' OR cluster = $1) AND "+fmt.Sprintf(visible, 2, 2, 3), cluster, cs, ns).Scan(&npending)
 }
 
 func getRequest(ctx context.Context, q querier, id, lock string) (*requestRow, error) {
@@ -312,6 +331,8 @@ type Decision struct {
 	Action    apiv1.Action
 	ExpiresAt time.Time // zero: never
 	BothSides bool
+	// May is asked for every rule before it is made. nil allows all.
+	May func(*apiv1.Scope) error
 }
 
 // Decide creates the rule for a request, which closes it and every other request
@@ -347,6 +368,11 @@ func (s *Store) Decide(ctx context.Context, by Actor, id string, d Decision) (ou
 			r.Action, r.Reason = d.Action, by.Reason
 			if !d.ExpiresAt.IsZero() {
 				r.ExpiresAt = timestamppb.New(d.ExpiresAt.Truncate(time.Microsecond))
+			}
+			if d.May != nil {
+				if err := d.May(r.Scope); err != nil {
+					return err
+				}
 			}
 			n, err := create(ctx, tx, by, r)
 			if err != nil {

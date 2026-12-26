@@ -38,7 +38,7 @@ func testRequests(t *testing.T, a, b *Store) {
 	}
 	list := func(state apiv1.RequestState) map[string]*apiv1.ApprovalRequest {
 		t.Helper()
-		l, _, err := b.Requests(ctx, cluster, state, 1000)
+		l, _, err := b.Requests(ctx, nil, cluster, state, 1000)
 		ok(err)
 		m := map[string]*apiv1.ApprovalRequest{}
 		for _, r := range l {
@@ -208,7 +208,7 @@ func testRuleAndRequestTogether(t *testing.T, a, b *Store) {
 		})
 		wg.Wait()
 	}
-	l, _, err := a.Requests(ctx, "requests", isPending, 1000)
+	l, _, err := a.Requests(ctx, nil, "requests", isPending, 1000)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -20,9 +20,9 @@ import (
 // Audience is what the tokens of agents and controllers must be issued for.
 const Audience = "kubeknock-server"
 
-// access is what the server needs to decide who may connect. It is replaced as a
+// accessState is what the server needs to decide who may connect. It is replaced as a
 // whole.
-type access struct {
+type accessState struct {
 	clusters map[string]*identity.Cluster
 	revoked  map[string]time.Time
 }
@@ -31,13 +31,13 @@ type access struct {
 type Access struct {
 	st     *store.Store
 	domain string
-	cur    atomic.Pointer[access]
+	cur    atomic.Pointer[accessState]
 }
 
 // NewAccess returns an Access that refuses everybody until the first Reload.
 func NewAccess(st *store.Store, trustDomain string) *Access {
 	a := &Access{st: st, domain: trustDomain}
-	a.cur.Store(&access{})
+	a.cur.Store(&accessState{})
 	return a
 }
 
@@ -47,7 +47,7 @@ func (a *Access) Reload(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	n := &access{clusters: map[string]*identity.Cluster{}}
+	n := &accessState{clusters: map[string]*identity.Cluster{}}
 	if n.revoked, err = a.st.Revocations(ctx); err != nil {
 		return err
 	}

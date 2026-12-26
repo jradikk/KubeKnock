@@ -9,6 +9,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"kubeknock/internal/access"
 	"kubeknock/internal/convert"
 	agentv1 "kubeknock/internal/gen/agent/v1"
 	apiv1 "kubeknock/internal/gen/api/v1"
@@ -73,11 +74,28 @@ func (a *API) ListRequests(ctx context.Context, q *apiv1.ListRequestsRequest) (*
 	if q.Limit == 0 {
 		q.Limit = 200
 	}
-	list, n, err := a.Store.Requests(ctx, q.Cluster, q.State, int(min(q.Limit, maxRequests)))
+	list, n, err := a.Store.Requests(ctx, places(ctx), q.Cluster, q.State, int(min(q.Limit, maxRequests)))
 	if err != nil {
 		return nil, fail(err)
 	}
 	return &apiv1.ListRequestsResponse{Requests: list, Pending: uint32(n)}, fail(a.markGone(ctx, list...))
+}
+
+// places returns the grants of the caller. It is never nil, which would mean all.
+func places(ctx context.Context) []access.Grant {
+	return append([]access.Grant{}, principalFrom(ctx).Grants...)
+}
+
+// request returns a request if the caller has the role for its workload.
+func (a *API) request(ctx context.Context, id string, role access.Role) (*apiv1.ApprovalRequest, error) {
+	r, err := a.Store.Request(ctx, id)
+	if err != nil {
+		return nil, fail(err)
+	}
+	if !principalFrom(ctx).Can(access.Viewer, r.Cluster, r.Namespace) {
+		return nil, fail(store.ErrNotFound)
+	}
+	return r, need(ctx, role, r.Cluster, r.Namespace)
 }
 
 // markGone sets workload_gone for requests whose workload has no pods.
@@ -102,9 +120,9 @@ func (a *API) markGone(ctx context.Context, list ...*apiv1.ApprovalRequest) erro
 
 // GetRequest implements ApprovalService.
 func (a *API) GetRequest(ctx context.Context, q *apiv1.GetRequestRequest) (*apiv1.ApprovalRequest, error) {
-	r, err := a.Store.Request(ctx, q.Id)
+	r, err := a.request(ctx, q.Id, access.Viewer)
 	if err != nil {
-		return nil, fail(err)
+		return nil, err
 	}
 	return r, fail(a.markGone(ctx, r))
 }
@@ -115,7 +133,11 @@ func (a *API) DecideRequest(ctx context.Context, q *apiv1.DecideRequestRequest) 
 	if err != nil {
 		return nil, err
 	}
-	d := store.Decision{Action: q.Action, BothSides: q.BothSides}
+	if _, err := a.request(ctx, q.Id, access.Approver); err != nil {
+		return nil, err
+	}
+	// The rule for the other side may belong to a namespace of somebody else.
+	d := store.Decision{Action: q.Action, BothSides: q.BothSides, May: func(s *apiv1.Scope) error { return needScope(ctx, access.Approver, s) }}
 	if q.Action != apiv1.Action_ACTION_ALLOW && q.Action != apiv1.Action_ACTION_DENY {
 		return nil, invalid("the action must be allow or deny")
 	}
@@ -147,9 +169,76 @@ func (a *API) DismissRequest(ctx context.Context, q *apiv1.DismissRequestRequest
 	if err != nil {
 		return nil, err
 	}
+	if _, err := a.request(ctx, q.Id, access.Approver); err != nil {
+		return nil, err
+	}
 	r, err := a.Store.Dismiss(ctx, by, q.Id)
 	if err != nil {
 		return nil, fail(err)
 	}
 	return r, fail(a.markGone(ctx, r))
+}
+
+func fromGrant(kind, subject string, g access.Grant) *apiv1.Grant {
+	out := &apiv1.Grant{Cluster: g.Cluster, Namespace: g.Namespace, Role: apiv1.Role(g.Role)}
+	switch kind {
+	case "user":
+		out.User = subject
+	case "group":
+		out.Group = subject
+	}
+	return out
+}
+
+// WhoAmI implements AccessService.
+func (a *API) WhoAmI(ctx context.Context, _ *apiv1.WhoAmIRequest) (*apiv1.WhoAmIResponse, error) {
+	p := principalFrom(ctx)
+	out := &apiv1.WhoAmIResponse{Name: p.Name}
+	for _, g := range p.Grants {
+		out.Grants = append(out.Grants, fromGrant("", "", g))
+	}
+	return out, nil
+}
+
+// ListGrants implements AccessService.
+func (a *API) ListGrants(ctx context.Context, _ *apiv1.ListGrantsRequest) (*apiv1.ListGrantsResponse, error) {
+	l, err := a.Store.Grants(ctx)
+	if err != nil {
+		return nil, fail(err)
+	}
+	out := &apiv1.ListGrantsResponse{}
+	for _, g := range l {
+		if principalFrom(ctx).Can(access.Admin, g.Cluster, g.Namespace) {
+			out.Grants = append(out.Grants, fromGrant(g.Kind, g.Subject, g.Grant))
+		}
+	}
+	return out, nil
+}
+
+// PutGrant implements AccessService.
+func (a *API) PutGrant(ctx context.Context, q *apiv1.PutGrantRequest) (*apiv1.PutGrantResponse, error) {
+	by, err := actor(ctx, "api", q.Comment)
+	if err != nil {
+		return nil, err
+	}
+	g := q.Grant
+	if err := need(ctx, access.Admin, g.GetCluster(), g.GetNamespace()); err != nil {
+		return nil, err
+	}
+	if (g.GetUser() == "") == (g.GetGroup() == "") {
+		return nil, invalid("a grant needs either a user or a group")
+	}
+	if g.GetUser() == BootstrapName {
+		return nil, invalid("the bootstrap admin cannot be changed here")
+	}
+	if q.Remove {
+		g.Role = apiv1.Role_ROLE_UNSPECIFIED
+	} else if g.Role < apiv1.Role_ROLE_VIEWER || g.Role > apiv1.Role_ROLE_ADMIN {
+		return nil, invalid("unknown role")
+	}
+	n := &store.Grant{Kind: "user", Subject: g.User, Grant: access.Grant{Role: access.Role(g.Role), Cluster: g.Cluster, Namespace: g.Namespace}}
+	if g.Group != "" {
+		n.Kind, n.Subject = "group", g.Group
+	}
+	return &apiv1.PutGrantResponse{}, fail(a.Store.PutGrant(ctx, by, n))
 }

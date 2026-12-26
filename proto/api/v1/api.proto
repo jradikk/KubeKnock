@@ -99,6 +99,20 @@ service ApprovalService {
   }
 }
 
+// AccessService shows and changes who may do what.
+service AccessService {
+  rpc WhoAmI(WhoAmIRequest) returns (WhoAmIResponse) {
+    option (google.api.http) = {get: "/api/v1/whoami"};
+  }
+  rpc ListGrants(ListGrantsRequest) returns (ListGrantsResponse) {
+    option (google.api.http) = {get: "/api/v1/grants"};
+  }
+  // Sets or removes the role for a place. Only an administrator of that place can.
+  rpc PutGrant(PutGrantRequest) returns (PutGrantResponse) {
+    option (google.api.http) = {put: "/api/v1/grants" body: "*"};
+  }
+}
+
 service AuditService {
   rpc ListAuditEntries(ListAuditEntriesRequest) returns (ListAuditEntriesResponse) {
     option (google.api.http) = {get: "/api/v1/audit"};
@@ -329,3 +343,37 @@ message DismissRequestRequest {
   string id = 1;
   string comment = 2;
 }
+
+enum Role {
+  ROLE_UNSPECIFIED = 0;
+  ROLE_VIEWER = 1;
+  ROLE_APPROVER = 2;
+  ROLE_EDITOR = 3;
+  ROLE_ADMIN = 4;
+}
+message Grant {
+  // One of these two, as the identity provider names them.
+  string user = 1;
+  string group = 2;
+  // Empty means all.
+  string cluster = 3;
+  string namespace = 4;
+  Role role = 5;
+}
+message WhoAmIRequest {}
+message WhoAmIResponse {
+  string name = 1;
+  // What applies to the caller, without saying through which group.
+  repeated Grant grants = 2;
+}
+message ListGrantsRequest {}
+message ListGrantsResponse {
+  repeated Grant grants = 1;
+}
+message PutGrantRequest {
+  Grant grant = 1;
+  string comment = 2;
+  // Remove the grant. Its role is ignored.
+  bool remove = 3;
+}
+message PutGrantResponse {}
