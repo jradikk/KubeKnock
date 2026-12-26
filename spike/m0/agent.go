@@ -113,6 +113,14 @@ func jlog(kv ...any) {
 	logMu.Unlock()
 }
 
+// other drops transport protocols that rules cannot describe. ICMP stays open.
+func other(string) string {
+	if !guard {
+		return ""
+	}
+	return "meta l4proto != { tcp, udp, icmp, icmpv6 } counter drop"
+}
+
 func ruleset(extra string) string {
 	return `
 table inet kubeknock {}
@@ -130,6 +138,7 @@ table inet kubeknock {
     ct mark and 0x30000000 == 0x20000000 meta l4proto tcp reject with tcp reset
     ct mark and 0x30000000 == 0x20000000 reject with icmpx admin-prohibited
     ct state new meta l4proto { tcp, udp } counter name q_out queue num 100-103
+    ` + other("output") + `
   }
   chain input {
     type filter hook input priority 0; policy accept;
@@ -139,6 +148,7 @@ table inet kubeknock {
     ct mark and 0x30000000 == 0x20000000 meta l4proto tcp reject with tcp reset
     ct mark and 0x30000000 == 0x20000000 reject with icmpx admin-prohibited
     ct state new meta l4proto { tcp, udp } counter name q_in queue num 104-107
+    ` + other("input") + `
   }
 }
 `

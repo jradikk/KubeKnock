@@ -3,7 +3,7 @@
 # Raw output goes to docs/m0/<profile>/<check>.txt
 source "$(dirname "$0")/../../hack/lib.sh"
 PROFILE=$1; shift; require_profile "$PROFILE"; assert_owned "$PROFILE"
-KC=$(kubeconfig_for "$PROFILE"); OUT="$ROOT/docs/m0/$PROFILE"; mkdir -p "$OUT"
+KC=$(kubeconfig_for "$PROFILE"); OUT="${M0_OUT:-$ROOT/docs/m0/$PROFILE}"; mkdir -p "$OUT"
 M0="$ROOT/bin/m0"; RUN="$STATE/$PROFILE/m0"; mkdir -p "$RUN"
 k()   { kubectl --kubeconfig "$KC" -n m0 "$@"; }
 c()   { k exec client -c client -- /m0/m0 "$@"; }
@@ -110,19 +110,23 @@ forge() { # check 3: a packet mark must not count as a verdict. Ports: 7300 deni
 }
 inbound() { # checks 1 and 2 for the input hook of the server pod
   local s; s=$(svc)
-  start_agent "$RUN/inbound.log" -netns "$(ns server server)" -hold 7020,7005
+  start_agent "$RUN/inbound.log" -netns "$(ns server server)" -hold 7020,7005,7100
   c connect -addr "$s:7020" >"$RUN/i20.txt" & local p1=$!
-  c stream -addr "$s:8080" -for 24s >"$RUN/istream.txt" & local p2=$!
+  c connect -addr "$s:7100" >"$RUN/i100.txt" & local p4=$!
+  c stream -addr "$s:8080" -for 105s >"$RUN/istream.txt" & local p2=$!
   c connect -addr "$s:7005" -timeout 3s >"$RUN/i5a.txt"; c connect -addr "$s:7005" >"$RUN/i5b.txt" & local p3=$!
-  sleep 4; ctl allow 7005 >"$RUN/ictl.txt"; wait $p3; sleep 13; ctl allow 7020 >>"$RUN/ictl.txt"; wait $p1 $p2
+  sleep 4; ctl allow 7005 >"$RUN/ictl.txt"; wait $p3; sleep 13; ctl allow 7020 >>"$RUN/ictl.txt"; wait $p1
+  sleep 80; ctl allow 7100 >>"$RUN/ictl.txt"; wait $p4 $p2
   section "held for 20 s at the destination, then allowed"; cat "$RUN/i20.txt"
+  section "held for 100 s at the destination, then allowed"; cat "$RUN/i100.txt"
   section "app gives up, retry is held, then allowed"; cat "$RUN/i5a.txt" "$RUN/i5b.txt"
   section "packets released per decision"; cat "$RUN/ictl.txt"
   section "other inbound flows meanwhile"; cat "$RUN/istream.txt"
-  section "what the agent saw"; grep -E '"hold"|decided' "$RUN/inbound.log" | jq -c '{t,ev,hook,flow,act,ctinfo,held_s,verdict}'
+  section "what the agent saw"; grep '"hold"' "$RUN/inbound.log" | jq -c '{t,hook,flow,act}'
   section "source address of readiness probes"; grep '"packet"' "$RUN/inbound.log" | grep ':8080"' | jq -r .flow | sed 's/:[0-9]*->/ -> /' | sort | uniq -c
   stop_agent
 }
+
 stale() { # what happens when a SYN is released after its socket has closed
   local s; s=$(svc)
   start_agent "$RUN/stale.log" -netns "$(ns client client)" -hold 7200 -no-giveup
@@ -131,7 +135,7 @@ stale() { # what happens when a SYN is released after its socket has closed
   sleep 2; echo "socket is gone; releasing the SYN anyway: $(ctl allow 7200)"
   wait $p || true
   section "wire, at the server"; cat "$RUN/stale-dump.txt"
-  section "server application"; k logs server --since=15s | grep -v udp || echo "saw nothing"
+  section "server application"; k logs server --since=15s | grep "from $(podip client)" | grep -v udp || echo "saw nothing"
   section "agent"; grep -E 'gone|decided' "$RUN/stale.log"
   stop_agent
 }
@@ -246,6 +250,18 @@ listener() { # who owns the socket that will receive an inbound packet to :15008
   echo "ztunnel cgroup id: $(stat -c %i "/sys/fs/cgroup/$(zt_cgroup)")"
   section "sock_diag lookup of 15008 in the server pod's namespace"
   sudo nsenter -t "$(pid server server)" -n ss -ltnpe 'sport = :15008 or sport = :8080'
+}
+
+protos() { # protocols that the TCP and UDP rules do not cover
+  local ip; ip=$(podip server)
+  try() {
+    sudo nsenter -t "$(pid server server)" -n timeout 4 tcpdump -nni eth0 -l "src host $(podip client) and (ip proto 132 or ip proto 136 or ip proto 253)" >"$RUN/protos.txt" 2>/dev/null & local p=$!
+    sleep 1; for h in sctp udplite raw253; do c rawsend -to "$ip:7300" -how $h || true; done; wait $p || true
+    echo "arrived at the server:"; grep IP "$RUN/protos.txt" || echo "  nothing"
+  }
+  start_agent "$RUN/protos1.log" -netns "$(ns client client)" -deny 7300; section "reference ruleset from SPEC 5.1"; try; stop_agent; sleep 1
+  start_agent "$RUN/protos2.log" -netns "$(ns client client)" -deny 7300 -guard; section "with other protocols dropped"; try
+  section "ICMP still works"; k exec client -- ping -c1 -W2 "$ip" | tail -2; stop_agent
 }
 
 all() { for t in "$@"; do log "$PROFILE: $t"; { echo "# $t on $PROFILE, $(date -Is), kernel $(uname -r)"; $t; } 2>&1 | tee "$OUT/$t.txt"; done; }

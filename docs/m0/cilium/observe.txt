@@ -1,2 +1,21 @@
-# observe on cilium, 2026-12-26T09:16:54+00:00, kernel 7.0.0-28-generic
-./spike/m0/run.sh: line 226: z: unbound variable
+# observe on cilium, 2026-12-26T09:20:59+00:00, kernel 7.0.0-28-generic
+client app cgroup id: 42903
+server app cgroup id: 43105
+client is 10.42.0.57, server is 10.42.0.175
+09:21:00.658 connecting to 10.43.101.57:8080
+09:21:00.658 CONNECTED after 0.000s local=10.42.0.57:47978
+09:21:00.659 REPLY after 0.001s: "you are 10.42.0.57:47978" err=<nil>
+09:21:03.782 connecting to 10.43.101.57:8080
+09:21:03.782 CONNECTED after 0.000s local=10.42.0.57:33407
+09:21:03.783 REPLY after 0.000s: "you are 10.42.0.57:33407" err=<nil>
+
+### seen in the client pod
+{"q":101,"hook":"output","flow":"tcp 10.42.0.57:47978->10.42.0.175:8080","pktmark":"0x0","ctmark":"0x0","uid":0,"sock_cgroup":42903,"in":0,"out":148}
+{"q":102,"hook":"output","flow":"udp 10.42.0.57:33407->10.42.0.175:8080","pktmark":"0x0","ctmark":"0x0","uid":0,"sock_cgroup":42903,"in":0,"out":148}
+
+### seen in the server pod
+{"q":104,"hook":"input","flow":"tcp 10.42.0.87:55984->10.42.0.175:8080","pktmark":"0x0","ctmark":"0x0","uid":null,"sock_cgroup":null,"in":150,"out":0}
+{"q":105,"hook":"input","flow":"tcp 10.42.0.57:47978->10.42.0.175:8080","pktmark":"0x0","ctmark":"0x0","uid":null,"sock_cgroup":null,"in":150,"out":0}
+{"q":104,"hook":"input","flow":"tcp 10.42.0.87:55986->10.42.0.175:8080","pktmark":"0x0","ctmark":"0x0","uid":null,"sock_cgroup":null,"in":150,"out":0}
+{"q":106,"hook":"input","flow":"udp 10.42.0.57:33407->10.42.0.175:8080","pktmark":"0x0","ctmark":"0x0","uid":null,"sock_cgroup":null,"in":150,"out":0}
+{"q":104,"hook":"input","flow":"tcp 10.42.0.87:55992->10.42.0.175:8080","pktmark":"0x0","ctmark":"0x0","uid":null,"sock_cgroup":null,"in":150,"out":0}

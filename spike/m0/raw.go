@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -21,7 +22,7 @@ import (
 func rawsendMain(args []string) {
 	fs := flag.NewFlagSet("rawsend", flag.ExitOnError)
 	to := fs.String("to", "", "ip:port")
-	how := fs.String("how", "inet", "inet, packet, packet-bypass or xdp")
+	how := fs.String("how", "inet", "inet, packet, packet-bypass, xdp, sctp, udplite or raw253")
 	msg := fs.String("msg", "smuggled", "payload")
 	fs.Parse(args)
 	dst := netip.MustParseAddrPort(*to)
@@ -35,7 +36,30 @@ func rawsendMain(args []string) {
 		}
 	}
 	ip := udp4(src, dst, uint16(20000+rand.IntN(40000)), []byte(*msg))
+	proto := map[string]int{"sctp": 132, "udplite": 136, "raw253": 253}[*how]
 	report := func(err error) { fmt.Printf("%-14s send result: %v\n", *how, err) }
+	if *how == "sctp" || *how == "udplite" {
+		// These need no capability at all.
+		t := map[string]int{"sctp": unix.SOCK_STREAM, "udplite": unix.SOCK_DGRAM}[*how]
+		fd, err := unix.Socket(unix.AF_INET, t|unix.SOCK_NONBLOCK, proto)
+		if err != nil {
+			report(fmt.Errorf("socket: %w", err))
+			return
+		}
+		err = unix.Connect(fd, &unix.SockaddrInet4{Port: int(dst.Port()), Addr: dst.Addr().As4()})
+		if *how == "udplite" && err == nil {
+			_, err = unix.Write(fd, []byte(*msg))
+		}
+		report(err)
+		time.Sleep(200 * time.Millisecond)
+		return
+	}
+	if *how == "raw253" {
+		fd, err := unix.Socket(unix.AF_INET, unix.SOCK_RAW, proto)
+		check(err)
+		report(unix.Sendto(fd, []byte(*msg), 0, &unix.SockaddrInet4{Addr: dst.Addr().As4()}))
+		return
+	}
 	if *how == "inet" {
 		fd, err := unix.Socket(unix.AF_INET, unix.SOCK_RAW, unix.IPPROTO_RAW)
 		check(err)
