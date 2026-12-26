@@ -3,7 +3,9 @@ PROFILE ?= flannel
 SHELL := /bin/bash
 export PATH := $(CURDIR)/.tools/bin:$(CURDIR)/.tools/go/bin:$(PATH)
 
-.PHONY: help setup-host tools check-host cluster-up cluster-down spike
+VERSION ?= dev
+
+.PHONY: help setup-host tools check-host cluster-up cluster-down test lint generate images deploy e2e spike
 help: ## List the targets
 	@grep -hE '^[a-z0-9-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/' | expand -t 18
 setup-host: ## Install OS packages and add swap
@@ -16,5 +18,20 @@ cluster-up: tools ## Create the test cluster for PROFILE
 	@hack/cluster.sh up $(PROFILE)
 cluster-down: ## Remove the test cluster for PROFILE
 	@hack/cluster.sh down $(PROFILE)
+test: tools ## Run the unit tests
+	go vet ./cmd/... ./internal/...
+	go test ./cmd/... ./internal/...
+lint: tools ## Check scripts, chart and test code
+	shellcheck -S warning -e SC1091,SC2024,SC2148,SC2164 hack/*.sh
+	helm lint charts/agent --set cluster.name=lint
+	go vet -tags e2e ./test/e2e
+generate: tools ## Regenerate the code from proto/
+	@hack/generate.sh
+images: tools ## Build the images for arm64 and amd64 into .state/images
+	@VERSION=$(VERSION) hack/images.sh
+deploy: images ## Build the images and install the product into the cluster for PROFILE
+	@hack/deploy.sh $(PROFILE)
+e2e: ## Run the end-to-end tests against the installed product
+	@hack/e2e.sh $(PROFILE)
 spike: tools ## Build the M0 spike
 	CGO_ENABLED=0 go build -o bin/m0 ./spike/m0

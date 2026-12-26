@@ -1,0 +1,20 @@
+# Names of the external test servers, in the cluster's own DNS. k3s loads this
+# ConfigMap into CoreDNS.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-custom
+  namespace: kube-system
+data:
+  ext.server: |
+    ext.test:53 {
+      errors
+      hosts {
+        198.18.0.3 api.ext.test
+        fd6b:6e6f:2::3 api.ext.test
+        198.18.0.2 other.ext.test
+        fd6b:6e6f:2::2 other.ext.test
+        198.18.0.2 a.wild.ext.test
+        fd6b:6e6f:2::2 a.wild.ext.test
+      }
+    }

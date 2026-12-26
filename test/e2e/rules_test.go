@@ -1,0 +1,216 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestMain(m *testing.M) {
+	if profile == "" || root == "" || os.Getenv("KUBECONFIG") == "" {
+		fmt.Println("run this through hack/e2e.sh")
+		os.Exit(1)
+	}
+	os.Exit(m.Run())
+}
+
+const (
+	open   = true
+	closed = false
+)
+
+// expect checks one connection. A denied one must fail at once, never hang.
+func expect(t *testing.T, pod, network, to string, want bool) {
+	t.Helper()
+	r := dial(t, pod, network, to)[0]
+	if (r.Kind == "ok") != want {
+		t.Errorf("%s -> %s %s: %+v, want allowed %v", pod, network, to, r, want)
+	}
+	if !want && r.MS > 1500 {
+		t.Errorf("%s -> %s %s: denied only after %.0f ms (%s)", pod, network, to, r.MS, r.Kind)
+	}
+}
+
+func families(t *testing.T, fn func(t *testing.T, six bool, n string)) {
+	for _, six := range []bool{false, true} {
+		n := "4"
+		if six {
+			n = "6"
+		}
+		t.Run("ipv"+n, func(t *testing.T) { t.Parallel(); fn(t, six, n) })
+	}
+}
+
+func ext(n int, six bool) string {
+	return map[bool][]string{false: {"", ext1v4, ext2v4}, true: {"", ext1v6, ext2v6}}[six][n]
+}
+
+func TestPermissiveOnlyObserves(t *testing.T) {
+	families(t, func(t *testing.T, six bool, n string) {
+		web := addr(t, "peers", "app=web", six)
+		for _, to := range []string{join(web, 8080), join(clusterIP(t, "peers", "web", six), 80), join(ext(1, six), 8080)} {
+			expect(t, "peers/client", "tcp"+n, to, open)
+		}
+		expect(t, "peers/client", "udp"+n, join(web, 8053), open)
+		waitEvent(t, "observed", func(e *event) bool {
+			return e.Dst.IP == ext(1, six) && e.ActionID == 3 && e.DispositionID == 17 && strings.Contains(e.raw, "peers/Pod/client") && strings.Contains(e.raw, "would_be_verdict")
+		})
+	})
+}
+
+func TestRules(t *testing.T) {
+	families(t, func(t *testing.T, six bool, n string) {
+		web, other, vip := addr(t, "peers", "app=web", six), addr(t, "peers", "app=other", six), clusterIP(t, "peers", "web", six)
+		gated := addr(t, "gated", "app=server", six)
+		for _, c := range []struct {
+			client, network, to string
+			want                bool
+		}{
+			{"none", "tcp", join(web, 8080), closed},
+			{"none", "tcp", join(vip, 80), closed},
+			{"none", "tcp", join(ext(1, six), 8080), closed},
+			{"none", "udp", join(web, 8053), closed},
+			{"none", "udp", join(ext(1, six), 8053), closed},
+			{"service", "tcp", join(vip, 80), open},
+			{"service", "tcp", join(vip, 90), closed},
+			{"service", "tcp", join(web, 8080), open}, // a pod behind the Service on its target port
+			{"service", "tcp", join(other, 8080), closed},
+			{"workload", "tcp", join(web, 8080), open},
+			{"workload", "tcp", join(web, 9090), closed},
+			{"workload", "tcp", join(other, 8080), closed},
+			{"namespace", "tcp", join(other, 9090), open},
+			{"namespace", "tcp", join(gated, 8080), closed},
+			{"cidr", "tcp", join(ext(1, six), 8080), open},
+			{"cidr", "tcp", join(ext(2, six), 8080), closed},
+			{"denied", "tcp", join(ext(1, six), 8080), closed}, // deny beats allow
+			{"denied", "tcp", join(ext(2, six), 8080), open},
+			{"udp", "udp", join(web, 8053), open},
+			{"udp", "tcp", join(web, 8080), closed},
+			{"expired", "tcp", join(ext(1, six), 8080), closed},
+			// Both sides are checked: the destination has the last word.
+			{"to-gated", "tcp", join(gated, 8080), open},
+			{"to-gated", "udp", join(gated, 8053), open},
+			{"to-gated", "tcp", join(gated, 9090), closed},
+			{"not-to-gated", "tcp", join(gated, 8080), closed},
+		} {
+			t.Run(c.client+"_"+c.network+"_"+c.to, func(t *testing.T) { t.Parallel(); expect(t, "strict/c-"+c.client, c.network+n, c.to, c.want) })
+		}
+	})
+}
+
+func TestHostnames(t *testing.T) {
+	families(t, func(t *testing.T, six bool, n string) {
+		// The address is known only through DNS, so it must not work before.
+		expect(t, "strict/c-hostname", "tcp"+n, join(ext(1, six), 8080), closed)
+		expect(t, "strict/c-hostname", "tcp"+n, "api.ext.test:8080", open)
+		expect(t, "strict/c-hostname", "tcp"+n, "other.ext.test:8080", closed)
+		expect(t, "strict/c-wildcard", "tcp"+n, "a.wild.ext.test:8080", open)
+		expect(t, "strict/c-wildcard", "tcp"+n, "api.ext.test:8080", closed)
+		waitEvent(t, "with the host name", func(e *event) bool {
+			return e.Dst.IP == ext(2, six) && e.ActionID == 1 && strings.Contains(e.raw, "api.ext.test") && e.Rule != nil && e.Rule.Name == "hostname"
+		})
+	})
+}
+
+func TestDeniedNeverArrives(t *testing.T) {
+	if log := kubectl(t, "-n", "gated", "logs", "server"); strings.Contains(log, "tcp 9090") {
+		t.Errorf("a denied connection reached the server:\n%s", log)
+	}
+	waitEvent(t, "denied at the source", func(e *event) bool {
+		return e.ActionID == 2 && e.DispositionID == 2 && strings.Contains(e.raw, "strict/Pod/c-none")
+	})
+	waitEvent(t, "denied at the destination", func(e *event) bool {
+		return e.ActionID == 2 && strings.Contains(e.raw, "gated/Pod/server") && strings.Contains(e.raw, "Inbound")
+	})
+}
+
+func TestProbesNeedNoRules(t *testing.T) {
+	restarts := func() string {
+		return kubectl(t, "-n", "gated", "get", "pod", "probed", "-o", "jsonpath={.status.conditions[?(@.type=='Ready')].status} {.status.containerStatuses[0].restartCount}")
+	}
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(time.Second) {
+		if s := restarts(); s != "True 0" {
+			t.Fatal("ready and restarts: ", s)
+		}
+	}
+	// The exemption is for the node's probes only, not for the port.
+	expect(t, "peers/client", "tcp4", join(addr(t, "gated", "app=probed", false), 8081), closed)
+	expect(t, "peers/client", "tcp4", join(addr(t, "gated", "app=probed", false), 8080), closed)
+}
+
+// TestFirstPacket connects from the first instruction of new pods.
+func TestFirstPacket(t *testing.T) {
+	const n = 8
+	var y strings.Builder
+	for i := range n {
+		fmt.Fprintf(&y, `---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: first-%d
+  namespace: strict
+  labels:
+    app: first
+spec:
+  terminationGracePeriodSeconds: 0
+  containers:
+    - name: tool
+      image: kubeknock-tool:dev
+      imagePullPolicy: Never
+      args: ["serve", "--first", "%s:8080"]
+`, i, ext1v4)
+	}
+	apply(t, y.String())
+	defer kubectl(t, "-n", "strict", "delete", "pod", "-l", "app=first", "--wait=false")
+	kubectl(t, "-n", "strict", "wait", "pod", "-l", "app=first", "--for=condition=Ready", "--timeout=90s")
+	for i := range n {
+		name := fmt.Sprintf("first-%d", i)
+		eventually(t, 10*time.Second, name+" reports", func() bool { return strings.Contains(kubectl(t, "-n", "strict", "logs", name), "first ") })
+		if log := kubectl(t, "-n", "strict", "logs", name); strings.Contains(log, `"kind":"ok"`) {
+			t.Errorf("%s was not protected from the start: %s", name, log)
+		}
+	}
+}
+
+func TestRuleChanges(t *testing.T) {
+	base := baseRules(t)
+	to := join(ext1v4, 8080)
+	allow := base + `---
+apiVersion: kubeknock.io/v1alpha1
+kind: ConnectionRule
+metadata:
+  name: temporary
+spec:
+  scope:
+    namespace: strict
+    workload:
+      kind: Pod
+      name: c-none
+  direction: egress
+  peer:
+    cidr: 198.18.0.0/24
+  action: allow
+  expiresAt: "%s"
+`
+	defer setRules(t, base, "rules loaded")
+	until := time.Now().Add(45 * time.Second).UTC()
+	setRules(t, fmt.Sprintf(allow, until.Format(time.RFC3339)), "rules loaded")
+	if time.Now().After(until.Add(-5 * time.Second)) {
+		t.Fatal("the cluster took too long to deliver the rules, so this proves nothing")
+	}
+	expect(t, "strict/c-none", "tcp4", to, open)
+
+	setRules(t, "kind: Nonsense", "the old ones stay in force")
+	if v := metric(t, "kubeknock_agent_rules_valid"); v != "0" {
+		t.Errorf("rules_valid is %q", v)
+	}
+	expect(t, "strict/c-service", "tcp4", join(clusterIP(t, "peers", "web", false), 80), open)
+	expect(t, "strict/c-cidr", "tcp4", join(ext2v4, 8080), closed)
+
+	time.Sleep(time.Until(until) + 1500*time.Millisecond)
+	expect(t, "strict/c-none", "tcp4", to, closed) // expired
+}

@@ -53,6 +53,14 @@ const (
 
 func socketPath() string { return "/run/" + product.Slug() + "/cni.sock" }
 
+// detachedMark tells the agent to leave the node alone. It outlives a restart of
+// the node, because only the person who detached can say when to end it.
+func detachedMark() string { return hostRoot + "/var/lib/" + product.Slug() + "/detached" }
+
+func detached() bool { _, err := os.Stat(detachedMark()); return err == nil }
+
+var errDetached = errors.New("detached on request")
+
 type env struct{ node, namespace, daemonSet string }
 
 func readEnv() (e env, err error) {
@@ -96,6 +104,9 @@ func run(ctx context.Context, path string) error {
 	e, err := readEnv()
 	if err != nil {
 		return err
+	}
+	if detached() {
+		return idle(ctx, c.Metrics.Address)
 	}
 	// Enforcing with rules that cannot be read would be a guess. The rules that are
 	// already in the pods stay in place while we fail.
@@ -177,6 +188,18 @@ func run(ctx context.Context, path string) error {
 	healthy := func() bool { return time.Since(time.Unix(lastPass.Load(), 0)) < stuckAfter }
 	start("metrics", func() error { return serveHTTP(ctx, c.Metrics.Address, m, healthy) })
 	start("events", func() error { return events.run(ctx, log, c.Logging.AggregationInterval.Duration) })
+	start("detach", func() error {
+		for t := time.NewTicker(time.Second); ; {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-t.C:
+				if detached() {
+					return errDetached
+				}
+			}
+		}
+	})
 	uninstalled := watchUninstall(ctx, client, e)
 	ready := make(chan struct{})
 	start("inventory", func() error { return src.Run(ctx, func() { close(ready) }) })
@@ -201,19 +224,61 @@ func run(ctx context.Context, path string) error {
 	}
 	<-ctx.Done()
 	wg.Wait()
-	detachAll := uninstalled()
-	slog.Info("stopping", "uninstall", detachAll)
+	uninstall := uninstalled()
+	detachAll := uninstall || errors.Is(context.Cause(ctx), errDetached)
+	slog.Info("stopping", "uninstall", uninstall, "detach", detachAll)
 	err = mgr.Stop(detachAll)
 	if detachAll {
 		cctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		err = errors.Join(err, cleanNode(cctx, rt, att, inst))
 	}
+	if uninstall {
+		err = errors.Join(err, os.RemoveAll(filepath.Dir(detachedMark())))
+	}
 	events.close(log)
 	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
 		err = errors.Join(cause, err)
 	}
 	return err
+}
+
+// idle does nothing but say so, until somebody runs "attach".
+func idle(ctx context.Context, addr string) error {
+	const msg = "this node is NOT protected: it was detached on request; run \"agent attach\" to protect it again"
+	slog.Error(msg)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	m := newMetrics()
+	m.detached.Set(1)
+	errc := make(chan error, 1)
+	go func() { errc <- serveHTTP(ctx, addr, m, func() bool { return true }) }()
+	poll, remind := time.NewTicker(time.Second), time.NewTicker(10*time.Minute)
+	defer poll.Stop()
+	defer remind.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case err := <-errc:
+			return err
+		case <-remind.C:
+			slog.Error(msg)
+		case <-poll.C:
+			if !detached() {
+				slog.Info("attached again; restarting")
+				return nil
+			}
+		}
+	}
+}
+
+func attach() error {
+	if err := os.Remove(detachedMark()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	slog.Warn("the agent protects this node again")
+	return nil
 }
 
 // detach is the break-glass command. It works without the API and the server.
@@ -236,6 +301,14 @@ func detach(ctx context.Context, path string) error {
 		slog.Warn("the CNI entry stays", "error", err)
 	}
 	slog.Warn("removing all rules from this node on request")
+	// First tell a running agent, or it would restore what we remove.
+	if err := os.MkdirAll(filepath.Dir(detachedMark()), 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(detachedMark(), nil, 0o600); err != nil {
+		return err
+	}
+	time.Sleep(2 * time.Second)
 	return cleanNode(ctx, rt, att, inst)
 }
 

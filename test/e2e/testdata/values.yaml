@@ -1,0 +1,10 @@
+# Settings of the end-to-end tests.
+cluster:
+  name: e2e
+image:
+  repository: docker.io/library/kubeknock-agent
+  tag: dev
+  pullPolicy: Never
+logging:
+  level: all
+  aggregationInterval: 5s

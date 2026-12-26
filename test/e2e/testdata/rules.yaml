@@ -1,0 +1,255 @@
+# Rules of the end-to-end tests. Every client in "strict" has one kind of rule.
+---
+apiVersion: kubeknock.io/v1alpha1
+kind: ModeSetting
+metadata:
+  name: strict
+spec:
+  namespace: strict
+  mode: restrictive
+---
+apiVersion: kubeknock.io/v1alpha1
+kind: ModeSetting
+metadata:
+  name: gated
+spec:
+  namespace: gated
+  mode: restrictive
+---
+apiVersion: kubeknock.io/v1alpha1
+kind: ConnectionRule
+metadata:
+  name: service
+spec:
+  scope:
+    namespace: strict
+    workload:
+      kind: Pod
+      name: c-service
+  direction: egress
+  peer:
+    service:
+      namespace: peers
+      name: web
+  ports:
+    - protocol: TCP
+      port: 80
+    - protocol: TCP
+      port: 8080
+  action: allow
+---
+apiVersion: kubeknock.io/v1alpha1
+kind: ConnectionRule
+metadata:
+  name: workload
+spec:
+  scope:
+    namespace: strict
+    workload:
+      kind: Pod
+      name: c-workload
+  direction: egress
+  peer:
+    workload:
+      namespace: peers
+      kind: Deployment
+      name: web
+  ports:
+    - protocol: TCP
+      port: 8080
+  action: allow
+---
+apiVersion: kubeknock.io/v1alpha1
+kind: ConnectionRule
+metadata:
+  name: namespace
+spec:
+  scope:
+    namespace: strict
+    workload:
+      kind: Pod
+      name: c-namespace
+  direction: egress
+  peer:
+    namespace: peers
+  action: allow
+---
+apiVersion: kubeknock.io/v1alpha1
+kind: ConnectionRule
+metadata:
+  name: cidr4
+spec:
+  scope:
+    namespace: strict
+    workload:
+      kind: Pod
+      name: c-cidr
+  direction: egress
+  peer:
+    cidr: 198.18.0.2/32
+  action: allow
+---
+apiVersion: kubeknock.io/v1alpha1
+kind: ConnectionRule
+metadata:
+  name: cidr6
+spec:
+  scope:
+    namespace: strict
+    workload:
+      kind: Pod
+      name: c-cidr
+  direction: egress
+  peer:
+    cidr: fd6b:6e6f:2::2/128
+  action: allow
+---
+apiVersion: kubeknock.io/v1alpha1
+kind: ConnectionRule
+metadata:
+  name: hostname
+spec:
+  scope:
+    namespace: strict
+    workload:
+      kind: Pod
+      name: c-hostname
+  direction: egress
+  peer:
+    hostname: api.ext.test
+  action: allow
+---
+apiVersion: kubeknock.io/v1alpha1
+kind: ConnectionRule
+metadata:
+  name: wildcard
+spec:
+  scope:
+    namespace: strict
+    workload:
+      kind: Pod
+      name: c-wildcard
+  direction: egress
+  peer:
+    hostname: "*.wild.ext.test"
+  action: allow
+---
+apiVersion: kubeknock.io/v1alpha1
+kind: ConnectionRule
+metadata:
+  name: allow-any
+spec:
+  scope:
+    namespace: strict
+    workload:
+      kind: Pod
+      name: c-denied
+  direction: egress
+  peer:
+    any: true
+  action: allow
+---
+apiVersion: kubeknock.io/v1alpha1
+kind: ConnectionRule
+metadata:
+  name: deny-one
+spec:
+  scope:
+    namespace: strict
+    workload:
+      kind: Pod
+      name: c-denied
+  direction: egress
+  peer:
+    cidr: 198.18.0.2/32
+  action: deny
+---
+apiVersion: kubeknock.io/v1alpha1
+kind: ConnectionRule
+metadata:
+  name: udp
+spec:
+  scope:
+    namespace: strict
+    workload:
+      kind: Pod
+      name: c-udp
+  direction: egress
+  peer:
+    workload:
+      namespace: peers
+      kind: Deployment
+      name: web
+  ports:
+    - protocol: UDP
+      port: 8053
+  action: allow
+---
+apiVersion: kubeknock.io/v1alpha1
+kind: ConnectionRule
+metadata:
+  name: expired
+spec:
+  scope:
+    namespace: strict
+    workload:
+      kind: Pod
+      name: c-expired
+  direction: egress
+  peer:
+    any: true
+  action: allow
+  expiresAt: "2020-01-01T00:00:00Z"
+---
+apiVersion: kubeknock.io/v1alpha1
+kind: ConnectionRule
+metadata:
+  name: to-gated
+spec:
+  scope:
+    namespace: strict
+    workload:
+      kind: Pod
+      name: c-to-gated
+  direction: egress
+  peer:
+    namespace: gated
+  action: allow
+---
+apiVersion: kubeknock.io/v1alpha1
+kind: ConnectionRule
+metadata:
+  name: not-to-gated
+spec:
+  scope:
+    namespace: strict
+    workload:
+      kind: Pod
+      name: c-not-to-gated
+  direction: egress
+  peer:
+    namespace: gated
+  action: allow
+---
+apiVersion: kubeknock.io/v1alpha1
+kind: ConnectionRule
+metadata:
+  name: gate-in
+spec:
+  scope:
+    namespace: gated
+    workload:
+      kind: Pod
+      name: server
+  direction: ingress
+  peer:
+    workload:
+      namespace: strict
+      kind: Pod
+      name: c-to-gated
+  ports:
+    - protocol: TCP
+      port: 8080
+    - protocol: UDP
+      port: 8053
+  action: allow

@@ -18,13 +18,13 @@ import (
 )
 
 type metrics struct {
-	reg                       *prometheus.Registry
-	decisions                 *prometheus.CounterVec
-	latency                   prometheus.Histogram
-	pods                      *prometheus.GaugeVec
-	tampered, late            prometheus.Gauge
-	installed, valid, ruleNum prometheus.Gauge
-	dropped                   prometheus.Counter
+	reg                                 *prometheus.Registry
+	decisions                           *prometheus.CounterVec
+	latency                             prometheus.Histogram
+	pods                                *prometheus.GaugeVec
+	tampered, late                      prometheus.Gauge
+	installed, valid, ruleNum, detached prometheus.Gauge
+	dropped                             prometheus.Counter
 }
 
 func newMetrics() *metrics {
@@ -41,8 +41,9 @@ func newMetrics() *metrics {
 		installed: g("cni_installed", "1 if the CNI plugin is installed."),
 		valid:     g("rules_valid", "1 if the last change of the rules was accepted."),
 		ruleNum:   g("rules", "Rules in force, for all workloads."),
+		detached:  g("detached", "1 if somebody detached this node on purpose."),
 		dropped:   prometheus.NewCounter(prometheus.CounterOpts{Namespace: ns, Name: "events_dropped_total", Help: "Log events lost because the output was too slow."})}
-	m.reg.MustRegister(m.decisions, m.latency, m.pods, m.tampered, m.late, m.installed, m.valid, m.ruleNum, m.dropped, collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	m.reg.MustRegister(m.decisions, m.latency, m.pods, m.tampered, m.late, m.installed, m.valid, m.ruleNum, m.detached, m.dropped, collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }
 

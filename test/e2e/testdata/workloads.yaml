@@ -1,0 +1,447 @@
+# Workloads of the end-to-end tests.
+#   peers    not enforced: servers and an unrestricted client
+#   strict   restrictive: one client per kind of rule
+#   gated    restrictive: servers with ingress rules, and health probes
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: peers
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: strict
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gated
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: peers
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      terminationGracePeriodSeconds: 0
+      automountServiceAccountToken: false
+      containers:
+        - name: tool
+          image: kubeknock-tool:dev
+          imagePullPolicy: Never
+          args: ["serve", "--tcp", "8080,9090", "--udp", "8053"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: peers
+spec:
+  ipFamilyPolicy: RequireDualStack
+  selector:
+    app: web
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80
+      targetPort: 8080
+    - name: admin
+      protocol: TCP
+      port: 90
+      targetPort: 9090
+    - name: dgram
+      protocol: UDP
+      port: 53
+      targetPort: 8053
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: other
+  namespace: peers
+  labels:
+    app: other
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: tool
+      image: kubeknock-tool:dev
+      imagePullPolicy: Never
+      args: ["serve", "--tcp", "8080,9090", "--udp", "8053"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client
+  namespace: peers
+  labels:
+    app: client
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: tool
+      image: kubeknock-tool:dev
+      imagePullPolicy: Never
+      args: ["serve", "--tcp", "8080,9090", "--udp", "8053"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: c-none
+  namespace: strict
+  labels:
+    app: c-none
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: tool
+      image: kubeknock-tool:dev
+      imagePullPolicy: Never
+      args: ["serve"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: c-service
+  namespace: strict
+  labels:
+    app: c-service
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: tool
+      image: kubeknock-tool:dev
+      imagePullPolicy: Never
+      args: ["serve"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: c-workload
+  namespace: strict
+  labels:
+    app: c-workload
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: tool
+      image: kubeknock-tool:dev
+      imagePullPolicy: Never
+      args: ["serve"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: c-namespace
+  namespace: strict
+  labels:
+    app: c-namespace
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: tool
+      image: kubeknock-tool:dev
+      imagePullPolicy: Never
+      args: ["serve"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: c-cidr
+  namespace: strict
+  labels:
+    app: c-cidr
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: tool
+      image: kubeknock-tool:dev
+      imagePullPolicy: Never
+      args: ["serve"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: c-hostname
+  namespace: strict
+  labels:
+    app: c-hostname
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: tool
+      image: kubeknock-tool:dev
+      imagePullPolicy: Never
+      args: ["serve"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: c-wildcard
+  namespace: strict
+  labels:
+    app: c-wildcard
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: tool
+      image: kubeknock-tool:dev
+      imagePullPolicy: Never
+      args: ["serve"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: c-denied
+  namespace: strict
+  labels:
+    app: c-denied
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: tool
+      image: kubeknock-tool:dev
+      imagePullPolicy: Never
+      args: ["serve"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: c-udp
+  namespace: strict
+  labels:
+    app: c-udp
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: tool
+      image: kubeknock-tool:dev
+      imagePullPolicy: Never
+      args: ["serve"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: c-expired
+  namespace: strict
+  labels:
+    app: c-expired
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: tool
+      image: kubeknock-tool:dev
+      imagePullPolicy: Never
+      args: ["serve"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: c-to-gated
+  namespace: strict
+  labels:
+    app: c-to-gated
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: tool
+      image: kubeknock-tool:dev
+      imagePullPolicy: Never
+      args: ["serve"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: c-not-to-gated
+  namespace: strict
+  labels:
+    app: c-not-to-gated
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: tool
+      image: kubeknock-tool:dev
+      imagePullPolicy: Never
+      args: ["serve"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: attacker
+  namespace: strict
+  labels:
+    app: attacker
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: tool
+      image: kubeknock-tool:dev
+      imagePullPolicy: Never
+      args: ["serve"]
+      securityContext:
+        runAsUser: 0
+        capabilities:
+          drop: [ALL]
+          add: [NET_ADMIN, NET_RAW, BPF]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: attacker
+  namespace: peers
+  labels:
+    app: attacker
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: tool
+      image: kubeknock-tool:dev
+      imagePullPolicy: Never
+      args: ["serve"]
+      securityContext:
+        runAsUser: 0
+        capabilities:
+          drop: [ALL]
+          add: [NET_ADMIN, NET_RAW, BPF]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: server
+  namespace: gated
+  labels:
+    app: server
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: tool
+      image: kubeknock-tool:dev
+      imagePullPolicy: Never
+      args: ["serve", "--tcp", "8080,9090", "--udp", "8053"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: probed
+  namespace: gated
+  labels:
+    app: probed
+spec:
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  containers:
+    - name: tool
+      image: kubeknock-tool:dev
+      imagePullPolicy: Never
+      args: ["serve", "--tcp", "8080,9090", "--http", "8081"]
+      startupProbe:
+        tcpSocket:
+          port: 8080
+        periodSeconds: 1
+        failureThreshold: 60
+      readinessProbe:
+        httpGet:
+          path: /
+          port: 8081
+        periodSeconds: 1
+        failureThreshold: 2
+      livenessProbe:
+        tcpSocket:
+          port: 8080
+        periodSeconds: 2
+        failureThreshold: 3
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]

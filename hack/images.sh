@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Build the binaries and images. arm64 is what the tests use; amd64 is only built.
+source "$(dirname "$0")/lib.sh"
+cd "$ROOT" || exit 1
+export CGO_ENABLED=0 GOFLAGS=-p=2
+mkdir -p "$STATE/images"
+for arch in arm64 amd64; do
+  mkdir -p "bin/linux-$arch"
+  for c in agent:cmd/agent cni:cmd/cni tool:test/tool; do
+    GOARCH=$arch nice -n 10 go build -trimpath -ldflags "-s -w -X kubeknock/internal/product.Version=${VERSION:-dev}" -o "bin/linux-$arch/${c%%:*}" "./${c#*:}"
+  done
+  for i in agent tool; do
+    out="$STATE/images/$i.tar"; [ $arch = arm64 ] || out="$STATE/images/$i-$arch.tar"
+    docker buildx build -q --platform "linux/$arch" --provenance=false --target "$i" -t "kubeknock-$i:dev" --output "type=docker,dest=$out" .
+  done
+done
+# external.sh runs the test server directly on this machine.
+cp "bin/linux-$(go env GOARCH)/tool" bin/tool
+log "images are in $STATE/images"

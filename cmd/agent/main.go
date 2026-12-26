@@ -18,7 +18,9 @@ import (
 const usage = `usage:
   agent run --config FILE        protect the pods of this node
   agent detach --all [--config FILE]
-                                 remove all rules from this node, without the server
+                                 remove all rules from this node, without the server,
+                                 and keep it that way until "attach"
+  agent attach                   undo detach
   agent version`
 
 func main() {
@@ -49,6 +51,8 @@ func command(ctx context.Context, args []string) error {
 			return errors.New("detach removes the protection of every pod on this node; confirm with --all")
 		}
 		return detach(ctx, *config)
+	case "attach":
+		return attach()
 	case "version":
 		fmt.Println(product.Name, product.Version)
 		return nil

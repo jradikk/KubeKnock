@@ -1,0 +1,73 @@
+# Name of this cluster in events. Required.
+cluster:
+  name: ""
+  # DNS servers that workloads may always reach, and whose answers are trusted for
+  # host names. Empty: the resolvers of the cluster, found automatically.
+  resolvers: []
+
+image:
+  # For an installation without internet access, point this at your own registry.
+  repository: kubeknock-agent
+  tag: ""
+  # Set the digest to pin the image. It takes precedence over the tag.
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+defaults:
+  # permissive: log only. restrictive: block what no rule allows.
+  mode: permissive
+  # What happens to new connections in restrictive mode while the agent is down:
+  # closed blocks them, open lets them pass.
+  failurePolicy: closed
+
+# Rules and modes as files, for example:
+#   web.yaml: |
+#     apiVersion: kubeknock.io/v1alpha1
+#     kind: ConnectionRule
+#     ...
+rules: {}
+# Use a ConfigMap that you manage yourself instead.
+existingRulesConfigMap: ""
+
+cni:
+  # Protects pods from their first packet. Without it, a new pod is unprotected
+  # until the agent finds it.
+  enabled: true
+  # allow: a pod starts unprotected if the agent does not answer, and an alert is
+  # raised. block: the pod waits.
+  onAgentUnavailable: allow
+  # Empty: ask the container runtime.
+  confDir: ""
+  binDir: ""
+  runtimeSocket: ""
+
+mesh:
+  # Where Istio's ztunnel runs, if Istio ambient is installed.
+  namespace: istio-system
+  daemonSet: ztunnel
+
+datapath:
+  conntrackMarkMask: "0x30000000"
+
+logging:
+  # all, aggregated or denied
+  level: aggregated
+  aggregationInterval: 60s
+
+metrics:
+  port: 9464
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+priorityClassName: system-node-critical
+nodeSelector:
+  kubernetes.io/os: linux
+# Every node needs the agent, whatever its taints.
+tolerations:
+  - operator: Exists

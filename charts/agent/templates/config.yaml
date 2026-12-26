@@ -1,0 +1,46 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "agent.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "agent.labels" . | nindent 4 }}
+data:
+  agent.yaml: |
+    apiVersion: {{ include "agent.apiVersion" . }}
+    kind: AgentConfig
+    cluster:
+      name: {{ required "cluster.name is required" .Values.cluster.name | quote }}
+      resolvers: {{ toJson .Values.cluster.resolvers }}
+    agent:
+      mode: daemonset
+      rulesDir: /etc/rules
+    defaults:
+      mode: {{ .Values.defaults.mode }}
+      onUnmatched: deny
+      failurePolicy: {{ .Values.defaults.failurePolicy }}
+    cni:
+      enabled: {{ .Values.cni.enabled }}
+      onAgentUnavailable: {{ .Values.cni.onAgentUnavailable }}
+      confDir: {{ .Values.cni.confDir | quote }}
+      binDir: {{ .Values.cni.binDir | quote }}
+      runtimeSocket: {{ .Values.cni.runtimeSocket | quote }}
+    mesh:
+      namespace: {{ .Values.mesh.namespace | quote }}
+      daemonSet: {{ .Values.mesh.daemonSet | quote }}
+    datapath:
+      conntrackMarkMask: {{ .Values.datapath.conntrackMarkMask | quote }}
+    logging:
+      level: {{ .Values.logging.level }}
+      aggregationInterval: {{ .Values.logging.aggregationInterval }}
+    metrics:
+      address: ":{{ .Values.metrics.port }}"
+{{- if not .Values.existingRulesConfigMap }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "agent.name" . }}-rules
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "agent.labels" . | nindent 4 }}
+data: {{- toYaml .Values.rules | nindent 2 }}
+{{- end }}
