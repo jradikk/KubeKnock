@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -98,8 +99,7 @@ func pct(d []time.Duration) string {
 
 func serveMain(args []string) {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
-	addr := fs.String("addr", ":8080", "comma separated list is not supported; use -also")
-	also := fs.String("also", "", "second address")
+	addrs := fs.String("addr", ":8080", "comma separated list")
 	quiet := fs.Bool("quiet", false, "")
 	fs.Parse(args)
 	run := func(a string) {
@@ -143,10 +143,10 @@ func serveMain(args []string) {
 			}()
 		}
 	}
-	if *also != "" {
-		go run(*also)
+	for _, a := range strings.Split(*addrs, ",") {
+		go run(a)
 	}
-	run(*addr)
+	select {}
 }
 
 // bench opens connections as fast as it can with a fixed number of workers.

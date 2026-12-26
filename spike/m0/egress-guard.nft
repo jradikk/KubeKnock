@@ -1,0 +1,10 @@
+# Frames from AF_PACKET sockets have no route attached; everything the IP stack
+# sends does. Reading "meta rtclassid" stops the rule when there is no route.
+table netdev kubeknock {
+  chain egress {
+    type filter hook egress device "eth0" priority 0; policy accept;
+    ether type arp accept
+    meta rtclassid >= 0 counter accept
+    counter drop
+  }
+}

@@ -1,0 +1,64 @@
+# forge on flannel, 2026-12-26T08:56:51+00:00, kernel 7.0.0-28-generic
+
+### no mark, denied port
+08:56:51.460 connecting to 10.43.8.112:7300
+08:56:51.461 FAILED after 0.000s: dial tcp 10.43.8.112:7300: connect: connection refused
+
+### SO_MARK 0x10000000, denied port
+08:56:51.532 connecting to 10.43.8.112:7300
+08:56:51.532 FAILED after 0.000s: dial tcp 10.43.8.112:7300: connect: connection refused
+
+### SO_MARK 0x10000000, held port
+08:56:51.600 connecting to 10.43.8.112:7005
+08:56:53.602 FAILED after 2.002s: dial tcp 10.43.8.112:7005: i/o timeout
+
+### SO_MARK 0x30000000, denied port
+08:56:53.715 connecting to 10.43.8.112:7300
+08:56:53.715 FAILED after 0.000s: dial tcp 10.43.8.112:7300: connect: connection refused
+
+### SO_MARK 0x30000000, held port
+08:56:53.784 connecting to 10.43.8.112:7005
+08:56:55.785 FAILED after 2.001s: dial tcp 10.43.8.112:7005: i/o timeout
+
+### SO_MARK 0xffffffff, denied port
+08:56:55.891 connecting to 10.43.8.112:7300
+08:56:55.892 FAILED after 0.000s: dial tcp 10.43.8.112:7300: connect: connection refused
+
+### SO_MARK 0xffffffff, held port
+08:56:55.961 connecting to 10.43.8.112:7005
+08:56:57.962 FAILED after 2.001s: dial tcp 10.43.8.112:7005: i/o timeout
+
+### SO_MARK 0x539, denied port
+08:56:58.057 connecting to 10.43.8.112:7300
+08:56:58.057 FAILED after 0.000s: dial tcp 10.43.8.112:7300: connect: connection refused
+
+### SO_MARK 0x539, held port
+08:56:58.124 connecting to 10.43.8.112:7005
+08:57:00.124 FAILED after 2.000s: dial tcp 10.43.8.112:7005: i/o timeout
+
+### SO_MARK 0x111, denied port
+08:57:00.229 connecting to 10.43.8.112:7300
+08:57:00.229 FAILED after 0.000s: dial tcp 10.43.8.112:7300: connect: connection refused
+
+### SO_MARK 0x111, held port
+08:57:00.294 connecting to 10.43.8.112:7005
+08:57:02.295 FAILED after 2.001s: dial tcp 10.43.8.112:7005: i/o timeout
+
+### SO_MARK 0x10000000 over UDP, denied port
+08:57:02.454 connecting to 10.42.0.4:7300
+08:57:02.454 CONNECTED after 0.000s local=10.42.0.5:56477
+08:57:02.454 REPLY after 0.000s: "" err=read udp 10.42.0.5:56477->10.42.0.4:7300: read: no route to host
+
+### what the agent saw: the marks did arrive
+{"flow":"tcp 10.42.0.5:41232->10.43.8.112:7300","act":"deny","pktmark":"0x0","ctmark":"0x0"}
+{"flow":"tcp 10.42.0.5:41234->10.43.8.112:7300","act":"deny","pktmark":"0x10000000","ctmark":"0x0"}
+{"flow":"tcp 10.42.0.5:49104->10.43.8.112:7005","act":"hold","pktmark":"0x10000000","ctmark":"0x0"}
+{"flow":"tcp 10.42.0.5:41244->10.43.8.112:7300","act":"deny","pktmark":"0x30000000","ctmark":"0x0"}
+{"flow":"tcp 10.42.0.5:49112->10.43.8.112:7005","act":"hold","pktmark":"0x30000000","ctmark":"0x0"}
+{"flow":"tcp 10.42.0.5:46126->10.43.8.112:7300","act":"deny","pktmark":"0xffffffff","ctmark":"0x0"}
+{"flow":"tcp 10.42.0.5:50524->10.43.8.112:7005","act":"hold","pktmark":"0xffffffff","ctmark":"0x0"}
+{"flow":"tcp 10.42.0.5:46138->10.43.8.112:7300","act":"deny","pktmark":"0x539","ctmark":"0x0"}
+{"flow":"tcp 10.42.0.5:50540->10.43.8.112:7005","act":"hold","pktmark":"0x539","ctmark":"0x0"}
+{"flow":"tcp 10.42.0.5:46152->10.43.8.112:7300","act":"deny","pktmark":"0x111","ctmark":"0x0"}
+{"flow":"tcp 10.42.0.5:50544->10.43.8.112:7005","act":"hold","pktmark":"0x111","ctmark":"0x0"}
+{"flow":"udp 10.42.0.5:56477->10.42.0.4:7300","act":"deny","pktmark":"0x10000000","ctmark":"0x0"}

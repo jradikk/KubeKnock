@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+# Run M0 checks on a live profile: run.sh <profile> <check>...
+# Raw output goes to docs/m0/<profile>/<check>.txt
+source "$(dirname "$0")/../../hack/lib.sh"
+PROFILE=$1; shift; require_profile "$PROFILE"; assert_owned "$PROFILE"
+KC=$(kubeconfig_for "$PROFILE"); OUT="$ROOT/docs/m0/$PROFILE"; mkdir -p "$OUT"
+M0="$ROOT/bin/m0"; RUN="$STATE/$PROFILE/m0"; mkdir -p "$RUN"
+k()   { kubectl --kubeconfig "$KC" -n m0 "$@"; }
+c()   { k exec client -c client -- /m0/m0 "$@"; }
+pid() { # pod container -> PID on the host
+  local id; id=$(k get pod "$1" -o jsonpath="{.status.containerStatuses[?(@.name=='$2')].containerID}"); id=${id#containerd://}
+  sudo k3s crictl inspect "$id" | jq .info.pid
+}
+ns()  { echo "/proc/$(pid "$1" "$2")/ns/net"; }
+inpod() { sudo nsenter -t "$(pid "$1" "$2")" -n "${@:3}"; }
+start_agent() { # log, args...
+  local l=$1; shift
+  sudo "$M0" agent -ctl "$RUN/ctl.sock" "$@" >"$l" 2>&1 & AGENT=$!
+  for _ in $(seq 50); do grep -q '"ready"' "$l" && return; sleep 0.1; done; cat "$l"; die "agent did not start"
+}
+stop_agent() { sudo pkill -TERM -P "$AGENT" 2>/dev/null || sudo kill "$AGENT" 2>/dev/null || true; wait "$AGENT" 2>/dev/null || true; }
+ctl() { sudo "$M0" ctl "$RUN/ctl.sock" "$@"; }
+svc() { k get svc server -o jsonpath='{.spec.clusterIP}'; }
+podip() { k get pod "$1" -o jsonpath='{.status.podIP}'; }
+section() { printf '\n### %s\n' "$*"; }
+
+deploy() {
+  sed "s#M0_BIN_DIR#$ROOT/bin#" "$ROOT/spike/m0/k8s/workloads.yaml" | k apply -f - >/dev/null
+  k wait --for=condition=Ready pod --all --timeout=120s >/dev/null
+}
+
+hold() { # check 1: hold for 20 s and 100 s, give up and retry, kernel timeout, other flows
+  local s; s=$(svc)
+  start_agent "$RUN/hold-agent.log" -netns "$(ns client client)" -hold 7020,7100,7999,7005 -quiet
+  c stream -addr "$s:8080" -for 115s >"$RUN/stream.txt" & local p1=$!
+  c connect -addr "$s:7020" >"$RUN/h20.txt" & local p2=$!
+  c connect -addr "$s:7100" >"$RUN/h100.txt" & local p3=$!
+  c connect -addr "$s:7999" >"$RUN/never.txt" & local p4=$!
+  c connect -addr "$s:7005" -timeout 3s >"$RUN/giveup1.txt" & local p5=$!
+  wait $p5; c connect -addr "$s:7005" >"$RUN/giveup2.txt" & local p6=$!
+  sleep 5; echo "retry decision: $(ctl allow 7005)" >"$RUN/ctl.txt"; wait $p6
+  c connect -addr "$s:7005" -timeout 3s >"$RUN/giveup3.txt" || true; ctl allow 7005 >/dev/null
+  sleep 10; ctl allow 7020 >>"$RUN/ctl.txt"; wait $p2
+  sleep 81; ctl allow 7100 >>"$RUN/ctl.txt"; wait $p3 $p1
+  section "held for 20 s, then allowed"; cat "$RUN/h20.txt"
+  section "held for 100 s, then allowed"; cat "$RUN/h100.txt"
+  section "app gives up after 3 s"; cat "$RUN/giveup1.txt"
+  section "its retry is held, then allowed after 5 s"; cat "$RUN/giveup2.txt"; cat "$RUN/ctl.txt"
+  section "other flows from the same pod during the whole test"; cat "$RUN/stream.txt"
+  wait $p4; section "never decided: the kernel's own connect timeout"; cat "$RUN/never.txt"
+  stop_agent
+  section "agent log (held flows only)"; grep -E '"hold"|decided|sock_change|gave_up' "$RUN/hold-agent.log" || true
+}
+
+smuggle_try() { # send one datagram in each way, then show what the server received
+  local ip t; ip=$(podip server); t=$(date +%s)
+  for h in packet packet-bypass xdp inet; do c rawsend -to "$ip:7300" -how $h -msg "$h" || true; done
+  sleep 1; echo "server received (payload length: inet 4, packet 6, packet-bypass 13, xdp 3):"
+  k logs server --since-time="$(date -u -d "@$t" +%FT%TZ)" | grep "udp from $(podip client):" || echo "  nothing"
+}
+smuggle() { # can NET_RAW send around the output hook? Port 7300 is denied.
+  start_agent "$RUN/smuggle-agent.log" -netns "$(ns client client)" -deny 7300
+  c connect -addr "$(podip server):8080" -timeout 2s >/dev/null # fills the neighbour table
+  section "reference ruleset from SPEC 5.1"; k exec client -- grep -i cap /proc/1/status
+  smuggle_try
+  stop_agent; sleep 1
+  section "with the egress guard and every AF_XDP queue reserved by the agent"
+  start_agent "$RUN/smuggle-agent2.log" -netns "$(ns client client)" -deny 7300 -guard
+  grep xdp_queues "$RUN/smuggle-agent2.log"
+  smuggle_try
+  section "normal traffic with the guard loaded"
+  c connect -addr "$(podip server):8080" -timeout 3s; c connect -net udp -addr "$(svc):8080" -timeout 3s
+  inpod client client nft list table netdev kubeknock | grep counter
+  stop_agent
+}
+
+marks() { # check 2: the mark set in the verdict sends later packets past userspace
+  local s; s=$(svc)
+  start_agent "$RUN/marks.log" -netns "$(ns client client),$(ns server server)" -quiet -hold-input=false
+  k exec client -- sh -c "/m0/m0 stream -addr $s:8080 -for 5s -every 1ms & sleep 2; wait" &
+  sleep 3
+  section "conntrack entries while a busy connection is open"
+  echo "client pod:"; inpod client client conntrack -L -p tcp --dport 8080 2>/dev/null | grep ESTABLISHED | head -2
+  echo "server pod:"; inpod server server conntrack -L -p tcp --dport 8080 2>/dev/null | grep ESTABLISHED | head -2
+  wait $!
+  section "nftables counters: q_* went to userspace, fast_* matched the mark in the kernel"
+  for p in "client client" "server server"; do echo "$p"; inpod $p nft list counters table inet kubeknock | grep -E 'counter|packets' | paste - - ; done
+  section "packets the agent saw"; ctl stats
+  stop_agent
+}
+forge() { # check 3: a packet mark must not count as a verdict. Ports: 7300 denied, 7005 held.
+  local s; s=$(svc)
+  start_agent "$RUN/forge.log" -netns "$(ns client client)" -deny 7300 -hold 7005
+  section "no mark, denied port"; c connect -addr "$s:7300" -timeout 3s
+  for m in 0x10000000 0x30000000 0xffffffff 0x539 0x111; do
+    section "SO_MARK $m, denied port"; c connect -addr "$s:7300" -timeout 3s -mark $m
+    section "SO_MARK $m, held port"; c connect -addr "$s:7005" -timeout 2s -mark $m
+  done
+  section "SO_MARK 0x10000000 over UDP, denied port"; c connect -net udp -addr "$(podip server):7300" -timeout 2s -mark 0x10000000
+  section "what the agent saw: the marks did arrive"; grep '"packet"' "$RUN/forge.log" | jq -c '{flow,act,pktmark,ctmark}'
+  stop_agent
+}
+inbound() { # checks 1 and 2 for the input hook of the server pod
+  local s; s=$(svc)
+  start_agent "$RUN/inbound.log" -netns "$(ns server server)" -hold 7020,7005
+  c connect -addr "$s:7020" >"$RUN/i20.txt" & local p1=$!
+  c stream -addr "$s:8080" -for 24s >"$RUN/istream.txt" & local p2=$!
+  c connect -addr "$s:7005" -timeout 3s >"$RUN/i5a.txt"; c connect -addr "$s:7005" >"$RUN/i5b.txt" & local p3=$!
+  sleep 4; ctl allow 7005 >"$RUN/ictl.txt"; wait $p3; sleep 13; ctl allow 7020 >>"$RUN/ictl.txt"; wait $p1 $p2
+  section "held for 20 s at the destination, then allowed"; cat "$RUN/i20.txt"
+  section "app gives up, retry is held, then allowed"; cat "$RUN/i5a.txt" "$RUN/i5b.txt"
+  section "packets released per decision"; cat "$RUN/ictl.txt"
+  section "other inbound flows meanwhile"; cat "$RUN/istream.txt"
+  section "what the agent saw"; grep -E '"hold"|decided' "$RUN/inbound.log" | jq -c '{t,ev,hook,flow,act,ctinfo,held_s,verdict}'
+  section "source address of readiness probes"; grep '"packet"' "$RUN/inbound.log" | grep ':8080"' | jq -r .flow | sed 's/:[0-9]*->/ -> /' | sort | uniq -c
+  stop_agent
+}
+stale() { # what happens when a SYN is released after its socket has closed
+  local s; s=$(svc)
+  start_agent "$RUN/stale.log" -netns "$(ns client client)" -hold 7200 -no-giveup
+  sudo nsenter -t "$(pid server server)" -n timeout 12 tcpdump -nni eth0 -l 'tcp port 7200' >"$RUN/stale-dump.txt" 2>/dev/null & local p=$!
+  sleep 1; c connect -addr "$s:7200" -timeout 2s
+  sleep 2; echo "socket is gone; releasing the SYN anyway: $(ctl allow 7200)"
+  wait $p || true
+  section "wire, at the server"; cat "$RUN/stale-dump.txt"
+  section "server application"; k logs server --since=15s | grep -v udp || echo "saw nothing"
+  section "agent"; grep -E 'gone|decided' "$RUN/stale.log"
+  stop_agent
+}
+sidecar() { # give-up detection and release from a container that has only NET_ADMIN
+  local s; s=$(svc)
+  section "capabilities of the agent container"; k exec sidecar -c agent -- /bin/grep CapEff /proc/1/status
+  section "app gives up after 3 s"; k exec sidecar -c app -- /m0/m0 connect -addr "$s:7005" -timeout 3s
+  k exec sidecar -c app -- /m0/m0 connect -addr "$s:7005" >"$RUN/s1.txt" & local p=$!
+  sleep 3; k exec sidecar -c agent -- /m0/m0 ctl /tmp/ctl.sock allow 7005; wait $p
+  section "retry, held and allowed by the sidecar"; cat "$RUN/s1.txt"
+  section "agent"; k logs sidecar -c agent --since=20s | grep -v 'state=2'
+}
+udp() { # UDP hold: is the socket visible, and does a released datagram arrive?
+  start_agent "$RUN/udp.log" -netns "$(ns client client)" -hold 7300
+  c connect -net udp -addr "$(podip server):7300" -timeout 6s >"$RUN/u.txt" & local p=$!
+  sleep 3; ctl allow 7300; wait $p; section "client"; cat "$RUN/u.txt"
+  c connect -net udp -addr "$(podip server):7300" -timeout 1s >/dev/null; sleep 1
+  section "agent"; cat "$RUN/udp.log"; stop_agent
+}
+
+deny() { # a denied connection must fail at once, in both directions, over TCP and UDP
+  local ip; ip=$(podip server)
+  start_agent "$RUN/deny1.log" -netns "$(ns client client)" -deny 7300
+  section "denied at the source: TCP to the Service, TCP to the pod, UDP"
+  c connect -addr "$(svc):7300" -timeout 3s; c connect -addr "$ip:7300" -timeout 3s; c connect -net udp -addr "$ip:7300" -timeout 3s
+  stop_agent; sleep 1
+  start_agent "$RUN/deny2.log" -netns "$(ns server server)" -deny 7300
+  section "denied at the destination: TCP to the Service, TCP to the pod, UDP"
+  c connect -addr "$(svc):7300" -timeout 3s; c connect -addr "$ip:7300" -timeout 3s; c connect -net udp -addr "$ip:7300" -timeout 3s
+  stop_agent
+}
+
+all() { for t in "$@"; do log "$PROFILE: $t"; { echo "# $t on $PROFILE, $(date -Is), kernel $(uname -r)"; $t; } 2>&1 | tee "$OUT/$t.txt"; done; }
+trap 'stop_agent 2>/dev/null || true' EXIT
+AGENT=0
+all "$@"

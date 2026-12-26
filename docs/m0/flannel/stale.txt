@@ -1,0 +1,63 @@
+# stale on flannel, 2026-12-26T08:55:11+00:00, kernel 7.0.0-28-generic
+08:55:12.380 connecting to 10.43.8.112:7200
+08:55:14.382 FAILED after 2.002s: dial tcp 10.43.8.112:7200: i/o timeout
+socket is gone; releasing the SYN anyway: released 1
+
+### wire, at the server
+08:55:16.415933 IP 10.42.0.5.51846 > 10.42.0.4.7200: Flags [S], seq 2897352400, win 64860, options [mss 1410,sackOK,TS val 3612111368 ecr 0,nop,wscale 9], length 0
+08:55:16.415968 IP 10.42.0.4.7200 > 10.42.0.5.51846: Flags [S.], seq 2080998963, ack 2897352401, win 64308, options [mss 1410,sackOK,TS val 3093273811 ecr 3612111368,nop,wscale 9], length 0
+08:55:16.416026 IP 10.42.0.5.51846 > 10.42.0.4.7200: Flags [R], seq 2897352401, win 0, length 0
+
+
+### server application
+08:55:08.660 tcp accept from 10.42.0.5:51420
+08:55:08.712 tcp accept from 10.42.0.5:51430
+08:55:08.764 tcp accept from 10.42.0.5:51432
+08:55:08.815 tcp accept from 10.42.0.5:51446
+08:55:08.867 tcp accept from 10.42.0.5:51452
+08:55:08.919 tcp accept from 10.42.0.5:51456
+08:55:08.971 tcp accept from 10.42.0.5:51460
+08:55:09.024 tcp accept from 10.42.0.5:51464
+08:55:09.076 tcp accept from 10.42.0.5:51470
+08:55:09.129 tcp accept from 10.42.0.5:51486
+08:55:09.180 tcp accept from 10.42.0.5:51492
+08:55:09.202 tcp accept from 10.42.0.1:58070
+08:55:09.232 tcp accept from 10.42.0.5:51500
+08:55:09.283 tcp accept from 10.42.0.5:51508
+08:55:09.335 tcp accept from 10.42.0.5:51518
+08:55:09.386 tcp accept from 10.42.0.5:51520
+08:55:09.438 tcp accept from 10.42.0.5:51536
+08:55:09.490 tcp accept from 10.42.0.5:51544
+08:55:09.542 tcp accept from 10.42.0.5:51550
+08:55:09.593 tcp accept from 10.42.0.5:51552
+08:55:09.646 tcp accept from 10.42.0.5:51564
+08:55:09.698 tcp accept from 10.42.0.5:51576
+08:55:09.749 tcp accept from 10.42.0.5:51586
+08:55:09.801 tcp accept from 10.42.0.5:51596
+08:55:09.853 tcp accept from 10.42.0.5:51600
+08:55:09.904 tcp accept from 10.42.0.5:51604
+08:55:09.956 tcp accept from 10.42.0.5:51614
+08:55:10.008 tcp accept from 10.42.0.5:51622
+08:55:10.060 tcp accept from 10.42.0.5:51636
+08:55:10.112 tcp accept from 10.42.0.5:51648
+08:55:10.164 tcp accept from 10.42.0.5:51664
+08:55:10.216 tcp accept from 10.42.0.5:51666
+08:55:10.268 tcp accept from 10.42.0.5:51672
+08:55:10.321 tcp accept from 10.42.0.5:51688
+08:55:10.372 tcp accept from 10.42.0.5:51696
+08:55:10.423 tcp accept from 10.42.0.5:51702
+08:55:10.478 tcp accept from 10.42.0.5:51716
+08:55:10.529 tcp accept from 10.42.0.5:51730
+08:55:10.580 tcp accept from 10.42.0.5:51732
+08:55:10.632 tcp accept from 10.42.0.5:51738
+08:55:11.201 tcp accept from 10.42.0.1:58080
+08:55:13.202 tcp accept from 10.42.0.1:58082
+08:55:15.201 tcp accept from 10.42.0.1:54742
+08:55:17.201 tcp accept from 10.42.0.1:54744
+08:55:19.201 tcp accept from 10.42.0.1:54756
+08:55:21.201 tcp accept from 10.42.0.1:54758
+08:55:23.202 tcp accept from 10.42.0.1:54774
+
+### agent
+{"ev":"sock_change","flow":"tcp 10.42.0.5:51846-\u003e10.43.8.112:7200","held_s":2.320424262,"now":"gone","t":"08:55:14.701"}
+{"err":"\u003cnil\u003e","ev":"decided","flow":"tcp 10.42.0.5:51846-\u003e10.43.8.112:7200","held_s":4.035427763,"t":"08:55:16.416","verdict":1}

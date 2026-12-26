@@ -12,7 +12,7 @@ func main() {
 		return
 	}
 	cmds := map[string]func([]string){"agent": agentMain, "ctl": ctlMain, "connect": connectMain,
-		"stream": streamMain, "serve": serveMain, "bench": benchMain, "libtest": libtestMain}
+		"stream": streamMain, "serve": serveMain, "bench": benchMain, "libtest": libtestMain, "rawsend": rawsendMain}
 	if len(os.Args) < 2 || cmds[os.Args[1]] == nil {
 		fmt.Fprintln(os.Stderr, "usage: m0 agent|ctl|connect|stream|serve|bench|libtest")
 		os.Exit(2)

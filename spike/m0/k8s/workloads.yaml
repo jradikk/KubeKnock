@@ -1,0 +1,124 @@
+# Workloads for the M0 checks. The binary comes from the VM through a hostPath,
+# so that the spike needs no image build.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: m0
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: server
+  namespace: m0
+  labels:
+    app: server
+spec:
+  terminationGracePeriodSeconds: 0
+  containers:
+    - name: server
+      image: docker.io/library/busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+      command: ["/m0/m0", "serve", "-addr", ":8080,:7005,:7020,:7100,:7999,:7200,:7300"]
+      readinessProbe:
+        tcpSocket:
+          port: 8080
+        periodSeconds: 2
+      volumeMounts:
+        - name: bin
+          mountPath: /m0
+          readOnly: true
+  volumes:
+    - name: bin
+      hostPath:
+        path: M0_BIN_DIR
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: server
+  namespace: m0
+spec:
+  ipFamilyPolicy: PreferDualStack
+  selector:
+    app: server
+  ports:
+    - {name: main, port: 8080}
+    - {name: main-udp, port: 8080, protocol: UDP}
+    - {name: retry, port: 7005}
+    - {name: hold20, port: 7020}
+    - {name: hold100, port: 7100}
+    - {name: never, port: 7999}
+    - {name: stale, port: 7200}
+    - {name: spare, port: 7300}
+---
+# A plain client with containerd's default capabilities, which include NET_RAW.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client
+  namespace: m0
+  labels:
+    app: client
+spec:
+  terminationGracePeriodSeconds: 0
+  containers:
+    - name: client
+      image: docker.io/library/busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+      command: ["sleep", "infinity"]
+      volumeMounts:
+        - name: bin
+          mountPath: /m0
+          readOnly: true
+  volumes:
+    - name: bin
+      hostPath:
+        path: M0_BIN_DIR
+---
+# A pod with an agent container that has only NET_ADMIN, as in sidecar mode. The
+# host's nft and its libraries are mounted because busybox does not have them.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: sidecar
+  namespace: m0
+spec:
+  terminationGracePeriodSeconds: 0
+  containers:
+    - name: app
+      image: docker.io/library/busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+      command: ["sleep", "infinity"]
+      volumeMounts:
+        - name: bin
+          mountPath: /m0
+          readOnly: true
+    - name: agent
+      image: docker.io/library/busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+      command: ["/m0/m0", "agent", "-self", "-hold", "7005,7300", "-ctl", "/tmp/ctl.sock"]
+      env:
+        - name: PATH
+          value: /bin:/usr/bin:/hostsbin
+        - name: LD_LIBRARY_PATH
+          value: /lib/aarch64-linux-gnu
+      securityContext:
+        capabilities:
+          drop: ["ALL"]
+          add: ["NET_ADMIN"] # load nftables rules and read the queue
+      volumeMounts:
+        - name: bin
+          mountPath: /m0
+          readOnly: true
+        - name: sbin
+          mountPath: /hostsbin
+          readOnly: true
+        - name: lib
+          mountPath: /lib
+          readOnly: true
+  volumes:
+    - name: bin
+      hostPath:
+        path: M0_BIN_DIR
+    - name: sbin
+      hostPath:
+        path: /usr/sbin
+    - name: lib
+      hostPath:
+        path: /usr/lib

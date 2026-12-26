@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	_ "embed"
 	"encoding/binary"
 	"encoding/json"
 	"flag"
@@ -25,6 +26,9 @@ import (
 	"kubeknock/internal/nfq"
 	"kubeknock/internal/sockdiag"
 )
+
+//go:embed egress-guard.nft
+var egressGuard string
 
 const (
 	mask  = 0x30000000
@@ -95,6 +99,7 @@ var (
 	logMu                sync.Mutex
 	pods                 sync.Map
 	extraNFT             string
+	guard                bool
 )
 
 func jlog(kv ...any) {
@@ -121,6 +126,7 @@ table inet kubeknock {
     type filter hook output priority -140; policy accept;
     ` + extra + `
     ct mark and 0x30000000 == 0x10000000 counter name fast_out accept
+    ct mark and 0x30000000 == 0x20000000 ct state related accept
     ct mark and 0x30000000 == 0x20000000 meta l4proto tcp reject with tcp reset
     ct mark and 0x30000000 == 0x20000000 reject with icmpx admin-prohibited
     ct state new meta l4proto { tcp, udp } counter name q_out queue num 100-103
@@ -129,6 +135,7 @@ table inet kubeknock {
     type filter hook input priority 0; policy accept;
     ct state established udp sport 53 queue num 110 bypass
     ct mark and 0x30000000 == 0x10000000 counter name fast_in accept
+    ct mark and 0x30000000 == 0x20000000 ct state related accept
     ct mark and 0x30000000 == 0x20000000 meta l4proto tcp reject with tcp reset
     ct mark and 0x30000000 == 0x20000000 reject with icmpx admin-prohibited
     ct state new meta l4proto { tcp, udp } counter name q_in queue num 104-107
@@ -184,6 +191,18 @@ func attach(ns string) (*pod, error) {
 		}
 		return nil
 	})
+	if err == nil && guard {
+		err = inNetns(ns, func() error {
+			c := exec.Command("nft", "-f", "-")
+			c.Stdin = strings.NewReader(egressGuard)
+			if out, err := c.CombinedOutput(); err != nil {
+				return fmt.Errorf("guard: %v: %s", err, out)
+			}
+			n, err := xdpReserve("eth0")
+			jlog("ev", "xdp_queues_reserved", "n", n, "err", fmt.Sprint(err))
+			return err
+		})
+	}
 	if err != nil {
 		p.close()
 		return nil, err
@@ -307,6 +326,7 @@ func agentMain(args []string) {
 	hold := fs.String("hold", "", "ports to hold")
 	den := fs.String("deny", "", "ports to deny")
 	fs.StringVar(&extraNFT, "extra", "", "extra rule at the top of the output chain")
+	fs.BoolVar(&guard, "guard", false, "also block AF_PACKET and AF_XDP sends")
 	fs.BoolVar(&quiet, "quiet", false, "do not log allowed packets")
 	fs.BoolVar(&noGiveup, "no-giveup", false, "keep held packets after the socket is gone")
 	fs.BoolVar(&holdInput, "hold-input", true, "also hold on the input hook")
@@ -383,7 +403,10 @@ func agentMain(args []string) {
 	}
 	pods.Range(func(_, v any) bool {
 		p := v.(*pod)
-		inNetns(p.ns, func() error { return exec.Command("nft", "delete", "table", "inet", "kubeknock").Run() })
+		inNetns(p.ns, func() error {
+			exec.Command("nft", "delete", "table", "netdev", "kubeknock").Run()
+			return exec.Command("nft", "delete", "table", "inet", "kubeknock").Run()
+		})
 		p.close()
 		return true
 	})
