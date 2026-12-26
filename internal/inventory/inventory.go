@@ -57,13 +57,14 @@ type Store struct {
 	byService map[endpointKey][]key // cluster addresses and endpoints
 	byAddr    map[netip.Addr]int    // number of Services that use a cluster address
 	podCIDRs  []netip.Prefix
-	changed   chan struct{} // closed and replaced on every change
+	near      map[netip.Prefix]int // blocks that known pods are in, for CNIs with their own ranges
+	changed   chan struct{}        // closed and replaced on every change
 }
 
 // New returns an empty store.
 func New() *Store {
 	return &Store{pods: map[string]*Pod{}, byIP: map[netip.Addr]*Pod{}, services: map[key]*Service{},
-		byService: map[endpointKey][]key{}, byAddr: map[netip.Addr]int{}, changed: make(chan struct{})}
+		byService: map[endpointKey][]key{}, byAddr: map[netip.Addr]int{}, near: map[netip.Prefix]int{}, changed: make(chan struct{})}
 }
 
 func (s *Store) notify() { close(s.changed); s.changed = make(chan struct{}) }
@@ -80,6 +81,7 @@ func (s *Store) SetPod(p *Pod) {
 	if !p.HostNetwork { // a node address does not identify a pod
 		for _, ip := range p.IPs {
 			s.byIP[ip] = p // an address is reused only after its old pod is gone
+			s.near[block(ip)]++
 		}
 	}
 	s.notify()
@@ -88,11 +90,28 @@ func (s *Store) SetPod(p *Pod) {
 // DeletePod removes a pod.
 func (s *Store) DeletePod(uid string) { s.mu.Lock(); defer s.mu.Unlock(); s.dropPod(uid); s.notify() }
 
+// block is the range around a pod address in which other pods are likely.
+func block(ip netip.Addr) netip.Prefix {
+	bits := 24
+	if ip.Is6() {
+		bits = 64
+	}
+	return netip.PrefixFrom(ip, bits).Masked()
+}
+
 func (s *Store) dropPod(uid string) {
 	if old := s.pods[uid]; old != nil {
 		for _, ip := range old.IPs {
 			if s.byIP[ip] == old {
 				delete(s.byIP, ip)
+			}
+			if old.HostNetwork {
+				continue
+			}
+			if b := block(ip); s.near[b] > 1 {
+				s.near[b]--
+			} else {
+				delete(s.near, b)
 			}
 		}
 		delete(s.pods, uid)
@@ -208,7 +227,7 @@ func (s *Store) Peer(ip netip.Addr, port Port) (p rules.Peer, known bool) {
 			return p, false
 		}
 	}
-	return p, true
+	return p, s.near[block(ip)] == 0
 }
 
 // Behind reports whether addr and port are an endpoint of a Service that has one

@@ -1,0 +1,19 @@
+syntax = "proto3";
+
+// The local API between the CNI plugin and the agent on the same node.
+package agent.v1;
+
+option go_package = "kubeknock/internal/cniapi/cnipb";
+
+// AddRequest asks the agent to protect a new pod. The network namespace travels
+// next to it as a file descriptor (SCM_RIGHTS).
+message AddRequest {
+  string pod_uid = 1;
+  string pod_namespace = 2;
+  string pod_name = 3;
+}
+
+message AddResponse {
+  // Empty if the rules are loaded.
+  string error = 1;
+}

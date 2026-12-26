@@ -18,10 +18,29 @@ mark_cluster() {
   $K -n kube-system create configmap kubeknock-test-owner --from-literal=id="$(sudo sed -n 's/^ID=//p' "$OWNER_FILE")" >/dev/null
 }
 
+# Images are pulled once and then loaded from disk, so that a test run depends
+# neither on the internet nor on the rate limits of a registry.
+IMAGES="$TOOLS/cache/images-$PROFILE"
+load_images() {
+  [ -s "$IMAGES.tar" ] || return 0
+  sudo mkdir -p /var/lib/rancher/k3s/agent/images
+  sudo cp "$IMAGES.tar" /var/lib/rancher/k3s/agent/images/
+}
+save_images() {
+  local list; list="$(sudo k3s ctr -n k8s.io images ls -q 2>/dev/null | grep -vE '^sha256:|kubeknock' | sort)" || return 0
+  [ "$list" != "$(cat "$IMAGES.txt" 2>/dev/null)" ] || return 0
+  # shellcheck disable=SC2086
+  if sudo k3s ctr -n k8s.io images export --platform linux/arm64 "$IMAGES.part" $list 2>"$STATE/$PROFILE/images.log"; then
+    sudo chown "$(id -u):$(id -g)" "$IMAGES.part"; mv "$IMAGES.part" "$IMAGES.tar"; echo "$list" >"$IMAGES.txt"
+    log "cached $(echo "$list" | wc -l) images"
+  else sudo rm -f "$IMAGES.part"; log "WARNING: images not cached: $(tail -1 "$STATE/$PROFILE/images.log")"; fi
+}
+
 k3s_up() {
   local cni_args=()
   [ "$PROFILE" = cilium ] && cni_args=(--flannel-backend=none --disable-network-policy --disable-kube-proxy)
   write_owner
+  load_images
   "$ROOT/hack/netguard.sh" start
   # k3s turns forwarding on and never turns it off again.
   sysctl net.ipv4.ip_forward net.ipv6.conf.all.forwarding | tr -d ' ' | sudo tee "$(dirname "$OWNER_FILE")/sysctl" >/dev/null
@@ -84,6 +103,7 @@ cluster_down() {
     log "nothing to remove"; return 0
   fi
   [ "$(sudo sed -n 's/^PROFILE=//p' "$OWNER_FILE")" = "$PROFILE" ] || die "the existing cluster is not profile $PROFILE"
+  if sudo test -S /run/k3s/containerd/containerd.sock; then save_images; fi
   "$ROOT/hack/netguard.sh" start
   [ -x /usr/local/bin/k3s-uninstall.sh ] && sudo /usr/local/bin/k3s-uninstall.sh >"$STATE/$PROFILE/uninstall.log" 2>&1
   # What the k3s script leaves behind. Each item belongs to Cilium, Istio, Flannel or the CNI.

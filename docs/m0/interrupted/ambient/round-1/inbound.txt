@@ -1,0 +1,57 @@
+# inbound on ambient, 2026-12-26T09:45:53+00:00, kernel 7.0.0-28-generic
+
+### held for 20 s at the destination, then allowed
+09:45:54.418 connecting to 10.43.89.230:7020
+09:45:54.418 CONNECTED after 0.000s local=10.42.0.8:43032
+09:46:04.419 REPLY after 10.001s: "" err=read tcp 10.42.0.8:43032->10.43.89.230:7020: read: connection reset by peer
+
+### held for 100 s at the destination, then allowed
+09:45:54.423 connecting to 10.43.89.230:7100
+09:45:54.423 CONNECTED after 0.000s local=10.42.0.8:42656
+09:46:04.427 REPLY after 10.004s: "" err=read tcp 10.42.0.8:42656->10.43.89.230:7100: read: connection reset by peer
+
+### app gives up, retry is held, then allowed
+09:45:54.415 connecting to 10.43.89.230:7005
+09:45:54.415 CONNECTED after 0.000s local=10.42.0.8:58456
+09:45:57.417 REPLY after 3.002s: "" err=read tcp 10.42.0.8:58456->10.43.89.230:7005: i/o timeout
+09:45:57.518 connecting to 10.43.89.230:7005
+09:45:57.518 CONNECTED after 0.000s local=10.42.0.8:40340
+09:46:01.455 REPLY after 3.937s: "you are 10.42.0.8:40963" err=<nil>
+
+### packets released per decision
+released 10
+released 7
+released 7
+
+### other inbound flows meanwhile
+09:47:39.431 new_connections=1999 established_roundtrips=1999 failures=0 connect_p50=466µs p90=704µs p99=1.544ms max=7.614ms established_p50=1.332ms p90=1.87ms p99=2.814ms max=19.214ms
+
+### what the agent saw
+{"t":"09:45:54.415","hook":"input","flow":"tcp 10.42.0.8:43783->10.42.0.7:7005","act":"hold"}
+{"t":"09:45:54.418","hook":"input","flow":"tcp 10.42.0.8:51141->10.42.0.7:7020","act":"hold"}
+{"t":"09:45:54.424","hook":"input","flow":"tcp 10.42.0.8:42227->10.42.0.7:7100","act":"hold"}
+{"t":"09:45:55.450","hook":"input","flow":"tcp 10.42.0.8:42227->10.42.0.7:7100","act":"hold"}
+{"t":"09:45:55.450","hook":"input","flow":"tcp 10.42.0.8:43783->10.42.0.7:7005","act":"hold"}
+{"t":"09:45:55.450","hook":"input","flow":"tcp 10.42.0.8:51141->10.42.0.7:7020","act":"hold"}
+{"t":"09:45:56.474","hook":"input","flow":"tcp 10.42.0.8:51141->10.42.0.7:7020","act":"hold"}
+{"t":"09:45:56.474","hook":"input","flow":"tcp 10.42.0.8:42227->10.42.0.7:7100","act":"hold"}
+{"t":"09:45:56.474","hook":"input","flow":"tcp 10.42.0.8:43783->10.42.0.7:7005","act":"hold"}
+{"t":"09:45:57.497","hook":"input","flow":"tcp 10.42.0.8:42227->10.42.0.7:7100","act":"hold"}
+{"t":"09:45:57.497","hook":"input","flow":"tcp 10.42.0.8:43783->10.42.0.7:7005","act":"hold"}
+{"t":"09:45:57.497","hook":"input","flow":"tcp 10.42.0.8:51141->10.42.0.7:7020","act":"hold"}
+{"t":"09:45:57.518","hook":"input","flow":"tcp 10.42.0.8:40963->10.42.0.7:7005","act":"hold"}
+{"t":"09:45:58.521","hook":"input","flow":"tcp 10.42.0.8:51141->10.42.0.7:7020","act":"hold"}
+{"t":"09:45:58.522","hook":"input","flow":"tcp 10.42.0.8:42227->10.42.0.7:7100","act":"hold"}
+{"t":"09:45:58.522","hook":"input","flow":"tcp 10.42.0.8:40963->10.42.0.7:7005","act":"hold"}
+{"t":"09:45:58.522","hook":"input","flow":"tcp 10.42.0.8:43783->10.42.0.7:7005","act":"hold"}
+{"t":"09:45:59.545","hook":"input","flow":"tcp 10.42.0.8:42227->10.42.0.7:7100","act":"hold"}
+{"t":"09:45:59.546","hook":"input","flow":"tcp 10.42.0.8:51141->10.42.0.7:7020","act":"hold"}
+{"t":"09:45:59.546","hook":"input","flow":"tcp 10.42.0.8:43783->10.42.0.7:7005","act":"hold"}
+{"t":"09:45:59.546","hook":"input","flow":"tcp 10.42.0.8:40963->10.42.0.7:7005","act":"hold"}
+{"t":"09:46:00.569","hook":"input","flow":"tcp 10.42.0.8:40963->10.42.0.7:7005","act":"hold"}
+{"t":"09:46:01.594","hook":"input","flow":"tcp 10.42.0.8:51141->10.42.0.7:7020","act":"hold"}
+{"t":"09:46:01.594","hook":"input","flow":"tcp 10.42.0.8:42227->10.42.0.7:7100","act":"hold"}
+
+### source address of readiness probes
+   2000 tcp 10.42.0.8 -> 10.42.0.7:8080
+     53 tcp 169.254.7.127 -> 10.42.0.7:8080

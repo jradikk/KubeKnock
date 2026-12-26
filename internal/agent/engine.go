@@ -39,16 +39,20 @@ type Settings struct {
 	FailOpen    bool
 	Resolvers   []netip.Addr
 	DNSGrace    time.Duration
+	// Unenforced namespaces are permissive unless a rule file sets the mode of the
+	// namespace, or of a workload in it, explicitly.
+	Unenforced []string
 }
 
 // Mesh recognises the sockets of the mesh proxy.
 type Mesh interface {
 	// Present reports whether a mesh proxy runs on this node.
 	Present() bool
-	// Owns reports whether the cgroup belongs to the proxy. sure is false if the
-	// answer may be out of date; Refresh then finds out.
+	// Owns reports whether the cgroup belongs to the proxy, from memory only. sure is
+	// false if this cgroup was never looked up.
 	Owns(cgroup uint64) (owns, sure bool)
-	Refresh()
+	// Lookup answers the same question from the system and may block.
+	Lookup(cgroup uint64) bool
 }
 
 // Recorder counts decisions.
@@ -79,6 +83,9 @@ func NewEngine(s Settings, inv *inventory.Store, log *eventlog.Logger, mesh Mesh
 
 // SetPolicy replaces the policy. Pods use it after their next Update.
 func (e *Engine) SetPolicy(p *policy.Policy) { e.policy.Store(p) }
+
+// Policy returns the current policy.
+func (e *Engine) Policy() *policy.Policy { return e.policy.Load() }
 
 // SetNodeAddrs sets the node's own addresses, from which the kubelet probes.
 func (e *Engine) SetNodeAddrs(a []netip.Addr) { e.nodeAddrs.Store(&a) }
@@ -112,13 +119,21 @@ func (e *Engine) NewPod(p *inventory.Pod) *PodEngine {
 func (x *PodEngine) Update(p *inventory.Pod) datapath.Mode {
 	pol := x.e.policy.Load()
 	sub := &rules.Subject{Cluster: x.e.set.Cluster, Namespace: p.Namespace, ServiceAccount: p.ServiceAccount, Workload: p.Workload, Labels: p.Labels}
-	v := &view{pod: p, mode: pol.Mode(sub, x.e.set.DefaultMode)}
+	v := &view{pod: p, mode: x.e.mode(pol, sub)}
 	if v.set, v.invalid = rules.Compile(pol.Rules, sub); v.invalid != nil {
 		v.set = &rules.Set{}
 		slog.Error("rules are invalid; the pod has none", "pod", p.Namespace+"/"+p.Name, "error", v.invalid)
 	}
 	x.view.Store(v)
 	return datapath.Mode{Enforce: v.mode == rules.Restrictive, FailOpen: x.e.set.FailOpen}
+}
+
+func (e *Engine) mode(p *policy.Policy, s *rules.Subject) rules.Mode {
+	if !slices.Contains(e.set.Unenforced, s.Namespace) {
+		return p.Mode(s, e.set.DefaultMode)
+	}
+	own := policy.Policy{Modes: slices.DeleteFunc(slices.Clone(p.Modes), func(m policy.ModeSetting) bool { return m.Namespace == "" })}
+	return own.Mode(s, rules.Permissive)
 }
 
 // SetPod gives the engine access to the attached pod.
@@ -167,8 +182,7 @@ func (x *PodEngine) meshVerdict(c *datapath.Connection, start time.Time) (v data
 	}
 	// The proxy may have restarted. Look again without blocking the queue.
 	return x.later(c, func() datapath.Verdict {
-		x.e.mesh.Refresh()
-		if owns, _ := x.e.mesh.Owns(id); owns {
+		if x.e.mesh.Lookup(id) {
 			return datapath.Skip
 		}
 		return x.decide(c, start)

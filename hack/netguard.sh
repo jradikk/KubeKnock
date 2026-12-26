@@ -16,21 +16,28 @@ start)
 . /run/kubeknock-netguard/env
 logger -t kubeknock-netguard "undo timer fired"
 [ -x /usr/local/bin/k3s-killall.sh ] && [ -f /var/lib/kubeknock-test/owner.env ] && timeout 60 /usr/local/bin/k3s-killall.sh
+# Repair only what is missing: replacing healthy DHCP routes would make them static.
 ip link set "$DEV" up
-ip addr replace "$ADDR" dev "$DEV"
-ip route replace "$GW" dev "$DEV" scope link
-ip route replace default via "$GW" dev "$DEV" metric 200
+ip -4 addr show dev "$DEV" | grep -qF " $ADDR " || ip addr add "$ADDR" dev "$DEV"
+ip -4 route show default | grep -qF "via $GW dev $DEV" || {
+  ip route replace "$GW" dev "$DEV" scope link
+  ip route replace default via "$GW" dev "$DEV" metric 200
+}
 touch /run/kubeknock-netguard/fired
 U
   sudo rm -f $DIR/fired
   sudo systemd-run --quiet --collect --unit=$UNIT --on-active=120 --timer-property=AccuracySec=1s /bin/sh $DIR/undo.sh
   log "armed, undo in 120 s";;
 cancel)
-  # shellcheck disable=SC1091
-  GW=$(sudo sed -n 's/^GW=//p' $DIR/env)
-  if ip route get "$GW" >/dev/null && curl -s -o /dev/null --retry 5 --retry-all-errors --max-time 15 https://proxy.golang.org/; then
-    [ ! -e $DIR/fired ] || die "undo already fired"
-    sudo systemctl stop $UNIT.timer; log "network is fine, disarmed"
-  else die "VM network check failed; leaving the undo timer armed"; fi;;
+  # shellcheck disable=SC1090,SC1091
+  source <(sudo cat $DIR/env)
+  [ ! -e $DIR/fired ] || die "undo already fired"
+  ip -4 addr show dev "$DEV" | grep -qF " $ADDR " || die "$DEV lost its address; leaving the undo timer armed"
+  ip -4 route show default | grep -qF "via $GW dev $DEV" || die "the default route changed; leaving the undo timer armed"
+  ping -c 3 -i 0.3 -W 2 -q "$GW" >/dev/null || die "the gateway does not answer; leaving the undo timer armed"
+  # An outage beyond the gateway is nothing that an undo could repair.
+  curl -s -o /dev/null --retry 2 --retry-all-errors --max-time 10 https://proxy.golang.org/ ||
+    log "WARNING: the VM's network is as before, but the internet does not answer"
+  sudo systemctl stop $UNIT.timer; log "network is fine, disarmed";;
 *) die "usage: netguard.sh start|cancel";;
 esac

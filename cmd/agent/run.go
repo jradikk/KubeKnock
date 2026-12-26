@@ -1,0 +1,418 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"golang.org/x/sys/unix"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/informers"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/metadata"
+	"k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/cache"
+
+	"kubeknock/internal/agent"
+	"kubeknock/internal/cniapi"
+	"kubeknock/internal/cniapi/cnipb"
+	"kubeknock/internal/cniinstall"
+	"kubeknock/internal/config"
+	"kubeknock/internal/datapath"
+	"kubeknock/internal/eventlog"
+	"kubeknock/internal/inventory"
+	"kubeknock/internal/kube"
+	"kubeknock/internal/node"
+	"kubeknock/internal/ocsf"
+	"kubeknock/internal/policy"
+	"kubeknock/internal/product"
+)
+
+const (
+	// hostRoot is the node's file system, seen through its first process. The pod
+	// needs hostPID for the network namespaces anyway, so this saves a mount of /.
+	hostRoot    = "/proc/1/root"
+	pluginPath  = "/usr/local/bin/cni-plugin" // in our image
+	eventBuffer = 8192
+	dnsGrace    = 60 * time.Second
+	policyPoll  = 2 * time.Second
+	stuckAfter  = 90 * time.Second // the manager makes a pass at least every 15 s
+)
+
+func socketPath() string { return "/run/" + product.Slug() + "/cni.sock" }
+
+type env struct{ node, namespace, daemonSet string }
+
+func readEnv() (e env, err error) {
+	for k, p := range map[string]*string{"NODE_NAME": &e.node, "POD_NAMESPACE": &e.namespace, "DAEMONSET_NAME": &e.daemonSet} {
+		if *p = os.Getenv(k); *p == "" {
+			err = errors.Join(err, fmt.Errorf("environment variable %s is not set", k))
+		}
+	}
+	return e, err
+}
+
+// installer returns nil if the CNI plugin is switched off.
+func installer(ctx context.Context, c *config.Agent, rt *node.Runtime, namespace string) (*cniinstall.Installer, error) {
+	if !c.CNI.Enabled {
+		return nil, nil
+	}
+	conf, bin := c.CNI.ConfDir, c.CNI.BinDir
+	if conf == "" || bin == "" {
+		dc, db, err := rt.CNIDirs(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("find the CNI directories: %w; set cni.confDir and cni.binDir", err)
+		}
+		if conf == "" {
+			conf = dc
+		}
+		if bin == "" {
+			bin = db
+		}
+	}
+	slog.Info("CNI directories", "configuration", conf, "plugins", bin)
+	return &cniinstall.Installer{ConfDir: filepath.Join(hostRoot, conf), BinDir: filepath.Join(hostRoot, bin), Name: product.Slug(), Binary: pluginPath,
+		Entry:   map[string]any{"socket": socketPath(), "onAgentUnavailable": c.CNI.OnAgentUnavailable, "neverBlock": []string{"kube-system", namespace}},
+		OnState: func(error) {}}, nil
+}
+
+func run(ctx context.Context, path string) error {
+	c, err := config.Load(path)
+	if err != nil {
+		return err
+	}
+	e, err := readEnv()
+	if err != nil {
+		return err
+	}
+	// Enforcing with rules that cannot be read would be a guess. The rules that are
+	// already in the pods stay in place while we fail.
+	pol, sum, err := loadPolicy(c.Agent.RulesDir)
+	if err != nil {
+		return err
+	}
+	rc, err := rest.InClusterConfig()
+	if err != nil {
+		return err
+	}
+	rc.UserAgent = product.Slug() + "-agent/" + product.Version
+	client, err := kubernetes.NewForConfig(rc)
+	if err != nil {
+		return err
+	}
+	meta, err := metadata.NewForConfig(rc)
+	if err != nil {
+		return err
+	}
+	rt, err := node.OpenRuntime(hostRoot, c.CNI.RuntimeSocket, "/proc")
+	if err != nil {
+		return err
+	}
+	defer rt.Close()
+	att, err := datapath.New(product.Slug(), c.Mask)
+	if err != nil {
+		return err
+	}
+	resolvers := c.Cluster.Resolvers
+	if len(resolvers) == 0 {
+		if resolvers, err = resolversFrom("/etc/resolv.conf"); err != nil {
+			return err
+		}
+	}
+	slog.Info("starting", "version", product.Version, "node", e.node, "cluster", c.Cluster.Name, "resolvers", resolvers, "rules", len(pol.Rules))
+
+	m := newMetrics()
+	events := newSink(&ocsf.Writer{Product: product.Name, Out: os.Stdout}, m)
+	log := eventlog.New(c.Level, c.Logging.AggregationInterval.Duration, events.add)
+	inv := inventory.New()
+	mesh := node.NewMesh(inv, e.node, c.Mesh.Namespace, c.Mesh.DaemonSet, hostRoot+"/sys/fs/cgroup")
+	eng := agent.NewEngine(agent.Settings{Cluster: c.Cluster.Name, AgentMode: c.Agent.Mode, DefaultMode: c.Defaults.Mode, OnUnmatched: c.Defaults.OnUnmatched,
+		FailOpen: c.Defaults.FailurePolicy == "open", Resolvers: resolvers, DNSGrace: dnsGrace, Unenforced: []string{"kube-system", e.namespace}}, inv, log, mesh, m, time.Now)
+	eng.SetPolicy(pol)
+	m.policy(len(pol.Rules), nil)
+	if err := setNodeAddrs(eng); err != nil {
+		return err
+	}
+	src, err := kube.New(client, meta, inv)
+	if err != nil {
+		return err
+	}
+	var lastPass atomic.Int64
+	mgr := node.NewManager(node.Config{Node: e.node, Inventory: inv, Engine: eng, Attacher: att, Finder: rt,
+		Skip:        func(*inventory.Pod) bool { return false },
+		Unprotected: func(uid string) bool { return cniapi.TakeUnprotected(hostRoot+socketPath(), uid) },
+		Fetch: func(ctx context.Context, ns, name string) (*inventory.Pod, error) {
+			return src.FetchPod(ctx, client, ns, name)
+		},
+		OnSync: func(s node.Status) { lastPass.Store(time.Now().Unix()); m.sync(s) }})
+	inst, err := installer(ctx, c, rt, e.namespace)
+	if err != nil {
+		return err
+	}
+
+	// Everything below ends with this context. The first failure stops the agent,
+	// and the kubelet starts it again.
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	var wg sync.WaitGroup
+	start := func(what string, fn func() error) {
+		wg.Go(func() {
+			if err := fn(); err != nil && ctx.Err() == nil {
+				cancel(fmt.Errorf("%s: %w", what, err))
+			}
+		})
+	}
+	healthy := func() bool { return time.Since(time.Unix(lastPass.Load(), 0)) < stuckAfter }
+	start("metrics", func() error { return serveHTTP(ctx, c.Metrics.Address, m, healthy) })
+	start("events", func() error { return events.run(ctx, log, c.Logging.AggregationInterval.Duration) })
+	uninstalled := watchUninstall(ctx, client, e)
+	ready := make(chan struct{})
+	start("inventory", func() error { return src.Run(ctx, func() { close(ready) }) })
+	select {
+	case <-ready:
+		start("pods", func() error { mgr.Run(ctx); return nil })
+		start("CNI socket", func() error {
+			l, err := cniapi.Listen(hostRoot + socketPath())
+			if err != nil {
+				return err
+			}
+			return cniapi.Serve(ctx, l, func(ctx context.Context, r *cnipb.AddRequest, fd int) error {
+				return mgr.Added(ctx, r.PodUid, r.PodNamespace, r.PodName, fd)
+			})
+		})
+		if inst != nil {
+			inst.OnState = m.cni
+			start("CNI installer", func() error { return inst.Run(ctx) })
+		}
+		start("rule files", func() error { return watchPolicy(ctx, c.Agent.RulesDir, sum, eng, mgr, m) })
+	case <-ctx.Done():
+	}
+	<-ctx.Done()
+	wg.Wait()
+	detachAll := uninstalled()
+	slog.Info("stopping", "uninstall", detachAll)
+	err = mgr.Stop(detachAll)
+	if detachAll {
+		cctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		err = errors.Join(err, cleanNode(cctx, rt, att, inst))
+	}
+	events.close(log)
+	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
+		err = errors.Join(cause, err)
+	}
+	return err
+}
+
+// detach is the break-glass command. It works without the API and the server.
+func detach(ctx context.Context, path string) error {
+	c, err := config.Load(path)
+	if err != nil {
+		return err
+	}
+	rt, err := node.OpenRuntime(hostRoot, c.CNI.RuntimeSocket, "/proc")
+	if err != nil {
+		return err
+	}
+	defer rt.Close()
+	att, err := datapath.New(product.Slug(), c.Mask)
+	if err != nil {
+		return err
+	}
+	inst, err := installer(ctx, c, rt, "")
+	if err != nil {
+		slog.Warn("the CNI entry stays", "error", err)
+	}
+	slog.Warn("removing all rules from this node on request")
+	return cleanNode(ctx, rt, att, inst)
+}
+
+// cleanNode removes everything that we may have left on the node, also from pods
+// that this process never attached to.
+func cleanNode(ctx context.Context, rt *node.Runtime, att *datapath.NFTables, inst *cniinstall.Installer) (err error) {
+	if inst != nil {
+		err = inst.Uninstall() // first, so that no new pod gets rules
+	}
+	boxes, e := rt.Sandboxes(ctx)
+	err = errors.Join(err, e)
+	n := 0
+	for uid, box := range boxes {
+		fd, e := rt.OpenNetNS(ctx, box)
+		if e != nil {
+			err = errors.Join(err, fmt.Errorf("pod %s: %w", uid, e))
+			continue
+		}
+		if own, e := sameNamespace(fd, "/proc/1/ns/net"); e != nil || own {
+			err = errors.Join(err, e) // a hostNetwork pod: never touch the node itself
+		} else if e := att.RemoveRules(fd); e != nil {
+			err = errors.Join(err, fmt.Errorf("pod %s: %w", uid, e))
+		} else {
+			n++
+		}
+		_ = unix.Close(fd)
+	}
+	err = errors.Join(err, os.RemoveAll(filepath.Dir(hostRoot+socketPath())))
+	slog.Info("rules removed", "pods", n)
+	return err
+}
+
+func sameNamespace(fd int, path string) (bool, error) {
+	var a, b unix.Stat_t
+	if err := errors.Join(unix.Fstat(fd, &a), unix.Stat(path, &b)); err != nil {
+		return false, err
+	}
+	return a.Ino == b.Ino && a.Dev == b.Dev, nil
+}
+
+// watchUninstall watches our own DaemonSet. When the agent is told to stop, this
+// is the difference between a restart, where the rules must stay, and an uninstall.
+func watchUninstall(ctx context.Context, client kubernetes.Interface, e env) func() bool {
+	var gone atomic.Bool
+	f := informers.NewSharedInformerFactoryWithOptions(client, 0, informers.WithNamespace(e.namespace),
+		informers.WithTweakListOptions(func(o *metav1.ListOptions) { o.FieldSelector = "metadata.name=" + e.daemonSet }))
+	set := func(o any) {
+		if m, ok := o.(metav1.Object); ok {
+			gone.Store(m.GetDeletionTimestamp() != nil)
+		}
+	}
+	_, err := f.Apps().V1().DaemonSets().Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
+		AddFunc: set, UpdateFunc: func(_, o any) { set(o) }, DeleteFunc: func(any) { gone.Store(true) }})
+	if err != nil {
+		slog.Error("an uninstall will not be noticed", "error", err)
+	}
+	f.Start(ctx.Done())
+	return gone.Load
+}
+
+func setNodeAddrs(eng *agent.Engine) error {
+	l, err := net.InterfaceAddrs() // of the node, because the agent uses its network
+	if err != nil {
+		return err
+	}
+	var out []netip.Addr
+	for _, a := range l {
+		if p, err := netip.ParsePrefix(a.String()); err == nil && !p.Addr().IsLoopback() {
+			out = append(out, p.Addr().Unmap())
+		}
+	}
+	eng.SetNodeAddrs(out)
+	return nil
+}
+
+func resolversFrom(path string) (out []netip.Addr, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	for s := bufio.NewScanner(f); s.Scan(); {
+		if w := strings.Fields(s.Text()); len(w) > 1 && w[0] == "nameserver" {
+			if a, err := netip.ParseAddr(w[1]); err == nil {
+				out = append(out, a.Unmap())
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no DNS server in %s; set cluster.resolvers", path)
+	}
+	return out, nil
+}
+
+// loadPolicy also returns a checksum of the files, to notice changes cheaply.
+func loadPolicy(dir string) (*policy.Policy, [32]byte, error) {
+	if dir == "" {
+		return &policy.Policy{}, [32]byte{}, nil
+	}
+	sum, err := checksum(dir)
+	if err != nil {
+		return nil, sum, err
+	}
+	p, err := policy.LoadDir(dir)
+	return p, sum, err
+}
+
+func checksum(dir string) (sum [32]byte, err error) {
+	es, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return sum, nil
+	}
+	h := sha256.New()
+	for _, e := range es {
+		if x := filepath.Ext(e.Name()); x != ".yaml" && x != ".yml" {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			return sum, err
+		}
+		fmt.Fprintf(h, "%s %d\n", e.Name(), len(b))
+		h.Write(b)
+	}
+	return [32]byte(h.Sum(nil)), err
+}
+
+func watchPolicy(ctx context.Context, dir string, last [32]byte, eng *agent.Engine, mgr *node.Manager, m *metrics) error {
+	t := time.NewTicker(policyPoll)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-t.C:
+		}
+		if err := setNodeAddrs(eng); err != nil {
+			slog.Warn("addresses of the node", "error", err)
+		}
+		if dir == "" {
+			continue
+		}
+		sum, err := checksum(dir)
+		if err == nil && sum == last {
+			continue
+		}
+		var p *policy.Policy
+		if err == nil {
+			p, err = policy.LoadDir(dir)
+		}
+		last = sum
+		if err != nil {
+			m.policy(0, err)
+			slog.Error("the new rules are invalid; the old ones stay in force", "error", err)
+			continue
+		}
+		eng.SetPolicy(p)
+		mgr.Kick()
+		m.policy(len(p.Rules), nil)
+		slog.Info("rules loaded", "rules", len(p.Rules), "modes", len(p.Modes))
+	}
+}
+
+func serveHTTP(ctx context.Context, addr string, m *metrics, healthy func() bool) error {
+	mux := http.NewServeMux()
+	mux.Handle("GET /metrics", m.handler())
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		if !healthy() {
+			http.Error(w, "the pods of this node were not checked recently", http.StatusServiceUnavailable)
+		}
+	})
+	s := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
+	defer context.AfterFunc(ctx, func() { _ = s.Close() })()
+	if err := s.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+var _ agent.Recorder = (*metrics)(nil)

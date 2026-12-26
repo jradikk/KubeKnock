@@ -1,0 +1,130 @@
+// Package config reads the agent configuration.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net/netip"
+	"os"
+	"strconv"
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/yaml"
+
+	"kubeknock/internal/eventlog"
+	"kubeknock/internal/product"
+	"kubeknock/internal/rules"
+)
+
+// Agent is the configuration file of the agent.
+type Agent struct {
+	APIVersion string `json:"apiVersion"`
+	Kind       string `json:"kind"`
+	Cluster    struct {
+		Name      string       `json:"name"`
+		Resolvers []netip.Addr `json:"resolvers"`
+	} `json:"cluster"`
+	Agent struct {
+		Mode     string `json:"mode"`
+		StateDir string `json:"stateDir"`
+		RulesDir string `json:"rulesDir"`
+	} `json:"agent"`
+	Defaults struct {
+		Mode          rules.Mode      `json:"mode"`
+		OnUnmatched   rules.Unmatched `json:"onUnmatched"`
+		FailurePolicy string          `json:"failurePolicy"`
+	} `json:"defaults"`
+	CNI struct {
+		Enabled            bool   `json:"enabled"`
+		OnAgentUnavailable string `json:"onAgentUnavailable"`
+		ConfDir            string `json:"confDir"`
+		BinDir             string `json:"binDir"`
+		RuntimeSocket      string `json:"runtimeSocket"`
+	} `json:"cni"`
+	Mesh struct {
+		Namespace string `json:"namespace"`
+		DaemonSet string `json:"daemonSet"`
+	} `json:"mesh"`
+	Datapath struct {
+		ConntrackMarkMask string `json:"conntrackMarkMask"`
+	} `json:"datapath"`
+	Logging struct {
+		Level               string          `json:"level"`
+		AggregationInterval metav1.Duration `json:"aggregationInterval"`
+	} `json:"logging"`
+	Metrics struct {
+		Address string `json:"address"`
+	} `json:"metrics"`
+
+	Mask  uint32         `json:"-"`
+	Level eventlog.Level `json:"-"`
+}
+
+// Load reads and checks a file. Unknown fields are errors.
+func Load(path string) (*Agent, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	c, err := parse(b)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return c, nil
+}
+
+func parse(b []byte) (*Agent, error) {
+	c := &Agent{}
+	c.Agent.Mode, c.Agent.StateDir = "daemonset", "/var/lib/"+product.Slug()
+	c.Defaults.Mode, c.Defaults.OnUnmatched, c.Defaults.FailurePolicy = rules.Permissive, rules.OnUnmatchedDeny, "closed"
+	c.CNI.Enabled, c.CNI.OnAgentUnavailable = true, "allow"
+	c.Mesh.Namespace, c.Mesh.DaemonSet = "istio-system", "ztunnel"
+	c.Datapath.ConntrackMarkMask = "0x30000000"
+	c.Logging.Level, c.Logging.AggregationInterval.Duration = "aggregated", time.Minute
+	c.Metrics.Address = ":9464"
+	if err := yaml.UnmarshalStrict(b, c); err != nil {
+		return nil, err
+	}
+	var errs []error
+	bad := func(field string, v any) {
+		errs = append(errs, fmt.Errorf("%s: unsupported value %q", field, fmt.Sprint(v)))
+	}
+	if c.APIVersion != product.APIVersion {
+		bad("apiVersion", c.APIVersion)
+	}
+	if c.Kind != "AgentConfig" {
+		bad("kind", c.Kind)
+	}
+	if c.Cluster.Name == "" {
+		errs = append(errs, errors.New("cluster.name is required"))
+	}
+	if c.Agent.Mode != "daemonset" {
+		bad("agent.mode", c.Agent.Mode)
+	}
+	if m := c.Defaults.Mode; m != rules.Permissive && m != rules.Restrictive {
+		bad("defaults.mode", m)
+	}
+	if c.Defaults.OnUnmatched != rules.OnUnmatchedDeny { // holding needs the server
+		bad("defaults.onUnmatched", c.Defaults.OnUnmatched)
+	}
+	if p := c.Defaults.FailurePolicy; p != "closed" && p != "open" {
+		bad("defaults.failurePolicy", p)
+	}
+	if v := c.CNI.OnAgentUnavailable; v != "allow" && v != "block" {
+		bad("cni.onAgentUnavailable", v)
+	}
+	if c.Logging.AggregationInterval.Duration < time.Second {
+		bad("logging.aggregationInterval", c.Logging.AggregationInterval.Duration)
+	}
+	var err error
+	if c.Level, err = eventlog.ParseLevel(c.Logging.Level); err != nil {
+		errs = append(errs, fmt.Errorf("logging.level: %w", err))
+	}
+	m, err := strconv.ParseUint(c.Datapath.ConntrackMarkMask, 0, 32)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("datapath.conntrackMarkMask: %w", err))
+	}
+	c.Mask = uint32(m)
+	return c, errors.Join(errs...)
+}

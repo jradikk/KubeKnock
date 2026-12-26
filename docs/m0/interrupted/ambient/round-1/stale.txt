@@ -1,0 +1,14 @@
+# stale on ambient, 2026-12-26T09:47:39+00:00, kernel 7.0.0-28-generic
+09:47:41.242 connecting to 10.43.89.230:7200
+09:47:43.244 FAILED after 2.001s: dial tcp 10.43.89.230:7200: i/o timeout
+socket is gone; releasing the SYN anyway: released 1
+
+### wire, at the server
+
+
+### server application, connections from source port none
+saw nothing
+
+### agent
+{"ev":"sock_change","flow":"tcp 10.42.0.8:46958-\u003e10.43.89.230:7200","held_s":2.299131583,"now":"gone","t":"09:47:43.542"}
+{"err":"\u003cnil\u003e","ev":"decided","flow":"tcp 10.42.0.8:46958-\u003e10.43.89.230:7200","held_s":4.037171469,"t":"09:47:45.280","verdict":1}

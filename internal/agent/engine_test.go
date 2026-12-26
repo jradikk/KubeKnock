@@ -47,7 +47,13 @@ func (m *fakeMesh) Owns(id uint64) (bool, bool) {
 	defer m.mu.Unlock()
 	return m.known && id == ztCgroup, id == appCgroup
 }
-func (m *fakeMesh) Refresh() { m.mu.Lock(); defer m.mu.Unlock(); m.known = true; m.refreshed++ }
+func (m *fakeMesh) Lookup(id uint64) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.known = true
+	m.refreshed++
+	return id == ztCgroup
+}
 
 type noMetrics struct{}
 
@@ -222,5 +228,27 @@ func TestMesh(t *testing.T) {
 	}
 	if v := await(t, f.PodEngine, tcp("169.254.7.127:5000", "10.42.0.5:8080", ingress)); v != datapath.Allow {
 		t.Errorf("istio probe: verdict %d", v)
+	}
+}
+
+func TestUnenforcedNamespaces(t *testing.T) {
+	sys := &inventory.Pod{UID: "d", Namespace: "kube-system", Name: "dns"}
+	for _, tc := range []struct {
+		modes []policy.ModeSetting
+		want  bool
+	}{
+		{nil, false},
+		{[]policy.ModeSetting{{Mode: rules.Restrictive}}, false},
+		{[]policy.ModeSetting{{Namespace: "kube-system", Mode: rules.Restrictive}}, true},
+	} {
+		e := NewEngine(Settings{DefaultMode: rules.Restrictive, Unenforced: []string{"kube-system"}}, inventory.New(), nil, &fakeMesh{}, noMetrics{}, time.Now)
+		e.SetPolicy(&policy.Policy{Modes: tc.modes})
+		if got := e.NewPod(sys).Update(sys).Enforce; got != tc.want {
+			t.Errorf("%+v: enforced %v", tc.modes, got)
+		}
+		app := &inventory.Pod{UID: "a", Namespace: "app", Name: "a"}
+		if !e.NewPod(app).Update(app).Enforce {
+			t.Error("other namespaces must stay enforced")
+		}
 	}
 }

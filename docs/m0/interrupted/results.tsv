@@ -1,0 +1,87 @@
+round-1	PASS	flannel	1	outbound: SYN held 20 s, then connects	answer after 21.163 s
+round-1	PASS	flannel	1	outbound: SYN held 100 s, then connects	answer after 102.211 s
+round-1	PASS	flannel	1	outbound: app gives up after 3 s	
+round-1	PASS	flannel	1	outbound: its retry is held, then connects	answer after 4.933 s
+round-1	PASS	flannel	1	outbound: other flows continue	new_connections=2220 established_roundtrips=2220 failures=0
+round-1	PASS	flannel	1	outbound: never reset while waiting	FAILED after 136.255s: dial tcp 10.43.92.4:7999: connect: connection timed out
+round-1	PASS	flannel	1,4	inbound: held 20 s, then connects	answer after 20.075 s
+round-1	PASS	flannel	1,4	inbound: held 100 s, then connects	answer after 100.1 s
+round-1	PASS	flannel	1,4	inbound: retry is held, then connects	answer after 3.919 s
+round-1	PASS	flannel	1,4	inbound: other flows continue	new_connections=2021 established_roundtrips=2021 failures=0
+round-1	PASS	flannel	2	one userspace packet per connection	connections=2934 userspace=[2938, 2935]
+round-1	PASS	flannel	2	later packets match the mark in the kernel	fast path=[11744, 8920, 8927, 11753]
+round-1	PASS	flannel	2	conntrack mark is right, mesh bits kept	['0x10000000', '0x10000000']
+round-1	PASS	flannel	3	SO_MARK cannot forge a verdict	12 attempts
+round-1	PASS	flannel	3	AF_PACKET and AF_XDP are blocked by the guard	without the guard 3 datagrams escaped
+round-1	PASS	flannel	3	normal traffic passes the guard	
+round-1	PASS	flannel	3	other protocols are blocked	without the rule 2 packets arrived
+round-1	PASS	flannel	2	denied at the source fails at once	seconds=[0.0, 0.0, 0.0]
+round-1	PASS	flannel	2	denied at the destination fails at once	seconds=[0.0, 0.0, 0.0]
+round-1	PASS	flannel	1	stale SYN never reaches the application	
+round-1	PASS	flannel	1	NET_ADMIN alone detects that the app gave up	
+round-1	PASS	flannel	1	NET_ADMIN alone holds and releases	answer after 3.038 s
+round-1	PASS	flannel	1	UDP datagram held, then delivered	answer after 2.912 s
+round-1	PASS	flannel	1	UDP: detects that the app gave up	
+round-1	PASS	flannel	4	DNS replies reach the DNS queue	
+round-1	PASS	flannel	5	without the plugin the first packet escapes	
+round-1	PASS	flannel	5	with the plugin the first packet is caught	
+round-1	PASS	flannel	6	no queue drops or failures under load	
+round-1	PASS	flannel	all	nothing changed on the host outside the pods	
+round-1	PASS	ambient	1	outbound: SYN held 20 s, then connects	answer after 21.149 s
+round-1	PASS	ambient	1	outbound: SYN held 100 s, then connects	answer after 102.142 s
+round-1	PASS	ambient	1	outbound: app gives up after 3 s	
+round-1	PASS	ambient	1	outbound: its retry is held, then connects	answer after 4.938 s
+round-1	PASS	ambient	1	outbound: other flows continue	new_connections=2176 established_roundtrips=2176 failures=0
+round-1	PASS	ambient	1	outbound: never reset while waiting	FAILED after 134.582s: dial tcp 10.43.89.230:7999: connect: connection timed out
+round-1	PASS	ambient	1,4	inbound, held for 20 s: ztunnel's own 10 s limit, not earlier	REPLY after 10.001s: "
+round-1	PASS	ambient	1,4	inbound, held for 100 s: ztunnel's own 10 s limit, not earlier	REPLY after 10.004s: "
+round-1	PASS	ambient	1,4	inbound: retry is held, then connects	answer after 3.937 s
+round-1	PASS	ambient	1,4	inbound: other flows continue	new_connections=1999 established_roundtrips=1999 failures=0
+round-1	PASS	ambient	2	one userspace packet per connection	connections=3162 userspace=[3166, 3163]
+round-1	PASS	ambient	2	later packets match the mark in the kernel	fast path=[15817, 38800, 9543, 34592]
+round-1	PASS	ambient	2	conntrack mark is right, mesh bits kept	['0x10000111', '0x10000111']
+round-1	PASS	ambient	3	SO_MARK cannot forge a verdict	12 attempts
+round-1	PASS	ambient	3	AF_PACKET and AF_XDP are blocked by the guard	without the guard 3 datagrams escaped
+round-1	PASS	ambient	3	normal traffic passes the guard	
+round-1	PASS	ambient	3	other protocols are blocked	without the rule 2 packets arrived
+round-1	PASS	ambient	2	denied at the source fails at once	seconds=[0.0, 0.0, 0.0]
+round-1	PASS	ambient	2	denied at the destination fails at once	seconds=[0.001, 0.001, 0.0]
+round-1	PASS	ambient	1	stale SYN never reaches the application	
+round-1	PASS	ambient	1	NET_ADMIN alone detects that the app gave up	
+round-1	PASS	ambient	1	NET_ADMIN alone holds and releases	answer after 3.007 s
+round-1	PASS	ambient	1	UDP datagram held, then delivered	answer after 2.894 s
+round-1	PASS	ambient	1	UDP: detects that the app gave up	
+round-1	PASS	ambient	4	DNS replies reach the DNS queue	
+round-1	PASS	ambient	5	without the plugin the first packet escapes	
+round-1	PASS	ambient	5	with the plugin the first packet is caught	
+round-1	PASS	ambient	6	no queue drops or failures under load	
+round-1	PASS	ambient	all	nothing changed on the host outside the pods	
+round-1	PASS	cilium	1	outbound: SYN held 20 s, then connects	answer after 21.183 s
+round-1	PASS	cilium	1	outbound: SYN held 100 s, then connects	answer after 102.224 s
+round-1	PASS	cilium	1	outbound: app gives up after 3 s	
+round-1	PASS	cilium	1	outbound: its retry is held, then connects	answer after 4.946 s
+round-1	PASS	cilium	1	outbound: other flows continue	new_connections=2222 established_roundtrips=2222 failures=0
+round-1	PASS	cilium	1	outbound: never reset while waiting	FAILED after 134.612s: dial tcp 10.43.99.252:7999: connect: connection timed out
+round-1	PASS	cilium	1,4	inbound: held 20 s, then connects	answer after 20.065 s
+round-1	PASS	cilium	1,4	inbound: held 100 s, then connects	answer after 100.088 s
+round-1	PASS	cilium	1,4	inbound: retry is held, then connects	answer after 3.939 s
+round-1	PASS	cilium	1,4	inbound: other flows continue	new_connections=2025 established_roundtrips=2025 failures=0
+round-1	PASS	cilium	2	one userspace packet per connection	connections=3631 userspace=[3632, 3635]
+round-1	PASS	cilium	2	later packets match the mark in the kernel	fast path=[14529, 10973, 10979, 14538]
+round-1	PASS	cilium	2	conntrack mark is right, mesh bits kept	['0x10000000', '0x10000000']
+round-1	PASS	cilium	3	SO_MARK cannot forge a verdict	12 attempts
+round-1	PASS	cilium	3	AF_PACKET and AF_XDP are blocked by the guard	without the guard 3 datagrams escaped
+round-1	PASS	cilium	3	normal traffic passes the guard	
+round-1	PASS	cilium	3	other protocols are blocked	without the rule 0 packets arrived
+round-1	PASS	cilium	2	denied at the source fails at once	seconds=[0.0, 0.0, 0.0]
+round-1	PASS	cilium	2	denied at the destination fails at once	seconds=[0.0, 0.0, 0.0]
+round-1	PASS	cilium	1	stale SYN never reaches the application	
+round-1	PASS	cilium	1	NET_ADMIN alone detects that the app gave up	
+round-1	PASS	cilium	1	NET_ADMIN alone holds and releases	answer after 3.02 s
+round-1	PASS	cilium	1	UDP datagram held, then delivered	answer after 2.907 s
+round-1	PASS	cilium	1	UDP: detects that the app gave up	
+round-1	PASS	cilium	4	DNS replies reach the DNS queue	
+round-1	PASS	cilium	5	without the plugin the first packet escapes	
+round-1	PASS	cilium	5	with the plugin the first packet is caught	
+round-1	PASS	cilium	6	no queue drops or failures under load	
+round-1	PASS	cilium	all	nothing changed on the host outside the pods	

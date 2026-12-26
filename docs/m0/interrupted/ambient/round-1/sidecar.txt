@@ -1,0 +1,22 @@
+# sidecar on ambient, 2026-12-26T09:47:52+00:00, kernel 7.0.0-28-generic
+
+### capabilities of the agent container
+CapEff:	0000000000001000
+
+### app gives up after 3 s
+09:47:52.879 connecting to 10.43.89.230:7005
+09:47:55.882 FAILED after 3.003s: dial tcp 10.43.89.230:7005: i/o timeout
+released 1
+
+### retry, held and allowed by the sidecar
+09:47:55.994 connecting to 10.43.89.230:7005
+09:47:58.998 CONNECTED after 3.004s local=10.42.0.9:36214
+09:47:59.001 REPLY after 3.007s: "you are 10.42.0.9:41929" err=<nil>
+
+### agent
+{"act":"hold","ctinfo":2,"ctmark":"0x0","ev":"packet","flow":"tcp 10.42.0.9:40060-\u003e10.43.89.230:7005","hook":"output","in":0,"out":2,"pktmark":"0x0","q":100,"sock_cgroup":69353,"sock_state":2,"syn":true,"t":"09:47:52.879","uid":0}
+{"act":"hold","ctinfo":2,"ctmark":"0x0","ev":"packet","flow":"tcp 10.42.0.9:36214-\u003e10.43.89.230:7005","hook":"output","in":0,"out":2,"pktmark":"0x0","q":100,"sock_cgroup":69353,"sock_state":2,"syn":true,"t":"09:47:55.994","uid":0}
+{"ev":"sock_change","flow":"tcp 10.42.0.9:40060-\u003e10.43.89.230:7005","held_s":3.4031607409999998,"now":"gone","t":"09:47:56.282"}
+{"ev":"gave_up_dropped","flow":"tcp 10.42.0.9:40060-\u003e10.43.89.230:7005","held_s":3.40340695,"t":"09:47:56.283"}
+{"err":"\u003cnil\u003e","ev":"decided","flow":"tcp 10.42.0.9:36214-\u003e10.43.89.230:7005","held_s":3.003938668,"t":"09:47:58.998","verdict":1}
+{"act":"allow","ctinfo":2,"ctmark":"0x0","ev":"packet","flow":"tcp 10.42.0.9:43366-\u003e10.42.0.7:15008","hook":"output","in":0,"out":2,"pktmark":"0x539","q":100,"sock_cgroup":68538,"sock_state":1,"syn":true,"t":"09:47:58.999","uid":0}
