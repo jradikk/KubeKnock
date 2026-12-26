@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"os"
 	"runtime"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/google/nftables"
@@ -400,6 +403,39 @@ func (p *pod) Intact() (bool, error) {
 		delete(want, t.Family)
 	}
 	return len(want) == 0, nil
+}
+
+// Queues implements Pod.
+func (p *pod) Queues() (waiting, dropped uint64, err error) {
+	var b []byte
+	err = InNamespace(p.ns, func() (err error) {
+		b, err = os.ReadFile("/proc/thread-self/net/netfilter/nfnetlink_queue")
+		return err
+	})
+	if err != nil {
+		return 0, 0, err
+	}
+	return parseQueues(b)
+}
+
+// parseQueues adds up all lines. The columns are: queue, port, waiting, copy mode, copy
+// range, dropped because the queue was full, dropped because we read too slowly, last
+// packet, and 1.
+func parseQueues(b []byte) (waiting, dropped uint64, err error) {
+	for l := range strings.Lines(string(b)) {
+		f := strings.Fields(l)
+		if len(f) < 7 {
+			return 0, 0, fmt.Errorf("unexpected line about a queue: %q", l)
+		}
+		var n [3]uint64
+		for i, c := range []int{2, 5, 6} {
+			if n[i], err = strconv.ParseUint(f[c], 10, 64); err != nil {
+				return 0, 0, err
+			}
+		}
+		waiting, dropped = waiting+n[0], dropped+n[1]+n[2]
+	}
+	return waiting, dropped, nil
 }
 
 func (p *pod) Close() error {

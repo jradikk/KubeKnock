@@ -63,6 +63,9 @@ type Pod interface {
 	Addrs() []netip.Addr
 	// Intact reports whether the rules in the pod are still the ones we loaded.
 	Intact() (bool, error)
+	// Queues returns how many packets wait in the queues, held ones included, and how
+	// many the queues have lost since the pod was attached.
+	Queues() (waiting, dropped uint64, err error)
 	// Close stops handling packets but leaves the rules in place.
 	Close() error
 	// Detach removes the rules, then closes.

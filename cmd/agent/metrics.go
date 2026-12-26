@@ -22,7 +22,10 @@ type metrics struct {
 	tampered, late                      prometheus.Gauge
 	installed, valid, ruleNum, detached prometheus.Gauge
 	connected, expires                  prometheus.Gauge
-	dropped                             prometheus.Counter
+	dropped, lost                       prometheus.Counter
+	queued, loaded                      prometheus.Gauge
+	revision                            *prometheus.GaugeVec
+	lostBefore                          uint64
 }
 
 func newMetrics() *metrics {
@@ -42,8 +45,12 @@ func newMetrics() *metrics {
 		connected: g("server_connected", "1 if the server answers."),
 		expires:   g("certificate_expiry_timestamp_seconds", "When the current certificate expires."),
 		detached:  g("detached", "1 if somebody detached this node on purpose."),
+		queued:    g("queued_packets", "Packets that wait for a decision, held ones included."),
+		loaded:    g("rules_loaded_timestamp_seconds", "When the rules last changed on this node."),
+		revision:  prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: ns, Name: "rules_info", Help: "Always 1. The label has the revision of the rules from the server."}, []string{"revision"}),
+		lost:      prometheus.NewCounter(prometheus.CounterOpts{Namespace: ns, Name: "queue_dropped_packets_total", Help: "Packets lost because the queue of a pod was full."}),
 		dropped:   prometheus.NewCounter(prometheus.CounterOpts{Namespace: ns, Name: "events_dropped_total", Help: "Log events lost because the output was too slow."})}
-	m.reg.MustRegister(m.decisions, m.latency, m.pods, m.tampered, m.late, m.installed, m.valid, m.ruleNum, m.detached, m.connected, m.expires, m.dropped, collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	m.reg.MustRegister(m.decisions, m.latency, m.pods, m.tampered, m.late, m.installed, m.valid, m.ruleNum, m.detached, m.connected, m.expires, m.dropped, m.lost, m.queued, m.revision, m.loaded, collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }
 
@@ -60,6 +67,9 @@ func (m *metrics) sync(s node.Status) {
 	m.pods.WithLabelValues("failed").Set(float64(s.Failed))
 	m.tampered.Set(float64(s.Tampered))
 	m.late.Set(float64(s.Late))
+	m.queued.Set(float64(s.Queued))
+	m.lost.Add(float64(s.Dropped - m.lostBefore))
+	m.lostBefore = s.Dropped
 }
 
 func (m *metrics) cni(err error) { m.installed.Set(flag01(err == nil)) }
@@ -80,6 +90,7 @@ func (m *metrics) policy(n int, err error) {
 	m.valid.Set(flag01(err == nil))
 	if err == nil {
 		m.ruleNum.Set(float64(n))
+		m.loaded.SetToCurrentTime()
 	}
 }
 

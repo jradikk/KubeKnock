@@ -258,16 +258,3 @@ func TestPerformance(t *testing.T) {
 	line("10,000 per second without the agent: %.0f reached, p99 %.1f ms.", base.rate.PerSecond, base.rate.P99/1000)
 	line("New connection without the agent: p50 %.0f µs, p99 %.0f µs. With it: %.0f and %.0f µs. With many pods and rules: %.0f and %.0f µs.", base.one.P50, base.one.P99, few.one.P50, few.one.P99, full.one.P50, full.one.P99)
 }
-
-// perNode returns a metric of the agent on every node.
-func perNode(t testing.TB, name string) (out []float64) {
-	t.Helper()
-	for _, v := range strings.Split(metric(t, name), ",") {
-		f, err := strconv.ParseFloat(v, 64)
-		if err != nil {
-			t.Fatalf("%s: %q", name, v)
-		}
-		out = append(out, f)
-	}
-	return out
-}

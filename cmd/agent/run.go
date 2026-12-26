@@ -212,6 +212,8 @@ func run(ctx context.Context, path string) error {
 				last.Store(s)
 				mgr.Kick()
 				m.policy(len(s.Policy.Rules), nil)
+				m.revision.Reset()
+				m.revision.WithLabelValues(s.Revision).Set(1)
 				slog.Info("rules loaded", "revision", s.Revision, "rules", len(s.Policy.Rules), "modes", len(s.Policy.Modes))
 			},
 			Connected: func(up bool) { m.server(up, creds.Expires()) }, Attempts: set.Attempts, Stats: set.Stats}

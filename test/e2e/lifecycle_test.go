@@ -79,28 +79,33 @@ spec:
 `, name, ns, ext1v4)
 }
 
-// streams keeps established connections busy while something is broken.
+// streams keeps established connections busy while something is broken. They run
+// without us, because "kubectl exec" itself breaks when Kubernetes restarts.
 func streams(t *testing.T, d time.Duration) (check func()) {
 	t.Helper()
-	type done struct {
-		who, out string
-		err      error
+	id := fmt.Sprintf("stream-%d", time.Now().UnixNano())
+	says := func(pod, what string) bool {
+		ns, name, _ := strings.Cut(pod, "/")
+		out, err := run(10*time.Second, "", "kubectl", "-n", ns, "logs", name, "--since=10m")
+		return err == nil && strings.Contains(out, id+" "+what)
 	}
-	ch := make(chan done, 3)
 	targets := map[string]string{"strict/c-cidr": join(ext1v4, 8080), "peers/client": join(addr(t, "peers", "app=web", false), 8080), "strict/c-to-gated": join(addr(t, "gated", "app=server", false), 8080)}
+	end := time.Now().Add(d)
 	for p, to := range targets {
-		ns, name, _ := strings.Cut(p, "/")
-		go func() {
-			out, err := run(d+30*time.Second, "", "kubectl", "-n", ns, "exec", name, "--", "/tool", "stream", "--to", to, "--for", d.String())
-			ch <- done{p, out, err}
-		}()
+		tool(t, p, "stream", "--to", to, "--for", d.String(), "--name", id, "--detach")
 	}
-	time.Sleep(2 * time.Second) // all connected
+	for p := range targets {
+		eventually(t, 10*time.Second, "a connection of "+p, func() bool { return says(p, "connected") })
+	}
 	return func() {
 		t.Helper()
-		for range targets {
-			if r := <-ch; r.err != nil || !strings.Contains(r.out, "roundtrips") {
-				t.Errorf("established connection of %s broke: %s %v", r.who, r.out, r.err)
+		for p := range targets {
+			for done := false; !done; time.Sleep(200 * time.Millisecond) {
+				broke := says(p, "broke")
+				if done = broke || says(p, "roundtrips"); broke || !done && time.Since(end) > 20*time.Second {
+					t.Errorf("the established connection of %s broke", p)
+					done = true
+				}
 			}
 		}
 	}
@@ -182,6 +187,7 @@ func queueFull(t *testing.T) {
 	}
 	resume()
 	ready(t)
+	eventually(t, 40*time.Second, "the metric counts the lost packets", func() bool { v := perNode(t, "kubeknock_agent_queue_dropped_packets_total"); return slices.Max(v) > 0 })
 	eventually(t, 20*time.Second, "normal again", func() bool { return dial(t, "strict/c-cidr", "tcp4", join(ext1v4, 8080))[0].Kind == "ok" })
 	stillEnforced(t)
 	check()

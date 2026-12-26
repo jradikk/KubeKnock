@@ -34,6 +34,8 @@ type Status struct {
 	Attached, Failed int
 	Tampered         uint64 // times that rules had to be restored
 	Late             uint64 // pods that started before they were protected
+	Queued           uint64 // packets that wait for a decision, as of the last check
+	Dropped          uint64 // packets lost by full queues
 }
 
 type attached struct {
@@ -46,6 +48,8 @@ type attached struct {
 	mode    datapath.Mode
 	since   time.Time
 	checked time.Time
+	queued  uint64 // when last checked, like the next one
+	dropped uint64
 }
 
 // Manager attaches the datapath to every pod of the node.
@@ -66,6 +70,7 @@ type Manager struct {
 	pods     map[string]*attached
 	tampered uint64
 	late     uint64
+	dropped  uint64
 	first    bool // the first pass is done
 	stopped  bool
 }
@@ -180,6 +185,10 @@ func (m *Manager) pass(ctx context.Context) {
 
 func (m *Manager) report(st Status, failed int) {
 	st.Attached, st.Failed, st.Tampered, st.Late = len(m.pods), max(st.Failed, failed-len(m.pods)), m.tampered, m.late
+	st.Dropped = m.dropped
+	for _, a := range m.pods {
+		st.Queued += a.queued
+	}
 	m.onSync(st)
 }
 
@@ -241,6 +250,15 @@ func (m *Manager) update(a *attached, p *inventory.Pod) {
 	a.engine.Review()
 	if time.Since(a.checked) < resync {
 		return
+	}
+	if queued, dropped, err := a.pod.Queues(); err != nil {
+		slog.Warn("cannot read the state of the queues", "pod", name, "error", err)
+	} else {
+		if dropped > a.dropped {
+			m.dropped += dropped - a.dropped
+			slog.Warn("packets were lost because too many new connections came at once", "pod", name, "count", dropped-a.dropped)
+		}
+		a.queued, a.dropped = queued, dropped
 	}
 	ok, err := a.pod.Intact()
 	if err != nil {

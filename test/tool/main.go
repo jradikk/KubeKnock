@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"strings"
 	"syscall"
 	"time"
@@ -205,13 +206,24 @@ func streamMain(args []string) {
 	fs := flag.NewFlagSet("stream", flag.ExitOnError)
 	to := fs.String("to", "", "host:port")
 	d := fs.Duration("for", 10*time.Second, "")
+	name := fs.String("name", "", "begins every line of the output")
+	detach := fs.Bool("detach", false, "run in the background and write to the log of the container, to survive a restart of Kubernetes")
 	check(fs.Parse(args))
+	if *detach {
+		out, err := os.OpenFile("/proc/1/fd/1", os.O_WRONLY, 0)
+		check(err)
+		c := exec.Command("/proc/self/exe", "stream", "--to", *to, "--for", d.String(), "--name", *name)
+		c.Stdout, c.Stderr, c.SysProcAttr = out, out, &syscall.SysProcAttr{Setsid: true}
+		check(c.Start())
+		return
+	}
+	log.SetPrefix(*name + " broke: ")
 	c, err := net.DialTimeout("tcp", *to, 5*time.Second)
 	check(err)
 	b := make([]byte, 256)
 	_, err = c.Read(b) // the greeting
 	check(err)
-	fmt.Println("connected")
+	fmt.Println(*name, "connected")
 	n := 0
 	for end := time.Now().Add(*d); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 		check(c.SetDeadline(time.Now().Add(5 * time.Second)))
@@ -221,7 +233,7 @@ func streamMain(args []string) {
 		check(err)
 		n++
 	}
-	fmt.Printf("roundtrips %d\n", n)
+	fmt.Printf("%s roundtrips %d\n", *name, n)
 }
 
 // flushMain removes every nftables rule of the pod, as an attacker with NET_ADMIN

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -286,4 +287,17 @@ func baseRules(t testing.TB) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// perNode returns a metric of the agent on every node.
+func perNode(t testing.TB, name string) (out []float64) {
+	t.Helper()
+	for _, v := range strings.Split(metric(t, name), ",") {
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil {
+			t.Fatalf("%s: %q", name, v)
+		}
+		out = append(out, f)
+	}
+	return out
 }

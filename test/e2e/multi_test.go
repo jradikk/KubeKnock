@@ -11,11 +11,9 @@ import (
 )
 
 // TestMulti has two clusters and one server, which runs in the first. Both have the
-// same namespaces and workloads, so a mix-up would show.
+// same namespaces and workloads, so a mix-up would show. e2e.sh leaves it out for all
+// profiles but multi.
 func TestMulti(t *testing.T) {
-	if profile != "multi" {
-		return // needs two clusters
-	}
 	for _, s := range []struct {
 		name string
 		fn   func(*testing.T)
