@@ -236,3 +236,15 @@ func writeCache(path string, u *agentv1.Update) error {
 	}
 	return os.Rename(f.Name(), path)
 }
+
+// RemoveCache deletes the saved rules. The directory goes only if nothing else is in it.
+func RemoveCache(path string) error {
+	left, err := filepath.Glob(filepath.Join(filepath.Dir(path), ".rules-*")) // of a crash while writing
+	for _, f := range append(left, path) {
+		if e := os.Remove(f); !errors.Is(e, os.ErrNotExist) {
+			err = errors.Join(err, e)
+		}
+	}
+	_ = os.Remove(filepath.Dir(path))
+	return err
+}

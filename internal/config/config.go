@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -25,6 +26,15 @@ type Agent struct {
 		Name      string       `json:"name"`
 		Resolvers []netip.Addr `json:"resolvers"`
 	} `json:"cluster"`
+	// Without a server the agent takes its rules from agent.rulesDir.
+	Server struct {
+		Address   string `json:"address"`
+		CAFile    string `json:"caFile"`
+		TokenFile string `json:"tokenFile"`
+	} `json:"server"`
+	Sync struct {
+		Interval metav1.Duration `json:"interval"`
+	} `json:"sync"`
 	Agent struct {
 		Mode     string `json:"mode"`
 		StateDir string `json:"stateDir"`
@@ -83,6 +93,7 @@ func parse(b []byte) (*Agent, error) {
 	c.Datapath.ConntrackMarkMask = "0x30000000"
 	c.Logging.Level, c.Logging.AggregationInterval.Duration = "aggregated", time.Minute
 	c.Metrics.Address = ":9464"
+	c.Sync.Interval.Duration = 10 * time.Second
 	if err := yaml.UnmarshalStrict(b, c); err != nil {
 		return nil, err
 	}
@@ -98,6 +109,20 @@ func parse(b []byte) (*Agent, error) {
 	}
 	if c.Cluster.Name == "" {
 		errs = append(errs, errors.New("cluster.name is required"))
+	}
+	if s := c.Server; s.Address != "" {
+		if s.CAFile == "" || s.TokenFile == "" {
+			errs = append(errs, errors.New("server.caFile and server.tokenFile are required with server.address"))
+		}
+		if c.Agent.RulesDir != "" {
+			errs = append(errs, errors.New("agent.rulesDir and server.address exclude each other"))
+		}
+	}
+	if d := c.Agent.StateDir; !filepath.IsAbs(d) || filepath.Clean(d) != d || d == "/" {
+		bad("agent.stateDir", d)
+	}
+	if d := c.Sync.Interval.Duration; d < time.Second || d > time.Minute {
+		bad("sync.interval", d)
 	}
 	if c.Agent.Mode != "daemonset" {
 		bad("agent.mode", c.Agent.Mode)

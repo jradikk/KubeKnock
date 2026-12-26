@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -430,3 +431,30 @@ func TestWhoMayConnect(t *testing.T) {
 }
 
 func certPool(c *x509.Certificate) *x509.CertPool { p := x509.NewCertPool(); p.AddCert(c); return p }
+
+func TestRemoveCache(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	write := func(name string) {
+		if err := errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, name), nil, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("rules")
+	write(".rules-1")
+	write("other")
+	if err := link.RemoveCache(filepath.Join(dir, "rules")); err != nil {
+		t.Fatal(err)
+	}
+	if e, _ := os.ReadDir(dir); len(e) != 1 || e[0].Name() != "other" {
+		t.Fatal("left in the directory:", e)
+	}
+	os.Remove(filepath.Join(dir, "other"))
+	for range 2 { // also when there is nothing to remove
+		if err := link.RemoveCache(filepath.Join(dir, "rules")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("the empty directory is still there")
+		}
+	}
+}

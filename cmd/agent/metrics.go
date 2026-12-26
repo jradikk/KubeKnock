@@ -24,6 +24,7 @@ type metrics struct {
 	pods                                *prometheus.GaugeVec
 	tampered, late                      prometheus.Gauge
 	installed, valid, ruleNum, detached prometheus.Gauge
+	connected, expires                  prometheus.Gauge
 	dropped                             prometheus.Counter
 }
 
@@ -41,9 +42,11 @@ func newMetrics() *metrics {
 		installed: g("cni_installed", "1 if the CNI plugin is installed."),
 		valid:     g("rules_valid", "1 if the last change of the rules was accepted."),
 		ruleNum:   g("rules", "Rules in force, for all workloads."),
+		connected: g("server_connected", "1 if the server answers."),
+		expires:   g("certificate_expiry_timestamp_seconds", "When the current certificate expires."),
 		detached:  g("detached", "1 if somebody detached this node on purpose."),
 		dropped:   prometheus.NewCounter(prometheus.CounterOpts{Namespace: ns, Name: "events_dropped_total", Help: "Log events lost because the output was too slow."})}
-	m.reg.MustRegister(m.decisions, m.latency, m.pods, m.tampered, m.late, m.installed, m.valid, m.ruleNum, m.detached, m.dropped, collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	m.reg.MustRegister(m.decisions, m.latency, m.pods, m.tampered, m.late, m.installed, m.valid, m.ruleNum, m.detached, m.connected, m.expires, m.dropped, collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }
 
@@ -63,6 +66,13 @@ func (m *metrics) sync(s node.Status) {
 }
 
 func (m *metrics) cni(err error) { m.installed.Set(flag01(err == nil)) }
+
+func (m *metrics) server(up bool, expires time.Time) {
+	m.connected.Set(flag01(up))
+	if !expires.IsZero() {
+		m.expires.Set(float64(expires.Unix()))
+	}
+}
 
 // policy records a change of the rules. After an error the old ones stay in force.
 func (m *metrics) policy(n int, err error) {

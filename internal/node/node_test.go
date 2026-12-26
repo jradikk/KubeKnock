@@ -79,6 +79,7 @@ type fixture struct {
 	st     Status
 	missed map[string]bool
 	remote *inventory.Pod
+	covers func(string) bool
 }
 
 func setup(t *testing.T) *fixture {
@@ -86,6 +87,7 @@ func setup(t *testing.T) *fixture {
 	f.eng = agent.NewEngine(agent.Settings{DefaultMode: rules.Permissive}, f.inv, eventlog.New(eventlog.All, time.Minute, func(*ocsf.Event) {}), nop{}, nop{}, time.Now)
 	f.Manager = NewManager(Config{Node: "n1", Inventory: f.inv, Engine: f.eng, Attacher: f.n, Finder: f.n, OnSync: func(s Status) { f.st = s },
 		Skip:        func(p *inventory.Pod) bool { return p.Namespace == "skipped" },
+		Covered:     func(uid string) bool { return f.covers == nil || f.covers(uid) },
 		Unprotected: func(uid string) bool { m := f.missed[uid]; delete(f.missed, uid); return m },
 		Fetch: func(context.Context, string, string) (*inventory.Pod, error) {
 			if f.remote == nil {
@@ -266,5 +268,30 @@ func TestRuntimeInfo(t *testing.T) {
 	}
 	if _, err := sandboxPID(map[string]string{"info": `{"pid":0}`}); err == nil {
 		t.Error("no error for a stopped sandbox")
+	}
+}
+
+func TestAddedWaitsForRules(t *testing.T) {
+	f := setup(t)
+	fd, err := f.n.OpenNetNS(t.Context(), "box")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	f.inv.SetPod(pod("a", "x", "n1"))
+	for _, d := range []time.Duration{200 * time.Millisecond, time.Hour} {
+		start := time.Now()
+		f.covers = func(string) bool {
+			if len(f.n.pods) == 0 {
+				t.Error("waiting before the pod is protected")
+			}
+			return time.Since(start) > d
+		}
+		if err := f.Added(t.Context(), "a", "x", "a", fd); err != nil {
+			t.Fatal(err)
+		}
+		if took := time.Since(start); took < min(d, ruleWait) || took > ruleWait+time.Second {
+			t.Errorf("waited %s for rules that come after %s", took, d)
+		}
 	}
 }

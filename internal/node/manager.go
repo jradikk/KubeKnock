@@ -26,6 +26,7 @@ const (
 	settle   = 100 * time.Millisecond // collects a burst of changes into one pass
 	resync   = 15 * time.Second
 	metaWait = 2 * time.Second
+	ruleWait = 2 * time.Second // for the server to send the rules of a new pod
 )
 
 // Status describes the pods of the node, for metrics and health.
@@ -58,6 +59,7 @@ type Manager struct {
 	kick   chan struct{}
 	onSync func(Status)
 	missed func(uid string) bool
+	cover  func(uid string) bool
 	fetch  func(ctx context.Context, namespace, name string) (*inventory.Pod, error)
 
 	mu       sync.Mutex // guards everything below and serialises changes to pods
@@ -82,13 +84,16 @@ type Config struct {
 	// Unprotected reports, once, whether the CNI plugin had to let the pod start
 	// without protection.
 	Unprotected func(uid string) bool
+	// Covered reports whether the rules in force were selected with this pod in mind.
+	// nil means that they always are.
+	Covered func(uid string) bool
 	// OnSync is called after every pass.
 	OnSync func(Status)
 }
 
 // NewManager returns a manager.
 func NewManager(c Config) *Manager {
-	return &Manager{node: c.Node, inv: c.Inventory, eng: c.Engine, att: c.Attacher, find: c.Finder, skip: c.Skip, fetch: c.Fetch, onSync: c.OnSync, missed: c.Unprotected, kick: make(chan struct{}, 1), pods: map[string]*attached{}}
+	return &Manager{node: c.Node, inv: c.Inventory, eng: c.Engine, att: c.Attacher, find: c.Finder, skip: c.Skip, fetch: c.Fetch, onSync: c.OnSync, missed: c.Unprotected, cover: c.Covered, kick: make(chan struct{}, 1), pods: map[string]*attached{}}
 }
 
 // Kick asks for a pass soon, for example after the policy changed.
@@ -265,6 +270,22 @@ func (m *Manager) Added(ctx context.Context, uid, namespace, name string, fd int
 	if m.skip(p) {
 		return nil
 	}
+	if err := m.attachNew(ctx, p, fd); err != nil {
+		return err
+	}
+	// The pod is protected now, but the server may not have sent its rules yet. Wait
+	// a moment, so that its first connections are not refused for that reason.
+	for end := time.Now().Add(ruleWait); m.cover != nil && !m.cover(uid) && time.Now().Before(end); {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	return nil
+}
+
+func (m *Manager) attachNew(ctx context.Context, p *inventory.Pod, fd int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.stopped {

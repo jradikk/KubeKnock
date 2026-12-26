@@ -16,12 +16,25 @@ func TestParse(t *testing.T) {
 		t.Errorf("%+v", c)
 	}
 	for _, bad := range []string{"defaults: {mode: strict}", "defaults: {onUnmatched: hold}", "typo: 1", "logging: {level: loud}", "logging: {aggregationInterval: 1ms}",
-		"cni: {onAgentUnavailable: maybe}", "datapath: {conntrackMarkMask: x}", "defaults: {failurePolicy: ajar}", "agent: {mode: other}"} {
+		"cni: {onAgentUnavailable: maybe}", "datapath: {conntrackMarkMask: x}", "defaults: {failurePolicy: ajar}", "agent: {mode: other}",
+		"server: {address: 's:1'}", "server: {address: 's:1', caFile: a, tokenFile: b}\nagent: {rulesDir: /x}", "sync: {interval: 1h}", "agent: {stateDir: /}", "agent: {stateDir: ''}", "agent: {stateDir: var/lib}", "agent: {stateDir: /var/lib/../..}"} {
 		if _, err := parse([]byte(head + bad)); err == nil {
 			t.Errorf("accepted: %s", bad)
 		}
 	}
 	if _, err := parse([]byte(strings.Replace(head, "name: c1, ", "", 1))); err == nil {
 		t.Error("accepted a cluster without a name")
+	}
+}
+
+func TestParseServer(t *testing.T) {
+	const good = "apiVersion: kubeknock.io/v1alpha1\nkind: ServerConfig\ntrustDomain: t\ndatabase: {urlFile: a}\nca: {certFile: a, keyFile: b}\nagents: {names: [x]}\nbootstrapAdmin: {tokenFile: t}\n"
+	if c, err := parseServer([]byte(good)); err != nil || c.Agents.Address != ":8443" {
+		t.Fatal(c, err)
+	}
+	for _, bad := range []string{strings.Replace(good, "names: [x]", "names: []", 1), strings.Replace(good, "trustDomain: t\n", "", 1), good + "typo: 1\n", good + "api: {certFile: x}\n", strings.Replace(good, "ServerConfig", "AgentConfig", 1)} {
+		if _, err := parseServer([]byte(bad)); err == nil {
+			t.Errorf("accepted:\n%s", bad)
+		}
 	}
 }

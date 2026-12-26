@@ -32,8 +32,10 @@ import (
 	"kubeknock/internal/config"
 	"kubeknock/internal/datapath"
 	"kubeknock/internal/eventlog"
+	agentv1 "kubeknock/internal/gen/agent/v1"
 	"kubeknock/internal/inventory"
 	"kubeknock/internal/kube"
+	"kubeknock/internal/link"
 	"kubeknock/internal/node"
 	"kubeknock/internal/ocsf"
 	"kubeknock/internal/policy"
@@ -56,6 +58,11 @@ func socketPath() string { return "/run/" + product.Slug() + "/cni.sock" }
 // detachedMark tells the agent to leave the node alone. It outlives a restart of
 // the node, because only the person who detached can say when to end it.
 func detachedMark() string { return hostRoot + "/var/lib/" + product.Slug() + "/detached" }
+
+// cacheFile holds the last rules from the server, for a start without it.
+func cacheFile(c *config.Agent) string {
+	return filepath.Join(hostRoot, c.Agent.StateDir, "rules")
+}
 
 func detached() bool { _, err := os.Stat(detachedMark()); return err == nil }
 
@@ -114,6 +121,7 @@ func run(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
+	var last atomic.Pointer[link.Snapshot] // from the server
 	rc, err := rest.InClusterConfig()
 	if err != nil {
 		return err
@@ -161,16 +169,43 @@ func run(ctx context.Context, path string) error {
 		return err
 	}
 	var lastPass atomic.Int64
+	var status atomic.Pointer[node.Status]
 	mgr := node.NewManager(node.Config{Node: e.node, Inventory: inv, Engine: eng, Attacher: att, Finder: rt,
 		Skip:        func(*inventory.Pod) bool { return false },
 		Unprotected: func(uid string) bool { return cniapi.TakeUnprotected(hostRoot+socketPath(), uid) },
 		Fetch: func(ctx context.Context, ns, name string) (*inventory.Pod, error) {
 			return src.FetchPod(ctx, client, ns, name)
 		},
-		OnSync: func(s node.Status) { lastPass.Store(time.Now().Unix()); m.sync(s) }})
+		Covered: func(uid string) bool { s := last.Load(); return c.Server.Address == "" || s != nil && s.Pods[uid] },
+		OnSync:  func(s node.Status) { lastPass.Store(time.Now().Unix()); status.Store(&s); m.sync(s) }})
 	inst, err := installer(ctx, c, rt, e.namespace)
 	if err != nil {
 		return err
+	}
+	var syncer *link.Syncer
+	if c.Server.Address != "" {
+		creds := link.NewCredentials(link.Config{Address: c.Server.Address, CAFile: c.Server.CAFile, TokenFile: c.Server.TokenFile, Cluster: c.Cluster.Name, Role: agentv1.Role_ROLE_NODE_AGENT, Now: time.Now})
+		syncer = &link.Syncer{Creds: creds, Interval: c.Sync.Interval.Duration, CacheFile: cacheFile(c),
+			Status: func() *agentv1.AgentStatus {
+				s := status.Load()
+				if s == nil {
+					return &agentv1.AgentStatus{Version: product.Version}
+				}
+				return &agentv1.AgentStatus{Version: product.Version, PodsProtected: uint32(s.Attached), PodsFailed: uint32(s.Failed), RulesRestored: s.Tampered}
+			},
+			Apply: func(s *link.Snapshot) {
+				eng.SetPolicy(s.Policy)
+				last.Store(s)
+				mgr.Kick()
+				m.policy(len(s.Policy.Rules), nil)
+				slog.Info("rules loaded", "revision", s.Revision, "rules", len(s.Policy.Rules), "modes", len(s.Policy.Modes))
+			},
+			Connected: func(up bool) { m.server(up, creds.Expires()) }}
+		if found, err := syncer.LoadCache(); err != nil {
+			slog.Error("the saved rules cannot be read", "error", err)
+		} else if !found {
+			slog.Warn("no saved rules; the default mode applies until the server answers", "mode", c.Defaults.Mode)
+		}
 	}
 
 	// Everything below ends with this context. The first failure stops the agent,
@@ -200,6 +235,9 @@ func run(ctx context.Context, path string) error {
 			}
 		}
 	})
+	if syncer != nil { // before the inventory, so that the rules are there when pods are attached
+		start("server", func() error { syncer.Run(ctx); return nil })
+	}
 	uninstalled := watchUninstall(ctx, client, e)
 	ready := make(chan struct{})
 	start("inventory", func() error { return src.Run(ctx, func() { close(ready) }) })
@@ -234,7 +272,7 @@ func run(ctx context.Context, path string) error {
 		err = errors.Join(err, cleanNode(cctx, rt, att, inst))
 	}
 	if uninstall {
-		err = errors.Join(err, os.RemoveAll(filepath.Dir(detachedMark())))
+		err = errors.Join(err, link.RemoveCache(cacheFile(c)), os.RemoveAll(filepath.Dir(detachedMark())))
 	}
 	events.close(log)
 	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
