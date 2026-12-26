@@ -59,6 +59,9 @@ message Poll {
   string revision = 1;
   // Health, shown to users.
   AgentStatus status = 2;
+  // Only from sidecars: the DNS servers of the pod. The Services with these
+  // addresses are always part of the answer.
+  repeated string resolvers = 3;
 }
 
 message AgentStatus {
@@ -127,6 +130,12 @@ message Update {
   repeated string pod_uids = 6;
   // As for modes.
   repeated api.v1.ExemptionSetting exemptions = 7;
+  // The three below are only for sidecars, which cannot read the Kubernetes API, and
+  // are always complete. First the pod itself; missing if the server does not know it yet.
+  Pod self = 8;
+  // The pods and Services that the rules name as peers, and nothing else.
+  repeated Pod peers = 9;
+  repeated Service services = 10;
 }
 
 // InventoryService receives the pods and Services of a cluster from its controller.
@@ -161,10 +170,28 @@ message Pod {
   map<string, string> labels = 7;
   repeated string ips = 8;
   bool host_network = 9;
+  // Protected by its own sidecar, so the agent of the node leaves it alone.
+  bool sidecar = 10;
+  // Why the pod cannot be protected, or could undo its protection. Empty: it can.
+  string unenforceable = 11;
 }
 
 message Service {
   string namespace = 1;
   string name = 2;
   repeated string ips = 3;
+  repeated ServicePort ports = 4;
+  repeated ServiceEndpoint endpoints = 5;
+}
+
+message ServicePort {
+  api.v1.Protocol protocol = 1;
+  uint32 port = 2;
+}
+
+// ServiceEndpoint is an address and port behind a Service.
+message ServiceEndpoint {
+  string address = 1;
+  api.v1.Protocol protocol = 2;
+  uint32 port = 3;
 }

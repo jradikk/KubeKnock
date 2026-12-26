@@ -1,0 +1,19 @@
+# deny on flannel, 2026-12-26T10:15:36+00:00, kernel 7.0.0-28-generic
+
+### denied at the source: TCP to the Service, TCP to the pod, UDP
+10:15:36.555 connecting to 10.43.6.238:7300
+10:15:36.555 FAILED after 0.000s: dial tcp 10.43.6.238:7300: connect: connection refused
+10:15:36.627 connecting to 10.42.0.4:7300
+10:15:36.627 FAILED after 0.000s: dial tcp 10.42.0.4:7300: connect: connection refused
+10:15:36.705 connecting to 10.42.0.4:7300
+10:15:36.705 CONNECTED after 0.000s local=10.42.0.5:37117
+10:15:36.705 REPLY after 0.000s: "" err=read udp 10.42.0.5:37117->10.42.0.4:7300: read: no route to host
+
+### denied at the destination: TCP to the Service, TCP to the pod, UDP
+10:15:38.072 connecting to 10.43.6.238:7300
+10:15:38.072 FAILED after 0.000s: dial tcp 10.43.6.238:7300: connect: connection refused
+10:15:38.145 connecting to 10.42.0.4:7300
+10:15:38.145 FAILED after 0.000s: dial tcp 10.42.0.4:7300: connect: connection refused
+10:15:38.213 connecting to 10.42.0.4:7300
+10:15:38.213 CONNECTED after 0.000s local=10.42.0.5:50817
+10:15:38.214 REPLY after 0.000s: "" err=read udp 10.42.0.5:50817->10.42.0.4:7300: read: no route to host

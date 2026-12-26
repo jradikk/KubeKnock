@@ -520,13 +520,19 @@ func (a *API) ListWorkloads(ctx context.Context, q *apiv1.ListWorkloadsRequest) 
 		if w == nil {
 			m := p.Mode(&rules.Subject{Cluster: q.Cluster, Namespace: x.Namespace, Workload: rules.Workload{Kind: x.GetWorkload().GetKind(), Name: x.GetWorkload().GetName()}}, rules.Permissive)
 			w = &apiv1.WorkloadInfo{Namespace: x.Namespace, Workload: x.Workload, Mode: convert.FromMode(&policy.ModeSetting{Mode: m}).Mode, PendingRequests: waiting[k]}
-			if x.HostNetwork {
-				w.Unenforceable = "the pods use the network of the node"
-			}
 			found[k], out.Workloads = w, append(out.Workloads, w)
 		}
 		w.Pods++
-		if !x.HostNetwork && nodes[x.Node] {
+		if w.Unenforceable == "" {
+			w.Unenforceable = x.Unenforceable
+		}
+		switch {
+		case x.HostNetwork:
+			w.Unenforceable = "the pods use the network of the node"
+		case x.Sidecar && nodes[sidecarOf(x)]:
+			w.PodsCovered++
+			w.AgentMode = "sidecar"
+		case !x.Sidecar && nodes[x.Node]:
 			w.PodsCovered++
 			w.AgentMode = "daemonset"
 		}

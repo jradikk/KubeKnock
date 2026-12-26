@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"kubeknock/internal/access"
+	agentv1 "kubeknock/internal/gen/agent/v1"
 	apiv1 "kubeknock/internal/gen/api/v1"
 	"kubeknock/internal/identity"
 	"kubeknock/internal/store"
@@ -38,6 +39,9 @@ func CleanStats(ctx context.Context, st *store.Store) {
 	for {
 		if err := st.DeleteConnections(ctx, time.Now().Add(-StatsRetention)); err != nil && ctx.Err() == nil {
 			slog.Error("cannot delete old statistics", "error", err)
+		}
+		if err := st.ForgetSidecars(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("cannot delete the status of old sidecars", "error", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -192,13 +196,24 @@ func suggestedName(c *apiv1.ConnectionStat, key string) string {
 	return name[:min(len(name), 200)] + "-" + hex.EncodeToString(h[:3])
 }
 
-// covered returns the nodes of a cluster whose agent works.
+// sidecarOf is the key of a pod with a sidecar in covered. No node has such a name.
+func sidecarOf(p *agentv1.Pod) string { return "pod/" + p.Uid }
+
+// covered returns the nodes of a cluster, and the pods with a sidecar, whose agent
+// works.
 func (a *API) covered(ctx context.Context, cluster string) (map[string]bool, error) {
 	l, err := a.Store.Agents(ctx, cluster)
 	out := map[string]bool{}
 	for _, x := range l {
-		if id, err := identity.Parse(x.Identity); err == nil && id.Kind == identity.NodeAgent && time.Since(x.LastSeen) <= silentAfter {
+		id, err := identity.Parse(x.Identity)
+		if err != nil || time.Since(x.LastSeen) > silentAfter {
+			continue
+		}
+		switch id.Kind {
+		case identity.NodeAgent:
 			out[id.Node] = true
+		case identity.Sidecar:
+			out[sidecarOf(&agentv1.Pod{Uid: id.PodUID})] = true
 		}
 	}
 	return out, err

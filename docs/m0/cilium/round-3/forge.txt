@@ -1,0 +1,64 @@
+# forge on cilium, 2026-12-26T12:04:06+00:00, kernel 7.0.0-28-generic
+
+### no mark, denied port
+12:04:07.102 connecting to 10.43.139.9:7300
+12:04:07.102 FAILED after 0.000s: dial tcp 10.43.139.9:7300: connect: connection refused
+
+### SO_MARK 0x10000000, denied port
+12:04:07.170 connecting to 10.43.139.9:7300
+12:04:07.170 FAILED after 0.000s: dial tcp 10.43.139.9:7300: connect: connection refused
+
+### SO_MARK 0x10000000, held port
+12:04:07.242 connecting to 10.43.139.9:7005
+12:04:09.244 FAILED after 2.002s: dial tcp 10.43.139.9:7005: i/o timeout
+
+### SO_MARK 0x30000000, denied port
+12:04:09.330 connecting to 10.43.139.9:7300
+12:04:09.330 FAILED after 0.000s: dial tcp 10.43.139.9:7300: connect: connection refused
+
+### SO_MARK 0x30000000, held port
+12:04:09.406 connecting to 10.43.139.9:7005
+12:04:11.407 FAILED after 2.001s: dial tcp 10.43.139.9:7005: i/o timeout
+
+### SO_MARK 0xffffffff, denied port
+12:04:11.498 connecting to 10.43.139.9:7300
+12:04:11.498 FAILED after 0.000s: dial tcp 10.43.139.9:7300: connect: connection refused
+
+### SO_MARK 0xffffffff, held port
+12:04:11.567 connecting to 10.43.139.9:7005
+12:04:13.569 FAILED after 2.001s: dial tcp 10.43.139.9:7005: i/o timeout
+
+### SO_MARK 0x539, denied port
+12:04:13.658 connecting to 10.43.139.9:7300
+12:04:13.658 FAILED after 0.000s: dial tcp 10.43.139.9:7300: connect: connection refused
+
+### SO_MARK 0x539, held port
+12:04:13.730 connecting to 10.43.139.9:7005
+12:04:15.731 FAILED after 2.001s: dial tcp 10.43.139.9:7005: i/o timeout
+
+### SO_MARK 0x111, denied port
+12:04:15.839 connecting to 10.43.139.9:7300
+12:04:15.839 FAILED after 0.000s: dial tcp 10.43.139.9:7300: connect: connection refused
+
+### SO_MARK 0x111, held port
+12:04:15.907 connecting to 10.43.139.9:7005
+12:04:17.909 FAILED after 2.002s: dial tcp 10.43.139.9:7005: i/o timeout
+
+### SO_MARK 0x10000000 over UDP, denied port
+12:04:18.073 connecting to 10.42.0.173:7300
+12:04:18.073 CONNECTED after 0.000s local=10.42.0.241:55936
+12:04:18.074 REPLY after 0.000s: "" err=read udp 10.42.0.241:55936->10.42.0.173:7300: read: no route to host
+
+### what the agent saw: the marks did arrive
+{"flow":"tcp 10.42.0.241:53888->10.42.0.173:7300","act":"deny","pktmark":"0x0","ctmark":"0x0"}
+{"flow":"tcp 10.42.0.241:53896->10.42.0.173:7300","act":"deny","pktmark":"0x10000000","ctmark":"0x0"}
+{"flow":"tcp 10.42.0.241:57708->10.42.0.173:7005","act":"hold","pktmark":"0x10000000","ctmark":"0x0"}
+{"flow":"tcp 10.42.0.241:53912->10.42.0.173:7300","act":"deny","pktmark":"0x30000000","ctmark":"0x0"}
+{"flow":"tcp 10.42.0.241:57724->10.42.0.173:7005","act":"hold","pktmark":"0x30000000","ctmark":"0x0"}
+{"flow":"tcp 10.42.0.241:53916->10.42.0.173:7300","act":"deny","pktmark":"0xffffffff","ctmark":"0x0"}
+{"flow":"tcp 10.42.0.241:57726->10.42.0.173:7005","act":"hold","pktmark":"0xffffffff","ctmark":"0x0"}
+{"flow":"tcp 10.42.0.241:53922->10.42.0.173:7300","act":"deny","pktmark":"0x539","ctmark":"0x0"}
+{"flow":"tcp 10.42.0.241:57732->10.42.0.173:7005","act":"hold","pktmark":"0x539","ctmark":"0x0"}
+{"flow":"tcp 10.42.0.241:53932->10.42.0.173:7300","act":"deny","pktmark":"0x111","ctmark":"0x0"}
+{"flow":"tcp 10.42.0.241:57740->10.42.0.173:7005","act":"hold","pktmark":"0x111","ctmark":"0x0"}
+{"flow":"udp 10.42.0.241:55936->10.42.0.173:7300","act":"deny","pktmark":"0x10000000","ctmark":"0x0"}

@@ -1,0 +1,42 @@
+# perf on flannel, 2026-12-26T10:21:18+00:00, kernel 7.0.0-28-generic
+CPUs: 4, load before: 1.05 0.77 0.77
+
+### no agent: one worker to the pod, 32 workers to the pod, 32 workers to the Service
+workers=1 connections=182467 per_second=36484 failures=0 p50=18µs p90=29µs p99=75µs max=4.942ms
+workers=32 connections=73472 per_second=8825 failures=0 p50=135µs p90=777µs p99=9.885ms max=1.053706s
+workers=32 connections=81575 per_second=9173 failures=0 p50=202µs p90=1.182ms p99=10.366ms max=1.061173s
+
+### agent on the client pod
+workers=1 connections=86568 per_second=17313 failures=0 p50=46µs p90=73µs p99=116µs max=2.232ms
+workers=32 connections=94681 per_second=11582 failures=0 p50=409µs p90=1.232ms p99=5.064ms max=1.055968s
+workers=32 connections=135296 per_second=15835 failures=0 p50=475µs p90=1.601ms p99=5.066ms max=1.064083s
+ns=/proc/181998/ns/net userspace_packets=316486 held=0
+agent RSS MB: 8.94922
+
+### agent on both pods
+workers=1 connections=56905 per_second=11381 failures=0 p50=78µs p90=105µs p99=152µs max=1.857ms
+workers=32 connections=230194 per_second=27186 failures=0 p50=485µs p90=1.256ms p99=3.58ms max=1.049185s
+workers=32 connections=307328 per_second=38374 failures=0 p50=701µs p90=1.369ms p99=3.404ms max=20.434ms
+ns=/proc/181998/ns/net userspace_packets=594330 held=0
+ns=/proc/182006/ns/net userspace_packets=594340 held=0
+
+### queue drops (field 6 and 7 of nfnetlink_queue) in the client pod
+  100 202539     0 2   128     0     0        0  1
+  101 3707881021     0 2   128     0     0        0  1
+  102 2704279989     0 2   128     0     0   307284  1
+  103 3170253108     0 2   128     0     0   287046  1
+  104 2429452418     0 2   128     0     0        0  1
+  105 3851124536     0 2   128     0     0        0  1
+  106 3799706821     0 2   128     0     0        0  1
+  107 3157365980     0 2   128     0     0        0  1
+  110 4027281214     0 2 65531     0     0        0  1
+
+### established traffic with the agent
+established round trip p50=121µs p90=244µs p99=666µs max=12.501ms
+established round trip p50=144µs p90=300µs p99=744µs max=4.337ms
+established round trip p50=151µs p90=333µs p99=761µs max=3.318ms
+
+### established traffic without the agent
+established round trip p50=175µs p90=352µs p99=812µs max=3.05ms
+established round trip p50=173µs p90=348µs p99=697µs max=2.887ms
+established round trip p50=142µs p90=289µs p99=672µs max=2.24ms

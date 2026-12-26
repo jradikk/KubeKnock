@@ -8,14 +8,17 @@ import (
 	"log/slog"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
 	"google.golang.org/protobuf/proto"
 
+	"kubeknock/internal/convert"
 	agentv1 "kubeknock/internal/gen/agent/v1"
 	apiv1 "kubeknock/internal/gen/api/v1"
 	"kubeknock/internal/identity"
+	"kubeknock/internal/inventory"
 	"kubeknock/internal/rules"
 	"kubeknock/internal/store"
 )
@@ -32,8 +35,37 @@ type clusterState struct {
 	rules  []*apiv1.Rule
 	modes  []*apiv1.ModeSetting
 	exempt []*apiv1.ExemptionSetting
+	pods   map[string]*agentv1.Pod // by UID
 	byNode map[string][]*agentv1.Pod
 	gone   map[string]gonePod // by UID
+	// services and inv serve sidecars, which cannot look up addresses themselves.
+	services []*agentv1.Service
+	inv      func() *inventory.Store
+}
+
+// owns reports whether the agent speaks for the pod. Every pod has one agent: the
+// sidecar in it, or the agent of its node.
+func owns(id identity.ID, p *agentv1.Pod) bool {
+	if id.Kind == identity.Sidecar {
+		return p.Uid == id.PodUID && p.Namespace == id.Namespace
+	}
+	return id.Kind == identity.NodeAgent && p.Node == id.Node && !p.Sidecar
+}
+
+// own returns the pods of an agent.
+func (c *clusterState) own(id identity.ID) (out []*agentv1.Pod) {
+	list := c.byNode[id.Node]
+	if id.Kind == identity.Sidecar {
+		if p := c.pods[id.PodUID]; p != nil {
+			list = []*agentv1.Pod{p}
+		}
+	}
+	for _, p := range list {
+		if owns(id, p) {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // gonePod was deleted a short time ago. Its agent may still report what it did.
@@ -115,7 +147,7 @@ func (s *State) refresh(ctx context.Context, c store.Change) {
 }
 
 func (s *State) load(ctx context.Context, cluster string) (*clusterState, error) {
-	n := &clusterState{byNode: map[string][]*agentv1.Pod{}, gone: map[string]gonePod{}}
+	n := &clusterState{pods: map[string]*agentv1.Pod{}, byNode: map[string][]*agentv1.Pod{}, gone: map[string]gonePod{}}
 	var err error
 	if n.rules, err = s.st.Rules(ctx, cluster); err != nil {
 		return nil, err
@@ -130,25 +162,35 @@ func (s *State) load(ctx context.Context, cluster string) (*clusterState, error)
 	if err != nil {
 		return nil, err
 	}
-	alive := make(map[string]bool, len(pods))
+	if n.services, err = s.st.Services(ctx, cluster); err != nil {
+		return nil, err
+	}
 	for _, p := range pods {
 		n.byNode[p.Node] = append(n.byNode[p.Node], p)
-		alive[p.Uid] = true
+		n.pods[p.Uid] = p
 	}
+	n.inv = sync.OnceValue(func() *inventory.Store {
+		inv := inventory.New()
+		for _, p := range pods {
+			inv.SetPod(convert.Pod(p))
+		}
+		for _, v := range n.services {
+			inv.SetService(convert.Service(v))
+		}
+		return inv
+	})
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if old := s.clusters[cluster]; old != nil {
 		now := time.Now()
 		for uid, p := range old.gone {
-			if !alive[uid] && now.Sub(p.at) < goneLimit {
+			if n.pods[uid] == nil && now.Sub(p.at) < goneLimit {
 				n.gone[uid] = p
 			}
 		}
-		for _, l := range old.byNode {
-			for _, p := range l {
-				if _, known := n.gone[p.Uid]; !alive[p.Uid] && !known {
-					n.gone[p.Uid] = gonePod{p, now}
-				}
+		for uid, p := range old.pods {
+			if _, known := n.gone[uid]; n.pods[uid] == nil && !known {
+				n.gone[uid] = gonePod{p, now}
 			}
 		}
 	}
@@ -175,15 +217,16 @@ type view struct {
 	modes    []*apiv1.ModeSetting
 	pods     []string
 	exempt   []*apiv1.ExemptionSetting
+	// Only for sidecars.
+	self     *agentv1.Pod
+	peers    []*agentv1.Pod
+	services []*agentv1.Service
 }
 
 // viewFor selects the rules for one agent. The identity comes from its certificate,
 // so an agent cannot ask for more than its own pods need.
-func (c *clusterState) viewFor(id identity.ID) *view {
-	var pods []*agentv1.Pod
-	if id.Kind == identity.NodeAgent {
-		pods = c.byNode[id.Node]
-	}
+func (c *clusterState) viewFor(id identity.ID, resolvers []string) *view {
+	pods := c.own(id)
 	v := &view{rules: map[string]*apiv1.Rule{}, modes: c.modes, exempt: c.exempt}
 	for _, p := range pods {
 		v.pods = append(v.pods, p.Uid)
@@ -205,8 +248,50 @@ func (c *clusterState) viewFor(id identity.ID) *view {
 		fmt.Fprintf(h, "e %q %q %q %q %q %t\n", e.Exemption, e.Cluster, e.Namespace, e.GetWorkload().GetKind(), e.GetWorkload().GetName(), e.Enabled)
 	}
 	fmt.Fprintf(h, "p %q\n", v.pods)
+	if id.Kind == identity.Sidecar {
+		if len(pods) == 1 {
+			v.self = pods[0]
+		}
+		c.addPeers(v, resolvers)
+		o := proto.MarshalOptions{Deterministic: true}
+		b, err := o.Marshal(&agentv1.Update{Self: v.self, Peers: v.peers, Services: v.services})
+		if err != nil {
+			slog.Error("cannot compare the peers of a sidecar", "error", err) // it then gets them with the next change of its rules
+		}
+		h.Write(b)
+	}
 	v.revision = hex.EncodeToString(h.Sum(nil)[:16])
 	return v
+}
+
+// addPeers adds the pods and Services that the rules of a sidecar name. It must not
+// learn more about the cluster, because it runs inside an application's pod.
+func (c *clusterState) addPeers(v *view, resolvers []string) {
+	type workload struct{ namespace, kind, name string }
+	namespaces, workloads, services := map[string]bool{}, map[workload]bool{}, map[string]bool{}
+	for _, r := range v.rules {
+		p := r.GetPeer()
+		if n := p.GetNamespace(); n != "" {
+			namespaces[n] = true
+		}
+		if w := p.GetWorkload(); w != nil {
+			workloads[workload{w.Namespace, w.GetWorkload().GetKind(), w.GetWorkload().GetName()}] = true
+		}
+		if s := p.GetService(); s != nil {
+			services[s.Namespace+"/"+s.Name] = true
+		}
+	}
+	for _, p := range c.pods {
+		if !p.HostNetwork && (namespaces[p.Namespace] || workloads[workload{p.Namespace, p.GetWorkload().GetKind(), p.GetWorkload().GetName()}]) {
+			v.peers = append(v.peers, &agentv1.Pod{Uid: p.Uid, Namespace: p.Namespace, Name: p.Name, Workload: p.Workload, Ips: p.Ips})
+		}
+	}
+	slices.SortFunc(v.peers, func(a, b *agentv1.Pod) int { return strings.Compare(a.Uid, b.Uid) })
+	for _, s := range c.services { // sorted by the database
+		if services[s.Namespace+"/"+s.Name] || slices.ContainsFunc(s.Ips, func(ip string) bool { return slices.Contains(resolvers, ip) }) {
+			v.services = append(v.services, s)
+		}
+	}
 }
 
 // applies uses the evaluator's own matching, so server and agent cannot disagree.
@@ -230,7 +315,7 @@ func sortedKeys(m map[string]*apiv1.Rule) []string {
 
 // diff returns the update from old to v. old is nil for a snapshot.
 func (v *view) diff(old *view) *agentv1.Update {
-	u := &agentv1.Update{Revision: v.revision, Modes: v.modes, Exemptions: v.exempt, PodUids: v.pods}
+	u := &agentv1.Update{Revision: v.revision, Modes: v.modes, Exemptions: v.exempt, PodUids: v.pods, Self: v.self, Peers: v.peers, Services: v.services}
 	if old != nil {
 		u.Base = old.revision
 		for _, k := range sortedKeys(old.rules) {

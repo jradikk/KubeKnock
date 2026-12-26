@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"kubeknock/internal/convert"
 	agentv1 "kubeknock/internal/gen/agent/v1"
 	apiv1 "kubeknock/internal/gen/api/v1"
 	"kubeknock/internal/inventory"
@@ -161,15 +162,15 @@ func (r *Reporter) diff(have *sent, snapshot bool) (out []*agentv1.ReportRequest
 	for _, p := range pods {
 		seenPods[p.UID] = p
 		if have.pods[p.UID] != p {
-			cur.Pods = append(cur.Pods, wirePod(p))
+			cur.Pods = append(cur.Pods, convert.FromPod(p))
 			full()
 		}
 	}
 	for _, s := range services {
 		k := apiKey{s.Namespace, s.Name}
 		seenServices[k] = s
-		if old := have.services[k]; old == nil || !sameAddrs(old, s) { // endpoints are not reported
-			cur.Services = append(cur.Services, wireService(s))
+		if old := have.services[k]; old == nil || !old.Equal(s) {
+			cur.Services = append(cur.Services, convert.FromService(s))
 			full()
 		}
 	}
@@ -191,33 +192,4 @@ func (r *Reporter) diff(have *sent, snapshot bool) (out []*agentv1.ReportRequest
 		out = append(out, cur)
 	}
 	return out
-}
-
-func sameAddrs(a, b *inventory.Service) bool {
-	if len(a.IPs) != len(b.IPs) {
-		return false
-	}
-	for i := range a.IPs {
-		if a.IPs[i] != b.IPs[i] {
-			return false
-		}
-	}
-	return true
-}
-
-func wirePod(p *inventory.Pod) *agentv1.Pod {
-	w := &agentv1.Pod{Uid: p.UID, Namespace: p.Namespace, Name: p.Name, Node: p.Node, ServiceAccount: p.ServiceAccount,
-		Workload: &apiv1.Workload{Kind: p.Workload.Kind, Name: p.Workload.Name}, Labels: p.Labels, HostNetwork: p.HostNetwork}
-	for _, ip := range p.IPs {
-		w.Ips = append(w.Ips, ip.String())
-	}
-	return w
-}
-
-func wireService(s *inventory.Service) *agentv1.Service {
-	w := &agentv1.Service{Namespace: s.Namespace, Name: s.Name}
-	for _, ip := range s.IPs {
-		w.Ips = append(w.Ips, ip.String())
-	}
-	return w
 }

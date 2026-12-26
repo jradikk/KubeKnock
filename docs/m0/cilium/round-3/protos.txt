@@ -1,0 +1,19 @@
+# protos on cilium, 2026-12-26T12:04:23+00:00, kernel 7.0.0-28-generic
+
+### reference ruleset from SPEC 5.1
+sctp           send result: operation now in progress
+udplite        send result: <nil>
+raw253         send result: <nil>
+arrived at the server:
+  nothing
+
+### with other protocols dropped
+sctp           send result: operation now in progress
+udplite        send result: operation not permitted
+raw253         send result: operation not permitted
+arrived at the server:
+  nothing
+
+### ICMP still works
+1 packets transmitted, 1 packets received, 0% packet loss
+round-trip min/avg/max = 0.064/0.064/0.064 ms

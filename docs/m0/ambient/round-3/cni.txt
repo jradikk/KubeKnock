@@ -1,0 +1,38 @@
+# cni on ambient, 2026-12-26T11:56:13+00:00, kernel 7.0.0-28-generic
+containerd uses bin_dir=/var/lib/rancher/k3s/data/cni conf_dir=/var/lib/rancher/k3s/agent/etc/cni/net.d
+active CNI config: /var/lib/rancher/k3s/agent/etc/cni/net.d/10-flannel.conflist
+
+### without the plugin: 10 pods connect to port 7300 at once
+     10 CONNECTED
+
+### chained config
+"1.0.0"
+{"delegate":{"forceAddress":true,"hairpinMode":true,"isDefaultGateway":true},"type":"flannel"}
+{"capabilities":{"portMappings":true},"type":"portmap"}
+{"capabilities":{"bandwidth":true},"type":"bandwidth"}
+{"ambient_enabled":true,"cni_agent_run_dir":"/var/run/istio-cni","dns":{},"enable_ambient_detection_retry":false,"enablement_selectors":[{"namespaceSelector":{},"podSelector":{"matchLabels":{"istio.io/dataplane-mode":"ambient"}}},{"namespaceSelector":{"matchLabels":{"istio.io/dataplane-mode":"ambient"}},"podSelector":{"matchExpressions":[{"key":"istio.io/dataplane-mode","operator":"NotIn","values":["none"]}]}}],"exclude_namespaces":["kube-system"],"ipam":{},"name":"istio-cni","native_nftables":false,"plugin_log_level":"info","pod_namespace":"istio-system","type":"istio-cni"}
+{"type":"kubeknock-m0","socket":"/run/m0-cni.sock"}
+
+### with the plugin: 10 pods connect to port 7300 at once
+     10 FAILED connection refused
+
+### time the plugin added to pod setup
+/var/run/netns/cni-fc01cde1-4874-44e8-d9e4-24883ff1808a	4.6	<nil>
+/var/run/netns/cni-f036e382-c68e-0598-9284-73fd046d538a	5.2	<nil>
+/var/run/netns/cni-b8eaf061-5a1b-b6d3-62bf-98922ba327f4	6.1	<nil>
+/var/run/netns/cni-6c0cbb1c-9269-9b3a-965b-d653a300f1f5	6.2	<nil>
+/var/run/netns/cni-876a14cd-4838-eeb1-cdf1-f4ec2b5cb938	10.5	<nil>
+/var/run/netns/cni-671c2c84-2dcc-3fcc-9403-615ff887548a	11.8	<nil>
+/var/run/netns/cni-6c8b124c-8f99-d8c5-375a-a6e288bb9f7e	8.2	<nil>
+/var/run/netns/cni-50ee589d-d2ab-bd76-945b-ab691a4105d9	7.5	<nil>
+/var/run/netns/cni-ccb65cd3-b238-6e0c-a069-b8a0e9405ebb	7.2	<nil>
+/var/run/netns/cni-d862bae7-2ffb-d4e6-7bbf-ef1f97a665db	9.3	<nil>
+
+### does the entry survive?
+1
+after a restart of the CNI owner:
+/var/lib/rancher/k3s/agent/etc/cni/net.d/10-flannel.conflist contains the plugin: 0
+total 12
+drwx------ 2 root root 4096 Dec 26 11:56 .
+drwxr-xr-x 3 root root 4096 Dec 26 11:49 ..
+-rw-r--r-- 1 root root 1481 Dec 26 11:56 10-flannel.conflist

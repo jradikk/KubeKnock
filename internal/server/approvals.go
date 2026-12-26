@@ -13,6 +13,9 @@ import (
 	"kubeknock/internal/convert"
 	agentv1 "kubeknock/internal/gen/agent/v1"
 	apiv1 "kubeknock/internal/gen/api/v1"
+	"kubeknock/internal/hold"
+	"kubeknock/internal/identity"
+	"kubeknock/internal/inventory"
 	"kubeknock/internal/rules"
 	"kubeknock/internal/store"
 )
@@ -24,24 +27,20 @@ const (
 	maxRequests   = 1000
 )
 
-// attempts reads what one agent reports. It accepts only pods of the agent's own
-// node: an agent cannot speak in the name of other pods.
-func attempts(cluster string, cs *clusterState, node string, r *agentv1.AttemptReport, add func(*agentv1.Attempt, store.Attempt)) (*agentv1.AttemptAck, error) {
+// attempts reads what one agent reports. It accepts only the agent's own pods: an
+// agent cannot speak in the name of others.
+func attempts(cluster string, cs *clusterState, id identity.ID, r *agentv1.AttemptReport, add func(*agentv1.Attempt, store.Attempt)) (*agentv1.AttemptAck, error) {
 	if len(r.Attempts) > maxAttempts {
 		return nil, status.Error(codes.InvalidArgument, "too many attempts in one report")
-	}
-	own := make(map[string]*agentv1.Pod, len(cs.byNode[node]))
-	for _, p := range cs.byNode[node] {
-		own[p.Uid] = p
 	}
 	ack := &agentv1.AttemptAck{Sequence: r.Sequence}
 	unknown := map[string]bool{}
 	for _, x := range r.Attempts {
-		p := own[x.PodUid]
-		if g := cs.gone[x.PodUid]; p == nil && g.Pod != nil && g.Node == node {
-			p = g.Pod
-		}
+		p := cs.pods[x.PodUid]
 		if p == nil {
+			p = cs.gone[x.PodUid].Pod
+		}
+		if p == nil || !owns(id, p) {
 			if !unknown[x.PodUid] {
 				unknown[x.PodUid] = true
 				ack.UnknownPodUids = append(ack.UnknownPodUids, x.PodUid)
@@ -49,6 +48,9 @@ func attempts(cluster string, cs *clusterState, node string, r *agentv1.AttemptR
 			continue
 		}
 		if x.Peer != nil {
+			if id.Kind == identity.Sidecar {
+				x.Peer = cs.resolve(x)
+			}
 			if _, err := convert.Conn(x.Direction, x.Protocol, x.Port, x.Peer); err != nil {
 				slog.Warn("ignoring an attempt that cannot be read", "cluster", cluster, "pod", p.Namespace+"/"+p.Name, "error", err)
 				continue
@@ -60,9 +62,33 @@ func attempts(cluster string, cs *clusterState, node string, r *agentv1.AttemptR
 	return ack, nil
 }
 
-func (a *Agents) storeAttempts(ctx context.Context, cluster string, cs *clusterState, node string, r *agentv1.AttemptReport) (*agentv1.AttemptAck, error) {
+// resolve finds out who is behind an address that a sidecar has seen. It knows only
+// the peers of its rules, and it must not decide what others are called.
+func (c *clusterState) resolve(x *agentv1.Attempt) *apiv1.PeerInfo {
+	raw := &apiv1.PeerInfo{Address: x.Peer.Address, Hostnames: x.Peer.Hostnames}
+	conn, err := convert.Conn(x.Direction, x.Protocol, x.Port, raw)
+	if err != nil {
+		return raw // the caller refuses it
+	}
+	port := inventory.Port{}
+	if conn.Direction == rules.Egress {
+		port = inventory.Port{Protocol: conn.Protocol, Port: conn.Port}
+	}
+	p, _ := c.inv().Peer(conn.Peer.Addr, port)
+	p.Hostnames = raw.Hostnames
+	a := &hold.Attempt{Seen: p}
+	if len(p.Services) > 0 && p.Namespace == "" {
+		ws, n := c.inv().Backends(p.Services[0], conn.Protocol)
+		for _, w := range ws {
+			a.Backends = append(a.Backends, hold.Backend{ObjectRef: w, Port: n})
+		}
+	}
+	return convert.PeerInfo(a)
+}
+
+func (a *Agents) storeAttempts(ctx context.Context, cluster string, cs *clusterState, id identity.ID, r *agentv1.AttemptReport) (*agentv1.AttemptAck, error) {
 	var list []store.Attempt
-	ack, err := attempts(cluster, cs, node, r, func(_ *agentv1.Attempt, s store.Attempt) { list = append(list, s) })
+	ack, err := attempts(cluster, cs, id, r, func(_ *agentv1.Attempt, s store.Attempt) { list = append(list, s) })
 	if err != nil || len(list) == 0 {
 		return ack, err
 	}
@@ -73,9 +99,9 @@ func (a *Agents) storeAttempts(ctx context.Context, cluster string, cs *clusterS
 	return ack, nil
 }
 
-func (a *Agents) storeConnections(ctx context.Context, cluster string, cs *clusterState, node string, r *agentv1.AttemptReport) (*agentv1.AttemptAck, error) {
+func (a *Agents) storeConnections(ctx context.Context, cluster string, cs *clusterState, id identity.ID, r *agentv1.AttemptReport) (*agentv1.AttemptAck, error) {
 	var list []store.Connections
-	ack, err := attempts(cluster, cs, node, r, func(x *agentv1.Attempt, s store.Attempt) {
+	ack, err := attempts(cluster, cs, id, r, func(x *agentv1.Attempt, s store.Attempt) {
 		if x.Verdict >= apiv1.Verdict_VERDICT_ALLOWED && x.Verdict <= apiv1.Verdict_VERDICT_OBSERVED {
 			list = append(list, store.Connections{Attempt: s, Verdict: x.Verdict, Rule: x.RuleId})
 		}

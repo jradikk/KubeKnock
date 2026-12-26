@@ -306,7 +306,10 @@ type Poll struct {
 	// The revision that the agent enforces, empty for none.
 	Revision string `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`
 	// Health, shown to users.
-	Status        *AgentStatus `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	Status *AgentStatus `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	// Only from sidecars: the DNS servers of the pod. The Services with these
+	// addresses are always part of the answer.
+	Resolvers     []string `protobuf:"bytes,3,rep,name=resolvers,proto3" json:"resolvers,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -351,6 +354,13 @@ func (x *Poll) GetRevision() string {
 func (x *Poll) GetStatus() *AgentStatus {
 	if x != nil {
 		return x.Status
+	}
+	return nil
+}
+
+func (x *Poll) GetResolvers() []string {
+	if x != nil {
+		return x.Resolvers
 	}
 	return nil
 }
@@ -818,7 +828,13 @@ type Update struct {
 	// a pod that is missing here may still get more rules.
 	PodUids []string `protobuf:"bytes,6,rep,name=pod_uids,json=podUids,proto3" json:"pod_uids,omitempty"`
 	// As for modes.
-	Exemptions    []*v1.ExemptionSetting `protobuf:"bytes,7,rep,name=exemptions,proto3" json:"exemptions,omitempty"`
+	Exemptions []*v1.ExemptionSetting `protobuf:"bytes,7,rep,name=exemptions,proto3" json:"exemptions,omitempty"`
+	// The three below are only for sidecars, which cannot read the Kubernetes API, and
+	// are always complete. First the pod itself; missing if the server does not know it yet.
+	Self *Pod `protobuf:"bytes,8,opt,name=self,proto3" json:"self,omitempty"`
+	// The pods and Services that the rules name as peers, and nothing else.
+	Peers         []*Pod     `protobuf:"bytes,9,rep,name=peers,proto3" json:"peers,omitempty"`
+	Services      []*Service `protobuf:"bytes,10,rep,name=services,proto3" json:"services,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -898,6 +914,27 @@ func (x *Update) GetPodUids() []string {
 func (x *Update) GetExemptions() []*v1.ExemptionSetting {
 	if x != nil {
 		return x.Exemptions
+	}
+	return nil
+}
+
+func (x *Update) GetSelf() *Pod {
+	if x != nil {
+		return x.Self
+	}
+	return nil
+}
+
+func (x *Update) GetPeers() []*Pod {
+	if x != nil {
+		return x.Peers
+	}
+	return nil
+}
+
+func (x *Update) GetServices() []*Service {
+	if x != nil {
+		return x.Services
 	}
 	return nil
 }
@@ -1051,8 +1088,12 @@ type Pod struct {
 	Labels         map[string]string      `protobuf:"bytes,7,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	Ips            []string               `protobuf:"bytes,8,rep,name=ips,proto3" json:"ips,omitempty"`
 	HostNetwork    bool                   `protobuf:"varint,9,opt,name=host_network,json=hostNetwork,proto3" json:"host_network,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Protected by its own sidecar, so the agent of the node leaves it alone.
+	Sidecar bool `protobuf:"varint,10,opt,name=sidecar,proto3" json:"sidecar,omitempty"`
+	// Why the pod cannot be protected, or could undo its protection. Empty: it can.
+	Unenforceable string `protobuf:"bytes,11,opt,name=unenforceable,proto3" json:"unenforceable,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Pod) Reset() {
@@ -1148,11 +1189,27 @@ func (x *Pod) GetHostNetwork() bool {
 	return false
 }
 
+func (x *Pod) GetSidecar() bool {
+	if x != nil {
+		return x.Sidecar
+	}
+	return false
+}
+
+func (x *Pod) GetUnenforceable() string {
+	if x != nil {
+		return x.Unenforceable
+	}
+	return ""
+}
+
 type Service struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	Ips           []string               `protobuf:"bytes,3,rep,name=ips,proto3" json:"ips,omitempty"`
+	Ports         []*ServicePort         `protobuf:"bytes,4,rep,name=ports,proto3" json:"ports,omitempty"`
+	Endpoints     []*ServiceEndpoint     `protobuf:"bytes,5,rep,name=endpoints,proto3" json:"endpoints,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1208,6 +1265,133 @@ func (x *Service) GetIps() []string {
 	return nil
 }
 
+func (x *Service) GetPorts() []*ServicePort {
+	if x != nil {
+		return x.Ports
+	}
+	return nil
+}
+
+func (x *Service) GetEndpoints() []*ServiceEndpoint {
+	if x != nil {
+		return x.Endpoints
+	}
+	return nil
+}
+
+type ServicePort struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Protocol      v1.Protocol            `protobuf:"varint,1,opt,name=protocol,proto3,enum=api.v1.Protocol" json:"protocol,omitempty"`
+	Port          uint32                 `protobuf:"varint,2,opt,name=port,proto3" json:"port,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ServicePort) Reset() {
+	*x = ServicePort{}
+	mi := &file_agent_v1_agent_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ServicePort) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ServicePort) ProtoMessage() {}
+
+func (x *ServicePort) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ServicePort.ProtoReflect.Descriptor instead.
+func (*ServicePort) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *ServicePort) GetProtocol() v1.Protocol {
+	if x != nil {
+		return x.Protocol
+	}
+	return v1.Protocol(0)
+}
+
+func (x *ServicePort) GetPort() uint32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+// ServiceEndpoint is an address and port behind a Service.
+type ServiceEndpoint struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Address       string                 `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`
+	Protocol      v1.Protocol            `protobuf:"varint,2,opt,name=protocol,proto3,enum=api.v1.Protocol" json:"protocol,omitempty"`
+	Port          uint32                 `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ServiceEndpoint) Reset() {
+	*x = ServiceEndpoint{}
+	mi := &file_agent_v1_agent_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ServiceEndpoint) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ServiceEndpoint) ProtoMessage() {}
+
+func (x *ServiceEndpoint) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ServiceEndpoint.ProtoReflect.Descriptor instead.
+func (*ServiceEndpoint) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *ServiceEndpoint) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+func (x *ServiceEndpoint) GetProtocol() v1.Protocol {
+	if x != nil {
+		return x.Protocol
+	}
+	return v1.Protocol(0)
+}
+
+func (x *ServiceEndpoint) GetPort() uint32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
 var File_agent_v1_agent_proto protoreflect.FileDescriptor
 
 const file_agent_v1_agent_proto_rawDesc = "" +
@@ -1225,10 +1409,11 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x04poll\x18\x01 \x01(\v2\x0e.agent.v1.PollH\x00R\x04poll\x125\n" +
 	"\battempts\x18\x02 \x01(\v2\x17.agent.v1.AttemptReportH\x00R\battempts\x12;\n" +
 	"\vconnections\x18\x03 \x01(\v2\x17.agent.v1.AttemptReportH\x00R\vconnectionsB\t\n" +
-	"\amessage\"Q\n" +
+	"\amessage\"o\n" +
 	"\x04Poll\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\tR\brevision\x12-\n" +
-	"\x06status\x18\x02 \x01(\v2\x15.agent.v1.AgentStatusR\x06status\"\x96\x01\n" +
+	"\x06status\x18\x02 \x01(\v2\x15.agent.v1.AgentStatusR\x06status\x12\x1c\n" +
+	"\tresolvers\x18\x03 \x03(\tR\tresolvers\"\x96\x01\n" +
 	"\vAgentStatus\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12%\n" +
 	"\x0epods_protected\x18\x02 \x01(\rR\rpodsProtected\x12\x1f\n" +
@@ -1260,7 +1445,7 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\averdict\x18\t \x01(\x0e2\x0f.api.v1.VerdictR\averdict\x12\x17\n" +
 	"\arule_id\x18\n" +
 	" \x01(\tR\x06ruleId\"\r\n" +
-	"\vNotModified\"\x86\x02\n" +
+	"\vNotModified\"\xfd\x02\n" +
 	"\x06Update\x12\x12\n" +
 	"\x04base\x18\x01 \x01(\tR\x04base\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\tR\brevision\x12\"\n" +
@@ -1270,7 +1455,11 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\bpod_uids\x18\x06 \x03(\tR\apodUids\x128\n" +
 	"\n" +
 	"exemptions\x18\a \x03(\v2\x18.api.v1.ExemptionSettingR\n" +
-	"exemptions\"\xa4\x02\n" +
+	"exemptions\x12!\n" +
+	"\x04self\x18\b \x01(\v2\r.agent.v1.PodR\x04self\x12#\n" +
+	"\x05peers\x18\t \x03(\v2\r.agent.v1.PodR\x05peers\x12-\n" +
+	"\bservices\x18\n" +
+	" \x03(\v2\x11.agent.v1.ServiceR\bservices\"\xa4\x02\n" +
 	"\rReportRequest\x12\x1a\n" +
 	"\bsequence\x18\x01 \x01(\x04R\bsequence\x12\x1a\n" +
 	"\bsnapshot\x18\x02 \x01(\bR\bsnapshot\x12!\n" +
@@ -1280,7 +1469,7 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\bservices\x18\x06 \x03(\v2\x11.agent.v1.ServiceR\bservices\x12<\n" +
 	"\x10removed_services\x18\a \x03(\v2\x11.api.v1.ObjectRefR\x0fremovedServices\",\n" +
 	"\x0eReportResponse\x12\x1a\n" +
-	"\bsequence\x18\x01 \x01(\x04R\bsequence\"\xd7\x02\n" +
+	"\bsequence\x18\x01 \x01(\x04R\bsequence\"\x97\x03\n" +
 	"\x03Pod\x12\x10\n" +
 	"\x03uid\x18\x01 \x01(\tR\x03uid\x12\x1c\n" +
 	"\tnamespace\x18\x02 \x01(\tR\tnamespace\x12\x12\n" +
@@ -1290,14 +1479,26 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\bworkload\x18\x06 \x01(\v2\x10.api.v1.WorkloadR\bworkload\x121\n" +
 	"\x06labels\x18\a \x03(\v2\x19.agent.v1.Pod.LabelsEntryR\x06labels\x12\x10\n" +
 	"\x03ips\x18\b \x03(\tR\x03ips\x12!\n" +
-	"\fhost_network\x18\t \x01(\bR\vhostNetwork\x1a9\n" +
+	"\fhost_network\x18\t \x01(\bR\vhostNetwork\x12\x18\n" +
+	"\asidecar\x18\n" +
+	" \x01(\bR\asidecar\x12$\n" +
+	"\runenforceable\x18\v \x01(\tR\runenforceable\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"M\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb3\x01\n" +
 	"\aService\x12\x1c\n" +
 	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x10\n" +
-	"\x03ips\x18\x03 \x03(\tR\x03ips*X\n" +
+	"\x03ips\x18\x03 \x03(\tR\x03ips\x12+\n" +
+	"\x05ports\x18\x04 \x03(\v2\x15.agent.v1.ServicePortR\x05ports\x127\n" +
+	"\tendpoints\x18\x05 \x03(\v2\x19.agent.v1.ServiceEndpointR\tendpoints\"O\n" +
+	"\vServicePort\x12,\n" +
+	"\bprotocol\x18\x01 \x01(\x0e2\x10.api.v1.ProtocolR\bprotocol\x12\x12\n" +
+	"\x04port\x18\x02 \x01(\rR\x04port\"m\n" +
+	"\x0fServiceEndpoint\x12\x18\n" +
+	"\aaddress\x18\x01 \x01(\tR\aaddress\x12,\n" +
+	"\bprotocol\x18\x02 \x01(\x0e2\x10.api.v1.ProtocolR\bprotocol\x12\x12\n" +
+	"\x04port\x18\x03 \x01(\rR\x04port*X\n" +
 	"\x04Role\x12\x14\n" +
 	"\x10ROLE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fROLE_NODE_AGENT\x10\x01\x12\x10\n" +
@@ -1323,7 +1524,7 @@ func file_agent_v1_agent_proto_rawDescGZIP() []byte {
 }
 
 var file_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_agent_v1_agent_proto_goTypes = []any{
 	(Role)(0),                     // 0: agent.v1.Role
 	(*EnrollRequest)(nil),         // 1: agent.v1.EnrollRequest
@@ -1341,17 +1542,19 @@ var file_agent_v1_agent_proto_goTypes = []any{
 	(*ReportResponse)(nil),        // 13: agent.v1.ReportResponse
 	(*Pod)(nil),                   // 14: agent.v1.Pod
 	(*Service)(nil),               // 15: agent.v1.Service
-	nil,                           // 16: agent.v1.Pod.LabelsEntry
-	(v1.Direction)(0),             // 17: api.v1.Direction
-	(v1.Protocol)(0),              // 18: api.v1.Protocol
-	(*v1.PeerInfo)(nil),           // 19: api.v1.PeerInfo
-	(*timestamppb.Timestamp)(nil), // 20: google.protobuf.Timestamp
-	(v1.Verdict)(0),               // 21: api.v1.Verdict
-	(*v1.Rule)(nil),               // 22: api.v1.Rule
-	(*v1.ModeSetting)(nil),        // 23: api.v1.ModeSetting
-	(*v1.ExemptionSetting)(nil),   // 24: api.v1.ExemptionSetting
-	(*v1.ObjectRef)(nil),          // 25: api.v1.ObjectRef
-	(*v1.Workload)(nil),           // 26: api.v1.Workload
+	(*ServicePort)(nil),           // 16: agent.v1.ServicePort
+	(*ServiceEndpoint)(nil),       // 17: agent.v1.ServiceEndpoint
+	nil,                           // 18: agent.v1.Pod.LabelsEntry
+	(v1.Direction)(0),             // 19: api.v1.Direction
+	(v1.Protocol)(0),              // 20: api.v1.Protocol
+	(*v1.PeerInfo)(nil),           // 21: api.v1.PeerInfo
+	(*timestamppb.Timestamp)(nil), // 22: google.protobuf.Timestamp
+	(v1.Verdict)(0),               // 23: api.v1.Verdict
+	(*v1.Rule)(nil),               // 24: api.v1.Rule
+	(*v1.ModeSetting)(nil),        // 25: api.v1.ModeSetting
+	(*v1.ExemptionSetting)(nil),   // 26: api.v1.ExemptionSetting
+	(*v1.ObjectRef)(nil),          // 27: api.v1.ObjectRef
+	(*v1.Workload)(nil),           // 28: api.v1.Workload
 }
 var file_agent_v1_agent_proto_depIdxs = []int32{
 	0,  // 0: agent.v1.EnrollRequest.role:type_name -> agent.v1.Role
@@ -1364,31 +1567,38 @@ var file_agent_v1_agent_proto_depIdxs = []int32{
 	8,  // 7: agent.v1.SyncResponse.attempts_stored:type_name -> agent.v1.AttemptAck
 	8,  // 8: agent.v1.SyncResponse.connections_stored:type_name -> agent.v1.AttemptAck
 	9,  // 9: agent.v1.AttemptReport.attempts:type_name -> agent.v1.Attempt
-	17, // 10: agent.v1.Attempt.direction:type_name -> api.v1.Direction
-	18, // 11: agent.v1.Attempt.protocol:type_name -> api.v1.Protocol
-	19, // 12: agent.v1.Attempt.peer:type_name -> api.v1.PeerInfo
-	20, // 13: agent.v1.Attempt.first:type_name -> google.protobuf.Timestamp
-	20, // 14: agent.v1.Attempt.last:type_name -> google.protobuf.Timestamp
-	21, // 15: agent.v1.Attempt.verdict:type_name -> api.v1.Verdict
-	22, // 16: agent.v1.Update.rules:type_name -> api.v1.Rule
-	23, // 17: agent.v1.Update.modes:type_name -> api.v1.ModeSetting
-	24, // 18: agent.v1.Update.exemptions:type_name -> api.v1.ExemptionSetting
-	14, // 19: agent.v1.ReportRequest.pods:type_name -> agent.v1.Pod
-	15, // 20: agent.v1.ReportRequest.services:type_name -> agent.v1.Service
-	25, // 21: agent.v1.ReportRequest.removed_services:type_name -> api.v1.ObjectRef
-	26, // 22: agent.v1.Pod.workload:type_name -> api.v1.Workload
-	16, // 23: agent.v1.Pod.labels:type_name -> agent.v1.Pod.LabelsEntry
-	1,  // 24: agent.v1.EnrollmentService.Enroll:input_type -> agent.v1.EnrollRequest
-	3,  // 25: agent.v1.AgentService.Sync:input_type -> agent.v1.SyncRequest
-	12, // 26: agent.v1.InventoryService.Report:input_type -> agent.v1.ReportRequest
-	2,  // 27: agent.v1.EnrollmentService.Enroll:output_type -> agent.v1.EnrollResponse
-	6,  // 28: agent.v1.AgentService.Sync:output_type -> agent.v1.SyncResponse
-	13, // 29: agent.v1.InventoryService.Report:output_type -> agent.v1.ReportResponse
-	27, // [27:30] is the sub-list for method output_type
-	24, // [24:27] is the sub-list for method input_type
-	24, // [24:24] is the sub-list for extension type_name
-	24, // [24:24] is the sub-list for extension extendee
-	0,  // [0:24] is the sub-list for field type_name
+	19, // 10: agent.v1.Attempt.direction:type_name -> api.v1.Direction
+	20, // 11: agent.v1.Attempt.protocol:type_name -> api.v1.Protocol
+	21, // 12: agent.v1.Attempt.peer:type_name -> api.v1.PeerInfo
+	22, // 13: agent.v1.Attempt.first:type_name -> google.protobuf.Timestamp
+	22, // 14: agent.v1.Attempt.last:type_name -> google.protobuf.Timestamp
+	23, // 15: agent.v1.Attempt.verdict:type_name -> api.v1.Verdict
+	24, // 16: agent.v1.Update.rules:type_name -> api.v1.Rule
+	25, // 17: agent.v1.Update.modes:type_name -> api.v1.ModeSetting
+	26, // 18: agent.v1.Update.exemptions:type_name -> api.v1.ExemptionSetting
+	14, // 19: agent.v1.Update.self:type_name -> agent.v1.Pod
+	14, // 20: agent.v1.Update.peers:type_name -> agent.v1.Pod
+	15, // 21: agent.v1.Update.services:type_name -> agent.v1.Service
+	14, // 22: agent.v1.ReportRequest.pods:type_name -> agent.v1.Pod
+	15, // 23: agent.v1.ReportRequest.services:type_name -> agent.v1.Service
+	27, // 24: agent.v1.ReportRequest.removed_services:type_name -> api.v1.ObjectRef
+	28, // 25: agent.v1.Pod.workload:type_name -> api.v1.Workload
+	18, // 26: agent.v1.Pod.labels:type_name -> agent.v1.Pod.LabelsEntry
+	16, // 27: agent.v1.Service.ports:type_name -> agent.v1.ServicePort
+	17, // 28: agent.v1.Service.endpoints:type_name -> agent.v1.ServiceEndpoint
+	20, // 29: agent.v1.ServicePort.protocol:type_name -> api.v1.Protocol
+	20, // 30: agent.v1.ServiceEndpoint.protocol:type_name -> api.v1.Protocol
+	1,  // 31: agent.v1.EnrollmentService.Enroll:input_type -> agent.v1.EnrollRequest
+	3,  // 32: agent.v1.AgentService.Sync:input_type -> agent.v1.SyncRequest
+	12, // 33: agent.v1.InventoryService.Report:input_type -> agent.v1.ReportRequest
+	2,  // 34: agent.v1.EnrollmentService.Enroll:output_type -> agent.v1.EnrollResponse
+	6,  // 35: agent.v1.AgentService.Sync:output_type -> agent.v1.SyncResponse
+	13, // 36: agent.v1.InventoryService.Report:output_type -> agent.v1.ReportResponse
+	34, // [34:37] is the sub-list for method output_type
+	31, // [31:34] is the sub-list for method input_type
+	31, // [31:31] is the sub-list for extension type_name
+	31, // [31:31] is the sub-list for extension extendee
+	0,  // [0:31] is the sub-list for field type_name
 }
 
 func init() { file_agent_v1_agent_proto_init() }
@@ -1413,7 +1623,7 @@ func file_agent_v1_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_v1_agent_proto_rawDesc), len(file_agent_v1_agent_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   16,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

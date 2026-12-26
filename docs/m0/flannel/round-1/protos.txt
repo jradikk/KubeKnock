@@ -1,0 +1,20 @@
+# protos on flannel, 2026-12-26T10:20:26+00:00, kernel 7.0.0-28-generic
+
+### reference ruleset from SPEC 5.1
+sctp           send result: operation now in progress
+udplite        send result: <nil>
+raw253         send result: <nil>
+arrived at the server:
+10:20:28.121084 IP 10.42.0.5.51890 > 10.42.0.4.7300: sctp (1) [INIT] [init tag: 3814760870] [rwnd: 106496] [OS: 10] [MIS: 65535] [init TSN: 3794512434] 
+10:20:28.690720 IP 10.42.0.5 > 10.42.0.4:  ip-proto-253 8
+
+### with other protocols dropped
+sctp           send result: operation now in progress
+udplite        send result: operation not permitted
+raw253         send result: operation not permitted
+arrived at the server:
+  nothing
+
+### ICMP still works
+1 packets transmitted, 1 packets received, 0% packet loss
+round-trip min/avg/max = 0.063/0.063/0.063 ms

@@ -1,0 +1,25 @@
+# marks on ambient, 2026-12-26T11:26:07+00:00, kernel 7.0.0-28-generic
+
+### conntrack entries while a busy connection is open
+client pod:
+tcp      6 300 ESTABLISHED src=10.42.0.8 dst=10.43.205.175 sport=58412 dport=8080 src=127.0.0.1 dst=10.42.0.8 sport=15001 dport=58412 [ASSURED] mark=268435729 use=1
+server pod:
+tcp      6 432000 ESTABLISHED src=10.42.0.8 dst=10.42.0.7 sport=36283 dport=8080 src=10.42.0.7 dst=10.42.0.8 sport=8080 dport=36283 [ASSURED] mark=268435729 use=1
+tcp      6 300 ESTABLISHED src=10.42.0.8 dst=10.42.0.7 sport=46781 dport=8080 src=10.42.0.7 dst=10.42.0.8 sport=8080 dport=46781 [ASSURED] mark=268435729 use=1
+11:26:12.989 new_connections=2930 established_roundtrips=2930 failures=0 connect_p50=90µs p90=199µs p99=448µs max=3.338ms established_p50=247µs p90=511µs p99=837µs max=1.9ms
+
+### nftables counters: q_* went to userspace, fast_* matched the mark in the kernel
+client client
+	counter q_out {			packets 2931 bytes 175860
+	counter fast_out {			packets 14658 bytes 788594
+	counter q_in {			packets 0 bytes 0
+	counter fast_in {			packets 35972 bytes 2332814
+server server
+	counter q_out {			packets 0 bytes 0
+	counter fast_out {			packets 8852 bytes 551142
+	counter q_in {			packets 2934 bytes 176040
+	counter fast_in {			packets 32124 bytes 2312624
+
+### packets the agent saw
+ns=/proc/283121/ns/net userspace_packets=2934 held=0
+ns=/proc/283113/ns/net userspace_packets=2931 held=0

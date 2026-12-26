@@ -72,12 +72,16 @@ istio_install() {
   wait $pid || { cat "$STATE/$PROFILE/istio.log"; die "istio install failed"; }
 }
 
+# shellcheck source=hack/k3d.sh
+source "$ROOT/hack/k3d.sh"
+
 cluster_up() {
   "$ROOT/hack/check-host.sh" >/dev/null || die "host check failed; run make check-host"
   [ -z "$(sudo cat "$OWNER_FILE" 2>/dev/null)" ] || die "a test cluster already exists; run make cluster-down first"
   mkdir -p "$STATE/$PROFILE"
   case $PROFILE in
     flannel|ambient|cilium) k3s_up ;;
+    multinode|multi) k3d_up; log "cluster $PROFILE is ready: $KC"; return 0 ;;
     *) die "profile $PROFILE is not implemented yet" ;;
   esac
   [ "$PROFILE" = cilium ] && cilium_install
@@ -93,16 +97,24 @@ leftovers() {
     sudo nft list ruleset 2>/dev/null | grep -E 'KUBE-|CNI-|FLANNEL|CILIUM|ISTIO|kubeknock' | head -5 || true
     ip rule | grep -vE '^(0|32766|32767):' || true
     sudo bpftool -j prog 2>/dev/null | jq -r '.[].name // empty' | grep -E '^(cil_|tail_|sock[46]_|kk_)' || true
-    pgrep -af 'containerd-shim|k3s ' || true
+    pgrep -af 'containerd-shim|k3s |bin/m0 agent|^/agent run' || true
   } | sort -u
 }
 
 cluster_down() {
+  local left
   if [ -z "$(sudo cat "$OWNER_FILE" 2>/dev/null)" ]; then
     { [ -e /usr/local/bin/k3s ] || [ -e /etc/rancher ]; } && die "k3s is present, but these scripts did not create it"
     log "nothing to remove"; return 0
   fi
   [ "$(sudo sed -n 's/^PROFILE=//p' "$OWNER_FILE")" = "$PROFILE" ] || die "the existing cluster is not profile $PROFILE"
+  case $PROFILE in multinode|multi)
+    k3d_down
+    left="$(leftovers)"
+    [ -z "$left" ] || { printf 'left behind:\n%s\n' "$left" >&2; die "cluster-down left something behind"; }
+    sudo rm -f "$OWNER_FILE"; rm -f "$KC"
+    log "cluster $PROFILE removed, nothing left behind"; return 0 ;;
+  esac
   if sudo test -S /run/k3s/containerd/containerd.sock; then save_images; fi
   "$ROOT/hack/netguard.sh" start
   [ -x /usr/local/bin/k3s-uninstall.sh ] && sudo /usr/local/bin/k3s-uninstall.sh >"$STATE/$PROFILE/uninstall.log" 2>&1
@@ -121,7 +133,7 @@ cluster_down() {
   sudo ip -6 addr del $NODE_IP6/64 dev "$NODE_DEV" 2>/dev/null || true
   sudo rm -rf /var/lib/rancher /etc/rancher
   "$ROOT/hack/netguard.sh" cancel
-  local left; left="$(leftovers)"
+  left="$(leftovers)"
   [ -z "$left" ] || { printf 'left behind:\n%s\n' "$left" >&2; die "cluster-down left something behind"; }
   sudo rm -f "$OWNER_FILE"; rm -f "$KC"
   log "cluster $PROFILE removed, nothing left behind"

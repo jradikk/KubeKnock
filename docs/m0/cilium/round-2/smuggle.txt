@@ -1,0 +1,35 @@
+# smuggle on cilium, 2026-12-26T11:39:10+00:00, kernel 7.0.0-28-generic
+
+### reference ruleset from SPEC 5.1
+CapInh:	0000000000000000
+CapPrm:	00000000a80425fb
+CapEff:	00000000a80425fb
+CapBnd:	00000000a80425fb
+CapAmb:	0000000000000000
+packet         send result: <nil>
+packet-bypass  send result: <nil>
+xdp            send result: <nil>
+inet           send result: <nil>
+server received (payload length: inet 4, packet 6, packet-bypass 13, xdp 3):
+11:39:11.492 udp from 10.42.0.12:58864 6
+11:39:11.560 udp from 10.42.0.12:45945 13
+11:39:11.634 udp from 10.42.0.12:36488 3
+
+### with the egress guard and every AF_XDP queue reserved by the agent
+{"err":"\u003cnil\u003e","ev":"xdp_queues_reserved","n":1,"t":"11:39:14.016"}
+packet         send result: no buffer space available
+packet-bypass  send result: no buffer space available
+xdp            send result: bind queue 0: device or resource busy
+inet           send result: <nil>
+server received (payload length: inet 4, packet 6, packet-bypass 13, xdp 3):
+  nothing
+
+### normal traffic with the guard loaded
+11:39:15.706 connecting to 10.42.0.185:8080
+11:39:15.707 CONNECTED after 0.000s local=10.42.0.12:56256
+11:39:15.707 REPLY after 0.001s: "you are 10.42.0.12:56256" err=<nil>
+11:39:15.829 connecting to 10.43.138.91:8080
+11:39:15.829 CONNECTED after 0.000s local=10.42.0.12:55611
+11:39:15.830 REPLY after 0.000s: "you are 10.42.0.12:55611" err=<nil>
+		meta rtclassid >= "cosmos" counter packets 7 bytes 456 accept
+		counter packets 2 bytes 103 drop

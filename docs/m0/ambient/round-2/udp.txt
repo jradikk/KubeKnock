@@ -1,0 +1,17 @@
+# udp on ambient, 2026-12-26T11:30:34+00:00, kernel 7.0.0-28-generic
+released 1
+
+### client
+11:30:34.678 connecting to 10.42.0.7:7300
+11:30:34.678 CONNECTED after 0.000s local=10.42.0.8:56555
+11:30:37.574 REPLY after 2.896s: "you are 10.42.0.8:56555" err=<nil>
+
+### agent
+{"ev":"ready","t":"11:30:34.453"}
+{"act":"hold","ctinfo":2,"ctmark":"0x0","ev":"packet","flow":"udp 10.42.0.8:56555-\u003e10.42.0.7:7300","hook":"output","in":0,"out":2,"pktmark":"0x0","q":102,"sock_cgroup":126691,"sock_state":1,"syn":false,"t":"11:30:34.679","uid":0}
+{"ev":"sock_change","flow":"udp 10.42.0.8:56555-\u003e10.42.0.7:7300","held_s":0.275327293,"now":"state=1 retrans=0","t":"11:30:34.954"}
+{"err":"\u003cnil\u003e","ev":"decided","flow":"udp 10.42.0.8:56555-\u003e10.42.0.7:7300","held_s":2.894571504,"t":"11:30:37.573","verdict":1}
+{"act":"hold","ctinfo":2,"ctmark":"0x0","ev":"packet","flow":"udp 10.42.0.8:39357-\u003e10.42.0.7:7300","hook":"output","in":0,"out":2,"pktmark":"0x0","q":102,"sock_cgroup":126691,"sock_state":1,"syn":false,"t":"11:30:37.715","uid":0}
+{"ev":"sock_change","flow":"udp 10.42.0.8:39357-\u003e10.42.0.7:7300","held_s":0.237762076,"now":"state=1 retrans=0","t":"11:30:37.953"}
+{"ev":"sock_change","flow":"udp 10.42.0.8:39357-\u003e10.42.0.7:7300","held_s":1.238140945,"now":"gone","t":"11:30:38.953"}
+{"ev":"gave_up_dropped","flow":"udp 10.42.0.8:39357-\u003e10.42.0.7:7300","held_s":1.238402196,"t":"11:30:38.954"}

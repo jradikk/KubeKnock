@@ -198,6 +198,12 @@ func Attempt(a *hold.Attempt) *agentv1.Attempt {
 	if a.Key.Peer == "" {
 		return out
 	}
+	out.Peer = PeerInfo(a)
+	return out
+}
+
+// PeerInfo describes the other side of the last connection.
+func PeerInfo(a *hold.Attempt) *apiv1.PeerInfo {
 	p := &apiv1.PeerInfo{Address: a.Seen.Addr.String(), Hostnames: a.Seen.Hostnames, Namespace: a.Seen.Namespace}
 	if p.Namespace != "" {
 		p.Workload = fromWorkload(&a.Seen.Workload)
@@ -208,8 +214,7 @@ func Attempt(a *hold.Attempt) *agentv1.Attempt {
 	for _, b := range a.Backends {
 		p.Backends = append(p.Backends, &apiv1.Backend{Namespace: b.Namespace, Workload: &apiv1.Workload{Kind: b.Kind, Name: b.Name}, Port: uint32(b.Port)})
 	}
-	out.Peer = p
-	return out
+	return p
 }
 
 // Exemption reads the setting of a built-in exemption.

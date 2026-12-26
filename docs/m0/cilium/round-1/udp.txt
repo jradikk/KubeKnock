@@ -1,0 +1,17 @@
+# udp on cilium, 2026-12-26T11:13:54+00:00, kernel 7.0.0-28-generic
+released 1
+
+### client
+11:13:54.881 connecting to 10.42.0.246:7300
+11:13:54.882 CONNECTED after 0.000s local=10.42.0.226:57071
+11:13:57.779 REPLY after 2.898s: "you are 10.42.0.226:57071" err=<nil>
+
+### agent
+{"ev":"ready","t":"11:13:54.661"}
+{"act":"hold","ctinfo":2,"ctmark":"0x0","ev":"packet","flow":"udp 10.42.0.226:57071-\u003e10.42.0.246:7300","hook":"output","in":0,"out":436,"pktmark":"0x0","q":103,"sock_cgroup":108602,"sock_state":1,"syn":false,"t":"11:13:54.882","uid":0}
+{"ev":"sock_change","flow":"udp 10.42.0.226:57071-\u003e10.42.0.246:7300","held_s":0.280069098,"now":"state=1 retrans=0","t":"11:13:55.162"}
+{"err":"\u003cnil\u003e","ev":"decided","flow":"udp 10.42.0.226:57071-\u003e10.42.0.246:7300","held_s":2.897336175,"t":"11:13:57.779","verdict":1}
+{"act":"hold","ctinfo":2,"ctmark":"0x0","ev":"packet","flow":"udp 10.42.0.226:54989-\u003e10.42.0.246:7300","hook":"output","in":0,"out":436,"pktmark":"0x0","q":103,"sock_cgroup":108602,"sock_state":1,"syn":false,"t":"11:13:57.926","uid":0}
+{"ev":"sock_change","flow":"udp 10.42.0.226:54989-\u003e10.42.0.246:7300","held_s":0.235636738,"now":"state=1 retrans=0","t":"11:13:58.162"}
+{"ev":"sock_change","flow":"udp 10.42.0.226:54989-\u003e10.42.0.246:7300","held_s":1.235818864,"now":"gone","t":"11:13:59.162"}
+{"ev":"gave_up_dropped","flow":"udp 10.42.0.226:54989-\u003e10.42.0.246:7300","held_s":1.2363679890000001,"t":"11:13:59.163"}

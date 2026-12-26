@@ -19,6 +19,7 @@ const (
 	// idleLimit ends streams of agents that are gone without a goodbye.
 	idleLimit    = 2 * time.Minute
 	maxInventory = 200_000 // objects in one snapshot
+	maxResolvers = 16
 )
 
 // Agents serves rules to agents.
@@ -34,7 +35,7 @@ type Agents struct {
 func (a *Agents) Sync(stream agentv1.AgentService_SyncServer) error {
 	ctx, cancel := context.WithCancel(stream.Context())
 	defer cancel()
-	c, err := a.Access.authenticate(ctx, a.Now(), identity.NodeAgent)
+	c, err := a.Access.authenticate(ctx, a.Now(), identity.NodeAgent, identity.Sidecar)
 	if err != nil {
 		return err
 	}
@@ -56,6 +57,7 @@ func (a *Agents) Sync(stream agentv1.AgentService_SyncServer) error {
 	idle := time.NewTimer(idleLimit)
 	defer idle.Stop()
 	var sent *view // what the agent has, as far as this stream knows
+	var resolvers []string
 	for {
 		changed := a.State.wait() // before reading the state, so no change is missed
 		var poll *agentv1.Poll
@@ -89,7 +91,7 @@ func (a *Agents) Sync(stream agentv1.AgentService_SyncServer) error {
 			return status.Error(codes.Unavailable, "the rules cannot be read now")
 		}
 		if attempts != nil {
-			ack, err := a.storeAttempts(ctx, c.id.Cluster, cs, c.id.Node, attempts)
+			ack, err := a.storeAttempts(ctx, c.id.Cluster, cs, c.id, attempts)
 			if err != nil {
 				return err
 			}
@@ -98,7 +100,7 @@ func (a *Agents) Sync(stream agentv1.AgentService_SyncServer) error {
 			}
 		}
 		if connections != nil {
-			ack, err := a.storeConnections(ctx, c.id.Cluster, cs, c.id.Node, connections)
+			ack, err := a.storeConnections(ctx, c.id.Cluster, cs, c.id, connections)
 			if err != nil {
 				return err
 			}
@@ -112,7 +114,12 @@ func (a *Agents) Sync(stream agentv1.AgentService_SyncServer) error {
 				continue
 			}
 		}
-		v := cs.viewFor(c.id)
+		if poll != nil {
+			if resolvers = poll.Resolvers; len(resolvers) > maxResolvers {
+				return status.Error(codes.InvalidArgument, "too many resolvers")
+			}
+		}
+		v := cs.viewFor(c.id, resolvers)
 		if poll == nil {
 			if v.revision == sent.revision {
 				continue

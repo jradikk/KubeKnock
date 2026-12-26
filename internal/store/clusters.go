@@ -120,6 +120,7 @@ func (s *Store) ApplyInventory(ctx context.Context, cluster string, inv *Invento
 		}
 		if len(inv.RemovedPods) > 0 {
 			b.Queue("DELETE FROM pods WHERE cluster = $1 AND uid = ANY($2)", cluster, inv.RemovedPods)
+			b.Queue("DELETE FROM agents WHERE cluster = $1 AND split_part(split_part(identity, '/pod/', 2), '/', 1) = ANY($2)", cluster, inv.RemovedPods)
 		}
 		for _, v := range inv.Services {
 			body, err := proto.Marshal(v)
@@ -154,6 +155,22 @@ func (s *Store) Pods(ctx context.Context, cluster, node string) ([]*agentv1.Pod,
 	})
 }
 
+// Services returns the Services of a cluster in a fixed order.
+func (s *Store) Services(ctx context.Context, cluster string) ([]*agentv1.Service, error) {
+	rows, err := s.db.Query(ctx, "SELECT body FROM services WHERE cluster = $1 ORDER BY namespace, name", cluster)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (*agentv1.Service, error) {
+		var b []byte
+		if err := row.Scan(&b); err != nil {
+			return nil, err
+		}
+		v := &agentv1.Service{}
+		return v, proto.Unmarshal(b, v)
+	})
+}
+
 // Agent is the last report of an agent.
 type Agent struct {
 	Identity, Cluster string
@@ -171,6 +188,14 @@ func (s *Store) SawAgent(ctx context.Context, id identity.ID, revision string, s
 	_, err = s.db.Exec(ctx, "INSERT INTO agents VALUES ($1, $2, $3, $4, now()) ON CONFLICT (identity) DO UPDATE SET body = excluded.body, revision = excluded.revision, last_seen = now()",
 		id.String(), id.Cluster, b, revision)
 	return translate(err)
+}
+
+// ForgetSidecars deletes the status of sidecars whose pod is gone. The agent of a
+// node stays, because a node without an agent is worth knowing.
+func (s *Store) ForgetSidecars(ctx context.Context) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM agents a WHERE a.identity LIKE '%/sidecar' AND a.last_seen < now() - interval '10 minutes'
+		AND NOT EXISTS (SELECT FROM pods p WHERE p.cluster = a.cluster AND a.identity LIKE '%/pod/' || p.uid || '/sidecar')`)
+	return err
 }
 
 // Agents lists the agents of a cluster, or all of them for "".

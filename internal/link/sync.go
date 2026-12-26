@@ -18,6 +18,7 @@ import (
 	agentv1 "kubeknock/internal/gen/agent/v1"
 	apiv1 "kubeknock/internal/gen/api/v1"
 	"kubeknock/internal/hold"
+	"kubeknock/internal/inventory"
 	"kubeknock/internal/policy"
 )
 
@@ -26,6 +27,11 @@ type Snapshot struct {
 	Revision string
 	Policy   *policy.Policy
 	Pods     map[string]bool // the pods that the rules were selected for
+	// Only for sidecars: the pod itself, nil if the server does not know it yet, and
+	// the peers that the rules name.
+	Self     *inventory.Pod
+	Peers    []*inventory.Pod
+	Services []*inventory.Service
 }
 
 // Syncer keeps the rules of an agent up to date.
@@ -42,6 +48,8 @@ type Syncer struct {
 	Attempts *hold.Attempts
 	// Stats are the counts of all connections. nil: they are not sent.
 	Stats *hold.Attempts
+	// Resolvers are the DNS servers of the pod. Only sidecars send them.
+	Resolvers []string
 
 	revision string
 	rules    map[string]*apiv1.Rule
@@ -126,7 +134,7 @@ func (s *Syncer) session(ctx context.Context) error {
 		}
 	}()
 	poll := func() error {
-		err := stream.Send(&agentv1.SyncRequest{Message: &agentv1.SyncRequest_Poll{Poll: &agentv1.Poll{Revision: s.revision, Status: s.Status()}}})
+		err := stream.Send(&agentv1.SyncRequest{Message: &agentv1.SyncRequest_Poll{Poll: &agentv1.Poll{Revision: s.revision, Status: s.Status(), Resolvers: s.Resolvers}}})
 		if err != nil {
 			return <-errc // the real reason comes from the receiving side
 		}
@@ -247,6 +255,15 @@ func (s *Syncer) update(u *agentv1.Update, save bool) error {
 	}
 	for _, p := range u.PodUids {
 		snap.Pods[p] = true
+	}
+	if u.Self != nil {
+		snap.Self = convert.Pod(u.Self)
+	}
+	for _, p := range u.Peers {
+		snap.Peers = append(snap.Peers, convert.Pod(p))
+	}
+	for _, v := range u.Services {
+		snap.Services = append(snap.Services, convert.Service(v))
 	}
 	s.rules, s.revision = next, u.Revision
 	s.Apply(snap)

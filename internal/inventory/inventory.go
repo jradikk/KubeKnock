@@ -25,6 +25,8 @@ type Pod struct {
 	IPs                        []netip.Addr
 	HostNetwork                bool
 	ProbePorts                 []uint16 // TCP ports that the kubelet probes
+	Sidecar                    bool     // protected by its own sidecar
+	Unenforceable              string   // why it cannot be protected; empty if it can
 }
 
 // Service is one Service with its current endpoints.
@@ -39,6 +41,11 @@ type Service struct {
 type Endpoint struct {
 	Addr netip.Addr
 	Port
+}
+
+// Equal reports whether both have the same addresses, ports and endpoints.
+func (v *Service) Equal(o *Service) bool {
+	return v.Namespace == o.Namespace && v.Name == o.Name && slices.Equal(v.IPs, o.IPs) && slices.Equal(v.Ports, o.Ports) && slices.Equal(v.Endpoints, o.Endpoints)
 }
 
 type endpointKey struct {

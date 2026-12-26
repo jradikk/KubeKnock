@@ -1,0 +1,24 @@
+# marks on flannel, 2026-12-26T11:17:15+00:00, kernel 7.0.0-28-generic
+
+### conntrack entries while a busy connection is open
+client pod:
+tcp      6 300 ESTABLISHED src=10.42.0.5 dst=10.43.19.179 sport=46676 dport=8080 src=10.43.19.179 dst=10.42.0.5 sport=8080 dport=46676 [ASSURED] mark=268435456 use=1
+server pod:
+tcp      6 299 ESTABLISHED src=10.42.0.5 dst=10.42.0.4 sport=46676 dport=8080 src=10.42.0.4 dst=10.42.0.5 sport=8080 dport=46676 [ASSURED] mark=268435456 use=1
+11:17:20.660 new_connections=2977 established_roundtrips=2977 failures=0 connect_p50=203µs p90=358µs p99=892µs max=5.874ms established_p50=102µs p90=202µs p99=489µs max=1.315ms
+
+### nftables counters: q_* went to userspace, fast_* matched the mark in the kernel
+client client
+	counter q_out {			packets 2978 bytes 178680
+	counter fast_out {			packets 11915 bytes 622557
+	counter q_in {			packets 0 bytes 0
+	counter fast_in {			packets 9018 bytes 561207
+server server
+	counter q_out {			packets 0 bytes 0
+	counter fast_out {			packets 9024 bytes 561543
+	counter q_in {			packets 2981 bytes 178860
+	counter fast_in {			packets 11924 bytes 623025
+
+### packets the agent saw
+ns=/proc/263152/ns/net userspace_packets=2981 held=0
+ns=/proc/263161/ns/net userspace_packets=2978 held=0

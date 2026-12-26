@@ -1,0 +1,21 @@
+# deny on ambient, 2026-12-26T11:51:13+00:00, kernel 7.0.0-28-generic
+
+### denied at the source: TCP to the Service, TCP to the pod, UDP
+11:51:13.929 connecting to 10.43.47.77:7300
+11:51:13.930 FAILED after 0.000s: dial tcp 10.43.47.77:7300: connect: connection refused
+11:51:13.994 connecting to 10.42.0.7:7300
+11:51:13.995 FAILED after 0.000s: dial tcp 10.42.0.7:7300: connect: connection refused
+11:51:14.060 connecting to 10.42.0.7:7300
+11:51:14.060 CONNECTED after 0.000s local=10.42.0.8:41150
+11:51:14.060 REPLY after 0.000s: "" err=read udp 10.42.0.8:41150->10.42.0.7:7300: read: no route to host
+
+### denied at the destination: TCP to the Service, TCP to the pod, UDP
+11:51:15.570 connecting to 10.43.47.77:7300
+11:51:15.570 CONNECTED after 0.000s local=10.42.0.8:34456
+11:51:15.571 REPLY after 0.001s: "" err=read tcp 10.42.0.8:34456->10.43.47.77:7300: read: connection reset by peer
+11:51:15.640 connecting to 10.42.0.7:7300
+11:51:15.640 CONNECTED after 0.000s local=10.42.0.8:39298
+11:51:15.641 REPLY after 0.001s: "" err=read tcp 10.42.0.8:39298->10.42.0.7:7300: read: connection reset by peer
+11:51:15.711 connecting to 10.42.0.7:7300
+11:51:15.711 CONNECTED after 0.000s local=10.42.0.8:48325
+11:51:15.711 REPLY after 0.000s: "" err=read udp 10.42.0.8:48325->10.42.0.7:7300: read: no route to host

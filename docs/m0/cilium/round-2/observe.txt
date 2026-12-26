@@ -1,0 +1,20 @@
+# observe on cilium, 2026-12-26T11:34:15+00:00, kernel 7.0.0-28-generic
+client app cgroup id: 135974
+server app cgroup id: 136075
+client is 10.42.0.12, server is 10.42.0.185
+11:34:16.912 connecting to 10.43.138.91:8080
+11:34:16.912 CONNECTED after 0.000s local=10.42.0.12:35656
+11:34:16.912 REPLY after 0.001s: "you are 10.42.0.12:35656" err=<nil>
+11:34:20.070 connecting to 10.43.138.91:8080
+11:34:20.070 CONNECTED after 0.000s local=10.42.0.12:45753
+11:34:20.071 REPLY after 0.001s: "you are 10.42.0.12:45753" err=<nil>
+
+### seen in the client pod
+{"q":101,"hook":"output","flow":"tcp 10.42.0.12:35656->10.42.0.185:8080","pktmark":"0x0","ctmark":"0x0","uid":0,"sock_cgroup":135974,"in":0,"out":554}
+{"q":101,"hook":"output","flow":"udp 10.42.0.12:45753->10.42.0.185:8080","pktmark":"0x0","ctmark":"0x0","uid":0,"sock_cgroup":135974,"in":0,"out":554}
+
+### seen in the server pod
+{"q":105,"hook":"input","flow":"tcp 10.42.0.12:35656->10.42.0.185:8080","pktmark":"0x0","ctmark":"0x0","uid":null,"sock_cgroup":null,"in":550,"out":0}
+{"q":106,"hook":"input","flow":"tcp 10.42.0.167:45420->10.42.0.185:8080","pktmark":"0x0","ctmark":"0x0","uid":null,"sock_cgroup":null,"in":550,"out":0}
+{"q":105,"hook":"input","flow":"udp 10.42.0.12:45753->10.42.0.185:8080","pktmark":"0x0","ctmark":"0x0","uid":null,"sock_cgroup":null,"in":550,"out":0}
+{"q":106,"hook":"input","flow":"tcp 10.42.0.167:45434->10.42.0.185:8080","pktmark":"0x0","ctmark":"0x0","uid":null,"sock_cgroup":null,"in":550,"out":0}

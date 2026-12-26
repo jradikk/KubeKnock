@@ -1,0 +1,21 @@
+# sidecar on cilium, 2026-12-26T12:03:54+00:00, kernel 7.0.0-28-generic
+
+### capabilities of the agent container
+CapEff:	0000000000001000
+
+### app gives up after 3 s
+12:03:54.591 connecting to 10.43.139.9:7005
+12:03:57.591 FAILED after 3.001s: dial tcp 10.43.139.9:7005: i/o timeout
+released 1
+
+### retry, held and allowed by the sidecar
+12:03:57.678 connecting to 10.43.139.9:7005
+12:04:00.705 CONNECTED after 3.027s local=10.42.0.88:42056
+12:04:00.705 REPLY after 3.027s: "you are 10.42.0.88:42056" err=<nil>
+
+### agent
+{"act":"hold","ctinfo":2,"ctmark":"0x0","ev":"packet","flow":"tcp 10.42.0.88:59920-\u003e10.42.0.173:7005","hook":"output","in":0,"out":668,"pktmark":"0x0","q":102,"sock_cgroup":164218,"sock_state":2,"syn":true,"t":"12:03:54.591","uid":0}
+{"act":"hold","ctinfo":2,"ctmark":"0x0","ev":"packet","flow":"tcp 10.42.0.88:42056-\u003e10.42.0.173:7005","hook":"output","in":0,"out":668,"pktmark":"0x0","q":102,"sock_cgroup":164218,"sock_state":2,"syn":true,"t":"12:03:57.679","uid":0}
+{"ev":"sock_change","flow":"tcp 10.42.0.88:59920-\u003e10.42.0.173:7005","held_s":3.291234666,"now":"gone","t":"12:03:57.882"}
+{"ev":"gave_up_dropped","flow":"tcp 10.42.0.88:59920-\u003e10.42.0.173:7005","held_s":3.291274583,"t":"12:03:57.882"}
+{"err":"\u003cnil\u003e","ev":"decided","flow":"tcp 10.42.0.88:42056-\u003e10.42.0.173:7005","held_s":3.02630521,"t":"12:04:00.705","verdict":1}

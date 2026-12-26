@@ -1,0 +1,35 @@
+# smuggle on flannel, 2026-12-26T11:47:05+00:00, kernel 7.0.0-28-generic
+
+### reference ruleset from SPEC 5.1
+CapInh:	0000000000000000
+CapPrm:	00000000a80425fb
+CapEff:	00000000a80425fb
+CapBnd:	00000000a80425fb
+CapAmb:	0000000000000000
+packet         send result: <nil>
+packet-bypass  send result: <nil>
+xdp            send result: <nil>
+inet           send result: <nil>
+server received (payload length: inet 4, packet 6, packet-bypass 13, xdp 3):
+11:47:06.456 udp from 10.42.0.5:37596 6
+11:47:06.528 udp from 10.42.0.5:58667 13
+11:47:06.602 udp from 10.42.0.5:43150 3
+
+### with the egress guard and every AF_XDP queue reserved by the agent
+{"err":"\u003cnil\u003e","ev":"xdp_queues_reserved","n":1,"t":"11:47:08.967"}
+packet         send result: no buffer space available
+packet-bypass  send result: no buffer space available
+xdp            send result: bind queue 0: device or resource busy
+inet           send result: <nil>
+server received (payload length: inet 4, packet 6, packet-bypass 13, xdp 3):
+  nothing
+
+### normal traffic with the guard loaded
+11:47:10.624 connecting to 10.42.0.4:8080
+11:47:10.624 CONNECTED after 0.000s local=10.42.0.5:44094
+11:47:10.624 REPLY after 0.000s: "you are 10.42.0.5:44094" err=<nil>
+11:47:10.752 connecting to 10.43.159.144:8080
+11:47:10.752 CONNECTED after 0.000s local=10.42.0.5:49023
+11:47:10.752 REPLY after 0.000s: "you are 10.42.0.5:49023" err=<nil>
+		meta rtclassid >= "cosmos" counter packets 7 bytes 456 accept
+		counter packets 2 bytes 103 drop

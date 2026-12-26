@@ -118,12 +118,17 @@ func newWorld(t *testing.T) *world {
 
 func (w *world) creds(cluster, account, node string, role agentv1.Role) *link.Credentials {
 	w.t.Helper()
+	return w.podCreds(cluster, "kk", account, node, "u", role)
+}
+
+func (w *world) podCreds(cluster, ns, account, node, uid string, role agentv1.Role) *link.Credentials {
+	w.t.Helper()
 	s, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: w.key}, (&jose.SignerOptions{}).WithHeader("kid", "k"))
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	raw, err := jwt.Signed(s).Claims(map[string]any{"iss": "https://" + cluster, "aud": []string{Audience}, "exp": time.Now().Add(time.Hour).Unix(),
-		"kubernetes.io": map[string]any{"namespace": "kk", "serviceaccount": map[string]string{"name": account}, "pod": map[string]string{"name": "p", "uid": "u"}, "node": map[string]string{"name": node}}}).Serialize()
+		"kubernetes.io": map[string]any{"namespace": ns, "serviceaccount": map[string]string{"name": account}, "pod": map[string]string{"name": "p", "uid": uid}, "node": map[string]string{"name": node}}}).Serialize()
 	if err != nil {
 		w.t.Fatal(err)
 	}

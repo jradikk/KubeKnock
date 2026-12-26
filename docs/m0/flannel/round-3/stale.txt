@@ -1,0 +1,17 @@
+# stale on flannel, 2026-12-26T11:46:29+00:00, kernel 7.0.0-28-generic
+11:46:30.597 connecting to 10.43.159.144:7200
+11:46:32.599 FAILED after 2.002s: dial tcp 10.43.159.144:7200: i/o timeout
+socket is gone; releasing the SYN anyway: released 1
+
+### wire, at the server
+11:46:34.643761 IP 10.42.0.5.43076 > 10.42.0.4.7200: Flags [S], seq 4021602664, win 64860, options [mss 1410,sackOK,TS val 3313641175 ecr 0,nop,wscale 9], length 0
+11:46:34.643809 IP 10.42.0.4.7200 > 10.42.0.5.43076: Flags [S.], seq 1597208102, ack 4021602665, win 64308, options [mss 1410,sackOK,TS val 2184529532 ecr 3313641175,nop,wscale 9], length 0
+11:46:34.643864 IP 10.42.0.5.43076 > 10.42.0.4.7200: Flags [R], seq 4021602665, win 0, length 0
+
+
+### server application, connections from source port 43076
+saw nothing
+
+### agent
+{"ev":"sock_change","flow":"tcp 10.42.0.5:43076-\u003e10.43.159.144:7200","held_s":2.301039617,"now":"gone","t":"11:46:32.899"}
+{"err":"\u003cnil\u003e","ev":"decided","flow":"tcp 10.42.0.5:43076-\u003e10.43.159.144:7200","held_s":4.045771382,"t":"11:46:34.643","verdict":1}

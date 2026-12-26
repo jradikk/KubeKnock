@@ -230,3 +230,32 @@ round-3	PASS	ambient	5	without the plugin the first packet escapes
 round-3	PASS	ambient	5	with the plugin the first packet is caught	
 round-3	PASS	ambient	6	no queue drops or failures under load	
 round-3	PASS	ambient	all	nothing changed on the host outside the pods	
+round-3	PASS	cilium	1	outbound: SYN held 20 s, then connects	answer after 21.19 s
+round-3	PASS	cilium	1	outbound: SYN held 100 s, then connects	answer after 102.244 s
+round-3	PASS	cilium	1	outbound: app gives up after 3 s	
+round-3	PASS	cilium	1	outbound: its retry is held, then connects	answer after 4.938 s
+round-3	PASS	cilium	1	outbound: other flows continue	new_connections=2215 established_roundtrips=2215 failures=0
+round-3	PASS	cilium	1	outbound: never reset while waiting	FAILED after 133.750s: dial tcp 10.43.139.9:7999: connect: connection timed out
+round-3	PASS	cilium	1,4	inbound: held 20 s, then connects	answer after 20.06 s
+round-3	PASS	cilium	1,4	inbound: held 100 s, then connects	answer after 100.092 s
+round-3	PASS	cilium	1,4	inbound: retry is held, then connects	answer after 3.941 s
+round-3	PASS	cilium	1,4	inbound: other flows continue	new_connections=2022 established_roundtrips=2022 failures=0
+round-3	PASS	cilium	2	one userspace packet per connection	connections=3262 userspace=[3266, 3263]
+round-3	PASS	cilium	2	later packets match the mark in the kernel	fast path=[13053, 9873, 9879, 13062]
+round-3	PASS	cilium	2	conntrack mark is right, mesh bits kept	['0x10000000', '0x10000000']
+round-3	PASS	cilium	3	SO_MARK cannot forge a verdict	12 attempts
+round-3	PASS	cilium	3	AF_PACKET and AF_XDP are blocked by the guard	without the guard 3 datagrams escaped
+round-3	PASS	cilium	3	normal traffic passes the guard	
+round-3	PASS	cilium	3	other protocols are blocked	without the rule 0 packets arrived
+round-3	PASS	cilium	2	denied at the source fails at once	seconds=[0.0, 0.0, 0.0]
+round-3	PASS	cilium	2	denied at the destination fails at once	seconds=[0.0, 0.0, 0.0]
+round-3	PASS	cilium	1	stale SYN never reaches the application	
+round-3	PASS	cilium	1	NET_ADMIN alone detects that the app gave up	
+round-3	PASS	cilium	1	NET_ADMIN alone holds and releases	answer after 3.027 s
+round-3	PASS	cilium	1	UDP datagram held, then delivered	answer after 2.891 s
+round-3	PASS	cilium	1	UDP: detects that the app gave up	
+round-3	PASS	cilium	4	DNS replies reach the DNS queue	
+round-3	PASS	cilium	5	without the plugin the first packet escapes	
+round-3	PASS	cilium	5	with the plugin the first packet is caught	
+round-3	PASS	cilium	6	no queue drops or failures under load	
+round-3	PASS	cilium	all	nothing changed on the host outside the pods	
