@@ -23,6 +23,8 @@ k3s_up() {
   [ "$PROFILE" = cilium ] && cni_args=(--flannel-backend=none --disable-network-policy --disable-kube-proxy)
   write_owner
   "$ROOT/hack/netguard.sh" start
+  # k3s turns forwarding on and never turns it off again.
+  sysctl net.ipv4.ip_forward net.ipv6.conf.all.forwarding | tr -d ' ' | sudo tee "$(dirname "$OWNER_FILE")/sysctl" >/dev/null
   sudo ip -6 addr replace $NODE_IP6/64 dev "$NODE_DEV" nodad
   sudo install -m755 "$TOOLS/cache/k3s" /usr/local/bin/k3s
   sudo env INSTALL_K3S_SKIP_DOWNLOAD=true INSTALL_K3S_SKIP_ENABLE=true sh "$TOOLS/cache/k3s-install.sh" server \
@@ -95,6 +97,7 @@ cluster_down() {
   while ip -6 rule | grep -qE 'fwmark 0x[a2]00/0xf00|lookup 2004|lookup 2005'; do
     ip -6 rule | grep -E 'fwmark 0x[a2]00/0xf00|lookup 2004|lookup 2005' | sed 's/^[0-9]*:\s*//' | while read -r r; do sudo ip -6 rule del $r || true; done; done
   "$ROOT/hack/nft-cleanup.sh"
+  sudo sysctl -q -p "$(dirname "$OWNER_FILE")/sysctl"
   sudo ip -6 addr del $NODE_IP6/64 dev "$NODE_DEV" 2>/dev/null || true
   sudo rm -rf /var/lib/rancher /etc/rancher
   "$ROOT/hack/netguard.sh" cancel
