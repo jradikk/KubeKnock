@@ -94,12 +94,13 @@ func requests(t testing.TB, ok func(*request) bool) (out []request) {
 	return out
 }
 
-// waitRequest waits for the only pending request of a workload for a port.
-func waitRequest(t testing.TB, workload string, port int) *request {
+// waitRequest waits for the only pending request of a workload for a port, and for an
+// address if one is given.
+func waitRequest(t testing.TB, workload string, port int, to ...string) *request {
 	t.Helper()
 	var got []request
 	eventually(t, 15*time.Second, fmt.Sprintf("a request of %s for port %d", workload, port), func() bool {
-		got = requests(t, func(r *request) bool { return r.Workload.Name == workload && r.Port == port })
+		got = requests(t, func(r *request) bool { return r.Workload.Name == workload && r.Port == port && (len(to) == 0 || r.LastPeer.Address == to[0]) })
 		return len(got) > 0
 	})
 	if len(got) != 1 {
@@ -164,9 +165,9 @@ func denialRejects(t *testing.T) {
 func approvedAfterTimeout(t *testing.T) {
 	to := join(ext2v4, 8080)
 	background(t, "strict/c-none", "tcp4", to, "2s").ends(t, 20*time.Second, "timeout") // never a reset
-	r := waitRequest(t, "c-none", 8080)
+	r := waitRequest(t, "c-none", 8080, ext2v4)
 	background(t, "strict/c-none", "tcp4", to, "2s").ends(t, 20*time.Second, "timeout")
-	eventually(t, 10*time.Second, "both attempts are counted on one request", func() bool { return waitRequest(t, "c-none", 8080).Attempts == "2" })
+	eventually(t, 10*time.Second, "both attempts are counted on one request", func() bool { return waitRequest(t, "c-none", 8080, ext2v4).Attempts == "2" })
 	decide(t, r, map[string]any{"action": "ACTION_ALLOW", "period": "20s"})
 	eventually(t, 3*time.Second, "the next attempt works", func() bool { return dial(t, "strict/c-none", "tcp4", to, "--timeout", "1s")[0].Kind == "ok" })
 }
@@ -175,13 +176,13 @@ func approvedAfterTimeout(t *testing.T) {
 func temporaryRuleEnds(t *testing.T) {
 	to := join(ext2v4, 8080)
 	eventually(t, 40*time.Second, "the rule has ended", func() bool { return dial(t, "strict/c-none", "tcp4", to, "--timeout", "1s")[0].Kind == "timeout" })
-	r := waitRequest(t, "c-none", 8080)
+	r := waitRequest(t, "c-none", 8080, ext2v4)
 	api(t, "POST", "requests/"+r.ID+"/dismiss", map[string]any{"comment": "e2e"})
 	if n := requests(t, func(x *request) bool { return x.ID == r.ID }); len(n) != 0 {
 		t.Error("a dismissed request is still pending")
 	}
 	background(t, "strict/c-none", "tcp4", to, "2s").ends(t, 20*time.Second, "timeout")
-	if n := waitRequest(t, "c-none", 8080); n.ID == r.ID {
+	if n := waitRequest(t, "c-none", 8080, ext2v4); n.ID == r.ID {
 		t.Error("the next attempt must open a new request")
 	}
 }
