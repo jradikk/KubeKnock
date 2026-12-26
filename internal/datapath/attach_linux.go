@@ -48,6 +48,7 @@ type pod struct {
 	mu       sync.Mutex // guards everything below
 	closed   bool
 	mode     Mode
+	failOpen *bool // of the connection queues; nil if a change failed halfway
 	addrs    []netip.Addr
 	xdp      []int
 	existing map[packet.Flow]struct{}
@@ -168,8 +169,21 @@ func (p *pod) SetMode(m Mode) error {
 	for _, d := range p.devs {
 		names = append(names, d.Name)
 	}
+	// The rules let packets pass when nobody reads the queues, and the queues do the
+	// same when they are full. The stricter setting always comes first.
+	loose := !m.Enforce || m.FailOpen
+	if !loose {
+		if err := p.setFailOpen(false); err != nil {
+			return err
+		}
+	}
 	if err := load(p.nl, p.a.table, p.a.marks, m, names); err != nil {
 		return fmt.Errorf("load rules: %w", err)
+	}
+	if loose {
+		if err := p.setFailOpen(true); err != nil {
+			return err
+		}
 	}
 	p.mode = m
 	if !m.Enforce {
@@ -194,6 +208,22 @@ func (p *pod) SetMode(m Mode) error {
 		}
 		return nil
 	})
+}
+
+func (p *pod) setFailOpen(on bool) error {
+	if p.failOpen != nil && *p.failOpen == on {
+		return nil
+	}
+	p.failOpen = nil
+	for _, first := range []uint16{queueOut, queueIn} {
+		for i := range uint16(fanout) {
+			if err := p.queue.SetFailOpen(first+i, on); err != nil {
+				return fmt.Errorf("set queue %d to fail open %v: %w", first+i, on, err)
+			}
+		}
+	}
+	p.failOpen = &on
+	return nil
 }
 
 func (p *pod) findExisting() error {

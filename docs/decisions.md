@@ -59,3 +59,5 @@ Choices made while building KubeKnock that the specification left open, and smal
 **27. The server keeps no session state.** An agent's revision is a hash over its rules, modes and pods, so any replica can continue where another one stopped.
 
 **28. Images of the test clusters are cached on disk** after the first download. An internet outage on 2026-12-26 broke a gate run that had passed three rounds.
+
+**29. `failurePolicy` per namespace is a setting of the agent**, in `defaults.namespaceFailurePolicy`. The spec did not say where it belongs. On the server it could not be changed while the server is down.

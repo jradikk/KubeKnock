@@ -64,6 +64,16 @@ func cacheFile(c *config.Agent) string {
 	return filepath.Join(hostRoot, c.Agent.StateDir, "rules")
 }
 
+func failOpen(c *config.Agent) func(string) bool {
+	return func(ns string) bool {
+		p, ok := c.Defaults.NamespaceFailurePolicy[ns]
+		if !ok {
+			p = c.Defaults.FailurePolicy
+		}
+		return p == "open"
+	}
+}
+
 func detached() bool { _, err := os.Stat(detachedMark()); return err == nil }
 
 var errDetached = errors.New("detached on request")
@@ -158,7 +168,7 @@ func run(ctx context.Context, path string) error {
 	inv := inventory.New()
 	mesh := node.NewMesh(inv, e.node, c.Mesh.Namespace, c.Mesh.DaemonSet, hostRoot+"/sys/fs/cgroup")
 	eng := agent.NewEngine(agent.Settings{Cluster: c.Cluster.Name, AgentMode: c.Agent.Mode, DefaultMode: c.Defaults.Mode, OnUnmatched: c.Defaults.OnUnmatched,
-		FailOpen: c.Defaults.FailurePolicy == "open", Resolvers: resolvers, DNSGrace: dnsGrace, Unenforced: []string{"kube-system", e.namespace}}, inv, log, mesh, m, time.Now)
+		FailOpen: failOpen(c), Resolvers: resolvers, DNSGrace: dnsGrace, Unenforced: []string{"kube-system", e.namespace}}, inv, log, mesh, m, time.Now)
 	eng.SetPolicy(pol)
 	m.policy(len(pol.Rules), nil)
 	if err := setNodeAddrs(eng); err != nil {

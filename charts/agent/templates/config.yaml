@@ -30,6 +30,7 @@ data:
       mode: {{ .Values.defaults.mode }}
       onUnmatched: deny
       failurePolicy: {{ .Values.defaults.failurePolicy }}
+      namespaceFailurePolicy: {{ toJson .Values.defaults.namespaceFailurePolicy }}
     cni:
       enabled: {{ .Values.cni.enabled }}
       onAgentUnavailable: {{ .Values.cni.onAgentUnavailable }}

@@ -20,6 +20,8 @@ defaults:
   # What happens to new connections in restrictive mode while the agent is down:
   # closed blocks them, open lets them pass.
   failurePolicy: closed
+  # Namespaces that differ, for example {ingress: open}.
+  namespaceFailurePolicy: {}
 
 # With a server, rules and modes come from there, and the two settings below for rules
 # as files cannot be used.

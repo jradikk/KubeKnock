@@ -349,7 +349,7 @@ There is no "allow once" button, because applications retry and open several con
 | Agent process down | Traffic flows (fail-open) | New connections blocked (fail-closed), established ones continue |
 | Queue full | Traffic flows | Dropped silently, as if held |
 
-`failurePolicy` can override the restrictive column per namespace. A break-glass command, `kubeknock-agent detach --all`, removes all rules on a node without the server, and is logged. The node stays detached, also after a restart of the agent, until `kubeknock-agent attach`.
+`failurePolicy: open` lets traffic flow in the last two cases of the restrictive column. `namespaceFailurePolicy` sets it per namespace. Both are settings of the agent, because they matter when nothing else can be reached. A break-glass command, `kubeknock-agent detach --all`, removes all rules on a node without the server, and is logged. The node stays detached, also after a restart of the agent, until `kubeknock-agent attach`.
 
 ## 9. Identity and secure transport
 
@@ -477,6 +477,7 @@ defaults:
   mode: permissive
   onUnmatched: hold
   failurePolicy: closed
+  namespaceFailurePolicy: {}   # for example {ingress: open}
 hold:
   packetMaxAge:
     tcp: 180s

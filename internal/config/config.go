@@ -44,6 +44,8 @@ type Agent struct {
 		Mode          rules.Mode      `json:"mode"`
 		OnUnmatched   rules.Unmatched `json:"onUnmatched"`
 		FailurePolicy string          `json:"failurePolicy"`
+		// Namespaces that differ from FailurePolicy.
+		NamespaceFailurePolicy map[string]string `json:"namespaceFailurePolicy"`
 	} `json:"defaults"`
 	CNI struct {
 		Enabled            bool   `json:"enabled"`
@@ -135,6 +137,11 @@ func parse(b []byte) (*Agent, error) {
 	}
 	if p := c.Defaults.FailurePolicy; p != "closed" && p != "open" {
 		bad("defaults.failurePolicy", p)
+	}
+	for ns, p := range c.Defaults.NamespaceFailurePolicy {
+		if p != "closed" && p != "open" {
+			bad("defaults.namespaceFailurePolicy."+ns, p)
+		}
 	}
 	if v := c.CNI.OnAgentUnavailable; v != "allow" && v != "block" {
 		bad("cni.onAgentUnavailable", v)

@@ -44,6 +44,9 @@ wait-cni) # on every node
 kill-agent) # on every node; the processes of k3d nodes are visible here too
   assert_owned "$PROFILE"
   for p in $(pgrep -f '^/agent run '); do grep -q kubepods "/proc/$p/cgroup" && sudo kill -KILL "$p"; done;;
+pause-agent|resume-agent)
+  assert_owned "$PROFILE"; sig=STOP; [ "$ACTION" = resume-agent ] && sig=CONT
+  for p in $(pgrep -f '^/agent run '); do grep -q kubepods "/proc/$p/cgroup" && sudo kill -$sig "$p"; done;;
 restart-k3s)
   assert_owned "$PROFILE"; [ -z "$K3D" ] || die "in k3d, k3s is the node itself: use restart-node"
   "$ROOT/hack/netguard.sh" start
@@ -58,5 +61,5 @@ restart-node) # stops every container and clears the runtime state, as a reboot 
     sudo systemctl start k3s
   fi
   "$ROOT/hack/netguard.sh" cancel; wait_api;;
-*) die "usage: node.sh rules|leftovers|cache-mode|wait-cni TEXT|kill-agent|restart-k3s|restart-node";;
+*) die "usage: node.sh rules|leftovers|cache-mode|wait-cni TEXT|kill-agent|pause-agent|resume-agent|restart-k3s|restart-node";;
 esac

@@ -2,6 +2,7 @@ package nfq
 
 import (
 	"encoding/binary"
+	"errors"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -62,6 +63,39 @@ func FuzzDispatch(f *testing.F) {
 	f.Add(m)
 	f.Fuzz(func(_ *testing.T, b []byte) {
 		var p Packet
-		dispatch(b, &p, func(*Packet) {}, func(error) {})
+		dispatch(b, &p, func(*Packet) {}, func(uint32, error) bool { return false }, func(error) {})
 	})
+}
+
+func TestAnswers(t *testing.T) {
+	answer := func(seq uint32, errno int32) []byte {
+		m := make([]byte, 36)
+		binary.NativeEndian.PutUint32(m, 36)
+		binary.NativeEndian.PutUint16(m[4:], unix.NLMSG_ERROR)
+		binary.NativeEndian.PutUint32(m[8:], seq)
+		binary.NativeEndian.PutUint32(m[16:], uint32(-errno))
+		return m
+	}
+	c, ch := &Conn{}, make(chan error, 1)
+	var other []error
+	got := func(b []byte) {
+		dispatch(b, &Packet{}, func(*Packet) {}, c.answered, func(err error) { other = append(other, err) })
+	}
+	c.acks.Store(uint32(7), ch)
+	got(append(answer(6, int32(unix.ENOENT)), answer(7, int32(unix.EPERM))...)) // a verdict failed, then a request
+	if err := <-ch; !errors.Is(err, unix.EPERM) {
+		t.Error("the request got", err)
+	}
+	if len(other) != 1 || !errors.Is(other[0], unix.ENOENT) {
+		t.Error("the verdict got", other)
+	}
+	c.acks.Store(uint32(8), ch)
+	got(answer(8, 0))
+	if err := <-ch; err != nil {
+		t.Error(err)
+	}
+	got(answer(8, 0)) // twice, or too late: nobody waits, and it is no error
+	if len(other) != 1 {
+		t.Error(other)
+	}
 }

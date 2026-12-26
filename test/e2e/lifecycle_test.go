@@ -113,7 +113,7 @@ func TestLifecycle(t *testing.T) {
 		name string
 		fn   func(*testing.T)
 	}{
-		{"AgentRestart", agentRestart}, {"AgentKilled", agentKilled}, {"AgentDown", agentIsDown}, {"BlockUntilProtected", blockUntilProtected},
+		{"AgentRestart", agentRestart}, {"AgentKilled", agentKilled}, {"QueueFull", queueFull}, {"NamespaceFailurePolicy", namespaceFailurePolicy}, {"AgentDown", agentIsDown}, {"BlockUntilProtected", blockUntilProtected},
 		{"EventsMatchTheSchema", eventsMatchTheSchema}, {"KubernetesRestart", kubernetesRestart}, {"NodeRestart", nodeRestart},
 		{"BreakGlass", breakGlass}, {"Uninstall", uninstall},
 	} {
@@ -144,6 +144,57 @@ func agentKilled(t *testing.T) {
 	ready(t)
 	stillEnforced(t)
 	check()
+}
+
+// queueFull freezes the agent, so that nobody empties the queues, and then opens
+// more connections than they hold: 4 queues of 4096 packets.
+func queueFull(t *testing.T) {
+	check := streams(t, 40*time.Second)
+	script(t, "node.sh", "pause-agent")
+	resumed := false
+	resume := func() {
+		if !resumed {
+			resumed = true
+			script(t, "node.sh", "resume-agent")
+		}
+	}
+	defer resume()
+	for _, p := range []string{"peers/client", "strict/c-cidr"} {
+		t.Log(p, tool(t, p, "flood", "--to", join(ext1v4, 8053), "--n", "30000"))
+	}
+	for range 4 { // each goes to a queue chosen by its ports
+		if r := dial(t, "peers/client", "tcp4", join(ext1v4, 8080), "--timeout", "2s")[0]; r.Kind != "ok" {
+			t.Errorf("permissive: a full queue blocked a connection: %+v", r)
+		}
+		if r := dial(t, "strict/c-cidr", "tcp4", join(ext1v4, 8080), "--timeout", "1s")[0]; r.Kind != "timeout" {
+			t.Errorf("restrictive: a full queue must hold, not pass or reset: %+v", r)
+		}
+	}
+	resume()
+	ready(t)
+	eventually(t, 20*time.Second, "normal again", func() bool { return dial(t, "strict/c-cidr", "tcp4", join(ext1v4, 8080))[0].Kind == "ok" })
+	stillEnforced(t)
+	check()
+}
+
+func namespaceFailurePolicy(t *testing.T) {
+	helm(t, "defaults.namespaceFailurePolicy.gated=open")
+	ready(t)
+	agentDown(t)
+	// c-to-gated may leave its own namespace only while it is checked, so ask from
+	// a namespace without rules: only the ingress side of "gated" is in the way.
+	gated := join(addr(t, "gated", "app=server", false), 9090)
+	if r := dial(t, "peers/client", "tcp4", gated)[0]; r.Kind != "ok" {
+		t.Errorf("fail-open namespace: %+v", r)
+	}
+	if r := dial(t, "strict/c-cidr", "tcp4", join(ext1v4, 8080), "--timeout", "1s")[0]; r.Kind != "timeout" {
+		t.Errorf("the other namespaces stay closed: %+v", r)
+	}
+	agentUp(t)
+	expect(t, "peers/client", "tcp4", gated, closed)
+	helm(t, "defaults.namespaceFailurePolicy.gated=null")
+	ready(t)
+	stillEnforced(t)
 }
 
 func agentIsDown(t *testing.T) {

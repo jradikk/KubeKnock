@@ -36,7 +36,7 @@ type Settings struct {
 	AgentMode   string // daemonset or sidecar
 	DefaultMode rules.Mode
 	OnUnmatched rules.Unmatched
-	FailOpen    bool
+	FailOpen    func(namespace string) bool // nil means never
 	Resolvers   []netip.Addr
 	DNSGrace    time.Duration
 	// Unenforced namespaces are permissive unless a rule file sets the mode of the
@@ -125,7 +125,7 @@ func (x *PodEngine) Update(p *inventory.Pod) datapath.Mode {
 		slog.Error("rules are invalid; the pod has none", "pod", p.Namespace+"/"+p.Name, "error", v.invalid)
 	}
 	x.view.Store(v)
-	return datapath.Mode{Enforce: v.mode == rules.Restrictive, FailOpen: x.e.set.FailOpen}
+	return datapath.Mode{Enforce: v.mode == rules.Restrictive, FailOpen: x.e.set.FailOpen != nil && x.e.set.FailOpen(p.Namespace)}
 }
 
 func (e *Engine) mode(p *policy.Policy, s *rules.Subject) rules.Mode {

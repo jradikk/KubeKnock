@@ -17,7 +17,7 @@ func TestParse(t *testing.T) {
 	}
 	for _, bad := range []string{"defaults: {mode: strict}", "defaults: {onUnmatched: hold}", "typo: 1", "logging: {level: loud}", "logging: {aggregationInterval: 1ms}",
 		"cni: {onAgentUnavailable: maybe}", "datapath: {conntrackMarkMask: x}", "defaults: {failurePolicy: ajar}", "agent: {mode: other}",
-		"server: {address: 's:1'}", "server: {address: 's:1', caFile: a, tokenFile: b}\nagent: {rulesDir: /x}", "sync: {interval: 1h}", "agent: {stateDir: /}", "agent: {stateDir: ''}", "agent: {stateDir: var/lib}", "agent: {stateDir: /var/lib/../..}"} {
+		"server: {address: 's:1'}", "server: {address: 's:1', caFile: a, tokenFile: b}\nagent: {rulesDir: /x}", "sync: {interval: 1h}", "defaults: {namespaceFailurePolicy: {a: maybe}}", "agent: {stateDir: /}", "agent: {stateDir: ''}", "agent: {stateDir: var/lib}", "agent: {stateDir: /var/lib/../..}"} {
 		if _, err := parse([]byte(head + bad)); err == nil {
 			t.Errorf("accepted: %s", bad)
 		}

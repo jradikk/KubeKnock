@@ -10,6 +10,7 @@ import (
 	"os"
 	"sync"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -80,6 +81,8 @@ type Config struct {
 	Flags     uint32
 }
 
+const ackWait = time.Second
+
 // Conn is one netlink socket that serves any number of queues in one network
 // namespace. Verdicts may be sent from any goroutine.
 type Conn struct {
@@ -88,6 +91,7 @@ type Conn struct {
 	mu   sync.Mutex
 	wbuf []byte
 	seq  uint32
+	acks sync.Map // sequence number to chan error, for requests while Run is active
 }
 
 // Reading into a shared buffer keeps an idle pod cheap: a buffer is taken only
@@ -237,6 +241,49 @@ func (c *Conn) SetVerdict(queue uint16, id uint32, v Verdict, mark, mask uint32)
 	return err
 }
 
+func (c *Conn) answered(seq uint32, err error) bool {
+	ch, ok := c.acks.LoadAndDelete(seq)
+	if ok {
+		ch.(chan error) <- err
+	}
+	return ok
+}
+
+// SetFailOpen says what happens to new packets when a queue is full: they pass, or
+// they are dropped. It needs a running Run.
+func (c *Conn) SetFailOpen(queue uint16, on bool) error {
+	var flags uint32
+	if on {
+		flags = FlagFailOpen
+	}
+	b := attr(nil, cfgFlags, binary.BigEndian.AppendUint32(nil, flags))
+	b = attr(b, cfgMask, binary.BigEndian.AppendUint32(nil, FlagFailOpen))
+	ch := make(chan error, 1)
+	c.mu.Lock()
+	m := append(c.header(nil, queue, msgConfig, unix.NLM_F_REQUEST|unix.NLM_F_ACK), b...)
+	binary.NativeEndian.PutUint32(m, uint32(len(m)))
+	seq := c.seq
+	c.acks.Store(seq, ch)
+	var err error
+	e := c.raw.Write(func(fd uintptr) bool {
+		err = unix.Sendto(int(fd), m, 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK})
+		return !errors.Is(err, unix.EAGAIN)
+	})
+	c.mu.Unlock()
+	defer c.acks.Delete(seq)
+	if err := errors.Join(e, err); err != nil {
+		return err
+	}
+	select {
+	case err := <-ch:
+		return err
+	case <-time.After(ackWait):
+		// The kernel handles a request before Sendto returns, so the setting is in
+		// force. Only its answer was lost, which happens when packets flood the socket.
+		return nil
+	}
+}
+
 // Run reads packets until the connection is closed. The handler must not block:
 // a packet that has no decision yet is handed off and decided later by its ID.
 func (c *Conn) Run(handle func(*Packet), onError func(error)) error {
@@ -261,7 +308,7 @@ func (c *Conn) Run(handle func(*Packet), onError func(error)) error {
 		}
 		switch {
 		case err == nil:
-			dispatch((*buf)[:n], &p, handle, onError)
+			dispatch((*buf)[:n], &p, handle, c.answered, onError)
 		case errors.Is(err, unix.EINTR), errors.Is(err, unix.ENOBUFS):
 			onError(err)
 		default:
@@ -272,7 +319,7 @@ func (c *Conn) Run(handle func(*Packet), onError func(error)) error {
 	}
 }
 
-func dispatch(m []byte, p *Packet, handle func(*Packet), onError func(error)) {
+func dispatch(m []byte, p *Packet, handle func(*Packet), answered func(seq uint32, err error) bool, onError func(error)) {
 	for len(m) >= 16 {
 		l := int(binary.NativeEndian.Uint32(m))
 		if l < 16 || l > len(m) {
@@ -287,7 +334,12 @@ func dispatch(m []byte, p *Packet, handle func(*Packet), onError func(error)) {
 			}
 		case unix.NLMSG_ERROR:
 			if l >= 20 {
-				if e := int32(binary.NativeEndian.Uint32(m[16:])); e != 0 {
+				e := int32(binary.NativeEndian.Uint32(m[16:]))
+				var err error
+				if e != 0 {
+					err = unix.Errno(-e)
+				}
+				if !answered(binary.NativeEndian.Uint32(m[8:]), err) && e != 0 {
 					onError(fmt.Errorf("verdict: %w", unix.Errno(-e)))
 				}
 			}
