@@ -1,0 +1,15 @@
+# cni on cilium, 2026-12-26T09:16:54+00:00, kernel 7.0.0-28-generic
+containerd uses bin_dir=/opt/cni/bin conf_dir=/etc/cni/net.d
+active CNI config: /etc/cni/net.d/05-cilium.conflist
+
+### without the plugin: 10 pods connect to port 7300 at once
+     10 CONNECTED
+
+### chained config
+"1.0.0"
+{"type":"cilium-cni","enable-debug":false,"log-file":"/var/run/cilium/cilium-cni.log"}
+
+### with the plugin: 10 pods connect to port 7300 at once
+     10 CONNECTED
+
+### time the plugin added to pod setup

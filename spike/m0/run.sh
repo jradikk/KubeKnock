@@ -164,9 +164,9 @@ deny() { # a denied connection must fail at once, in both directions, over TCP a
   stop_agent
 }
 
-cni_paths() { # read the real paths from the running containerd
-  local cfg=/var/lib/rancher/k3s/agent/etc/containerd/config.toml
-  CNI_BIN=$(sudo sed -n 's/.*bin_dirs* = \[*"\([^"]*\)".*/\1/p' $cfg | head -1); CNI_CONF=$(sudo sed -n 's/.*conf_dir = "\([^"]*\)".*/\1/p' $cfg | head -1)
+cni_paths() { # ask the running containerd; k3s leaves them out of its config with some CNIs
+  local i; i=$(sudo k3s crictl info)
+  CNI_CONF=$(jq -r .cniconfig.PluginConfDir <<<"$i"); CNI_BIN=$(jq -r '.cniconfig.PluginDirs[0]' <<<"$i")
 }
 burst() { # name prefix, count: pods whose very first action is a connection to a denied port
   local ip; ip=$(podip server)
@@ -222,10 +222,10 @@ perf() { # check 6. Indicative only: small shared VM.
 }
 tput() { for _ in 1 2 3; do c stream -addr "$(podip server):8080" -for 5s -every 1ms | sed 's/.*established_p50/established round trip p50/'; done; }
 
-observe() { local NO_SKIP=1 # what the agent sees around ztunnel, with the plain SPEC ruleset
-  local z; z=$(zt_cgroup); echo "ztunnel cgroup: $z (id $(stat -c %i "/sys/fs/cgroup/$z"))"
+observe() { local NO_SKIP=1 # what the agent sees, with the plain SPEC ruleset
+  local z=; [ "$PROFILE" != ambient ] || z=$(zt_cgroup); [ -z "$z" ] || echo "ztunnel cgroup: $z (id $(stat -c %i "/sys/fs/cgroup/$z"))"
   for p in client server; do echo "$p app cgroup id: $(sudo stat -c %i "/sys/fs/cgroup$(sudo sed 's/^0:://' "/proc/$(pid $p $p)/cgroup")")"; done
-  section "Istio's own rules in the client pod"; inpod client client iptables-save 2>/dev/null | grep -E '^-A' || inpod client client nft list ruleset
+  [ "$PROFILE" != ambient ] || { section "Istio's own rules in the client pod"; inpod client client iptables-save 2>/dev/null | grep -E '^-A' || inpod client client nft list ruleset; }
   local r; r=$(podip client); echo "client is $r, server is $(podip server)"
   start_agent "$RUN/obs-c.log" -netns "$(ns client client)"; local a=$AGENT; mv "$RUN/ctl.sock" "$RUN/c.sock" 2>/dev/null || sudo mv "$RUN/ctl.sock" "$RUN/c.sock"
   start_agent "$RUN/obs-s.log" -netns "$(ns server server)"

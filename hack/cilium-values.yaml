@@ -13,3 +13,7 @@ hubble:
 envoy:
   enabled: false
 l7Proxy: false
+cni:
+  # Cilium otherwise reverts any other plugin's entry within milliseconds. Istio
+  # ambient needs the same setting.
+  exclusive: false

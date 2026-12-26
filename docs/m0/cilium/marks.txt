@@ -1,0 +1,24 @@
+# marks on cilium, 2026-12-26T09:11:33+00:00, kernel 7.0.0-28-generic
+
+### conntrack entries while a busy connection is open
+client pod:
+tcp      6 299 ESTABLISHED src=10.42.0.184 dst=10.42.0.88 sport=36728 dport=8080 src=10.42.0.88 dst=10.42.0.184 sport=8080 dport=36728 [ASSURED] mark=268435456 use=1
+server pod:
+tcp      6 299 ESTABLISHED src=10.42.0.184 dst=10.42.0.88 sport=36728 dport=8080 src=10.42.0.88 dst=10.42.0.184 sport=8080 dport=36728 [ASSURED] mark=268435456 use=1
+09:11:38.786 new_connections=3719 established_roundtrips=3719 failures=0 connect_p50=102µs p90=148µs p99=265µs max=1.066ms established_p50=55µs p90=89µs p99=170µs max=377µs
+
+### nftables counters: q_* went to userspace, fast_* matched the mark in the kernel
+client client
+	counter q_out {			packets 3720 bytes 223200
+	counter fast_out {			packets 14881 bytes 777531
+	counter q_in {			packets 0 bytes 0
+	counter fast_in {			packets 11226 bytes 706475
+server server
+	counter q_out {			packets 0 bytes 0
+	counter fast_out {			packets 11230 bytes 706699
+	counter q_in {			packets 3722 bytes 223320
+	counter fast_in {			packets 14887 bytes 777843
+
+### packets the agent saw
+ns=/proc/61488/ns/net userspace_packets=3720 held=0
+ns=/proc/61486/ns/net userspace_packets=3722 held=0
