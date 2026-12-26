@@ -95,7 +95,10 @@ func sidecarInstall(t *testing.T) {
 }
 
 func sidecarReports(t *testing.T) {
-	type workload struct{ Namespace, Name, AgentMode, Unenforceable string }
+	type workload struct {
+		Namespace, AgentMode, Unenforceable string
+		Workload                            struct{ Name string }
+	}
 	eventually(t, 30*time.Second, "the workloads and what is weak about them", func() bool {
 		b, _ := json.Marshal(api(t, "GET", "clusters/"+cluster+"/workloads", nil)["workloads"])
 		var l []workload
@@ -104,7 +107,7 @@ func sidecarReports(t *testing.T) {
 		}
 		good := 0
 		for _, w := range l {
-			switch w.Namespace + "/" + w.Name {
+			switch w.Namespace + "/" + w.Workload.Name {
 			case "strict/attacker":
 				if strings.Contains(w.Unenforceable, "NET_ADMIN") {
 					good++
