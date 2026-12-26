@@ -109,6 +109,8 @@ message Attempt {
   api.v1.Verdict verdict = 9;
   // The rule that matched last.
   string rule_id = 10;
+  // The program that opened the last connection, if it is known.
+  string process = 11;
 }
 
 message NotModified {}

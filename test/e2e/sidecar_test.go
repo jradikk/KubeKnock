@@ -27,7 +27,7 @@ func TestSidecar(t *testing.T) {
 	}{
 		{"Install", sidecarInstall}, {"Import", serverImport},
 		{"PermissiveOnlyObserves", TestPermissiveOnlyObserves}, {"Rules", TestRules}, {"Hostnames", TestHostnames}, {"AcrossNodes", TestAcrossNodes},
-		{"DeniedNeverArrives", TestDeniedNeverArrives}, {"ProbesNeedNoRules", TestProbesNeedNoRules}, {"FirstPacket", TestFirstPacket},
+		{"DeniedNeverArrives", TestDeniedNeverArrives}, {"Program", TestProgram}, {"ProbesNeedNoRules", TestProbesNeedNoRules}, {"FirstPacket", TestFirstPacket},
 		{"MarksCannotForge", TestMarksCannotForge}, {"RawSocketsCannotSmuggle", TestRawSocketsCannotSmuggle}, {"RemovedRulesComeBack", TestRemovedRulesComeBack},
 		{"PushAndHistory", serverPush}, {"EventsMatchTheSchema", eventsMatchTheSchema}, {"ReportsWhatIsWeak", sidecarReports}, {"Memory", sidecarMemory},
 		{"RefusesTricks", sidecarTricks}, {"SeesOnlyItsPod", sidecarSeesOnlyItsPod}, {"InjectorDown", injectorDown},

@@ -39,6 +39,7 @@ type key struct {
 	ingress  bool
 	rule     string
 	wouldBe  string
+	process  string
 }
 
 type repeat struct {
@@ -69,7 +70,10 @@ func (l *Logger) Log(e *ocsf.Event) {
 		}
 		return
 	}
-	k := key{e.Case, e.Src.Addr.Addr(), e.Dst.Addr.Addr(), e.Dst.Addr.Port(), e.Protocol, e.Ingress, e.RuleID, e.WouldBe}
+	k := key{e.Case, e.Src.Addr.Addr(), e.Dst.Addr.Addr(), e.Dst.Addr.Port(), e.Protocol, e.Ingress, e.RuleID, e.WouldBe, ""}
+	if e.Process != nil {
+		k.process = e.Process.Path
+	}
 	l.mu.Lock()
 	r := l.flows[k]
 	if r != nil {

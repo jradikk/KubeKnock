@@ -1561,6 +1561,10 @@
             "type": "integer",
             "format": "int64"
           },
+          "process": {
+            "type": "string",
+            "description": "The program that opened the last connection, if it is known."
+          },
           "protocol": {
             "$ref": "#/components/schemas/api.v1.Protocol"
           },

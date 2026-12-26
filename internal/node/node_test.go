@@ -38,6 +38,7 @@ func (f *fakePod) SetMode(m datapath.Mode) error {
 	return nil
 }
 func (f *fakePod) SocketCgroup(uint8, netip.AddrPort, netip.AddrPort) (uint64, bool) { return 0, false }
+func (*fakePod) NetNS() uint64 { return 7 }
 func (f *fakePod) Addrs() []netip.Addr                                               { return nil }
 func (f *fakePod) Intact() (bool, error)                                             { f.mu.Lock(); defer f.mu.Unlock(); return f.intact, nil }
 func (f *fakePod) Close() error                                                      { f.closed = true; return nil }

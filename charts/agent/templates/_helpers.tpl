@@ -72,6 +72,7 @@ defaults:
 hold: {{ toJson .Values.hold }}
 datapath:
   conntrackMarkMask: {{ .Values.datapath.conntrackMarkMask | quote }}
+  processAttribution: {{ .Values.datapath.processAttribution }}
 logging:
   level: {{ .Values.logging.level }}
   aggregationInterval: {{ .Values.logging.aggregationInterval }}

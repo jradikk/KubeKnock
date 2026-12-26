@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Generate Go code from the protobuf definitions. The result is committed.
+# Generate Go code from the protobuf definitions, and the eBPF object. The result is committed.
 source "$(dirname "$0")/lib.sh"
 cd "$ROOT" || exit 1
 v="$(go list -m -f '{{.Version}}' google.golang.org/protobuf)"
@@ -17,3 +17,6 @@ protoc -I proto -I proto/third_party --openapiv3_out=api api/v1/api.proto
 jq '.info = {title: "KubeKnock API", version: "v1", description: "Everything the UI can do. Send an access token as \"Authorization: Bearer ...\"."}
   | .components.securitySchemes = {bearer: {type: "http", scheme: "bearer"}} | .security = [{bearer: []}]' api/api/v1/api.openapi.json >api/openapi.json
 rm -r api/api
+# The same object works on every architecture and kernel, because the loader adapts it.
+clang -O2 -g -Wall -Werror -target bpf -mcpu=v3 -I"/usr/include/$(uname -m)-linux-gnu" -c internal/process/bpf/flow.c -o internal/process/flow.bpf.o
+llvm-strip -g internal/process/flow.bpf.o

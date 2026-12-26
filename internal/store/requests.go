@@ -33,12 +33,13 @@ type Attempt struct {
 	Protocol    apiv1.Protocol
 	Port        uint32
 	Peer        *apiv1.PeerInfo // nil: more destinations
+	Process     string          // of the last one, if known
 	Count       uint64
 	First, Last time.Time
 }
 
 func (a *Attempt) conn() (*rules.Conn, error) {
-	return convert.Conn(a.Direction, a.Protocol, a.Port, a.Peer)
+	return withProcess(a.Process)(convert.Conn(a.Direction, a.Protocol, a.Port, a.Peer))
 }
 
 // A rule and a request that are written at the same moment must see each other, or
@@ -162,9 +163,9 @@ func addAttempt(ctx context.Context, tx pgx.Tx, sets *ruleSets, a *Attempt) erro
 		labels = map[string]string{}
 	}
 	var id string
-	err = tx.QueryRow(ctx, `INSERT INTO requests (cluster, namespace, workload_kind, workload_name, direction, protocol, port, peer, peer_info, service_account, labels, attempts, first_seen, last_seen)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id::text`,
-		a.Subject.Cluster, a.Subject.Namespace, a.Subject.Workload.Kind, a.Subject.Workload.Name, int16(a.Direction), int16(proto), int32(port), peer, info, a.Subject.ServiceAccount, labels, int64(a.Count), a.First, a.Last).Scan(&id)
+	err = tx.QueryRow(ctx, `INSERT INTO requests (cluster, namespace, workload_kind, workload_name, direction, protocol, port, peer, peer_info, service_account, labels, attempts, first_seen, last_seen, process)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id::text`,
+		a.Subject.Cluster, a.Subject.Namespace, a.Subject.Workload.Kind, a.Subject.Workload.Name, int16(a.Direction), int16(proto), int32(port), peer, info, a.Subject.ServiceAccount, labels, int64(a.Count), a.First, a.Last, a.Process).Scan(&id)
 	if err != nil {
 		return err
 	}
@@ -188,9 +189,9 @@ func countAttempt(ctx context.Context, tx pgx.Tx, a *Attempt, peer string) (bool
 	if peer == "" {
 		protocol, port = 0, 0
 	}
-	t, err := tx.Exec(ctx, `UPDATE requests SET attempts = attempts + $9, first_seen = least(first_seen, $10), last_seen = greatest(last_seen, $11), peer_info = CASE WHEN $12::bytea = ''::bytea THEN peer_info ELSE $12 END
+	t, err := tx.Exec(ctx, `UPDATE requests SET attempts = attempts + $9, first_seen = least(first_seen, $10), last_seen = greatest(last_seen, $11), peer_info = CASE WHEN $12::bytea = ''::bytea THEN peer_info ELSE $12 END, process = $13
 		WHERE state = 1 AND cluster = $1 AND namespace = $2 AND workload_kind = $3 AND workload_name = $4 AND direction = $5 AND protocol = $6 AND port = $7 AND peer = $8`,
-		a.Subject.Cluster, a.Subject.Namespace, a.Subject.Workload.Kind, a.Subject.Workload.Name, int16(a.Direction), int16(protocol), int32(port), peer, int64(a.Count), a.First, a.Last, info)
+		a.Subject.Cluster, a.Subject.Namespace, a.Subject.Workload.Kind, a.Subject.Workload.Name, int16(a.Direction), int16(protocol), int32(port), peer, int64(a.Count), a.First, a.Last, info, a.Process)
 	return t.RowsAffected() > 0, err
 }
 
@@ -199,7 +200,7 @@ type requestRow struct {
 	subject rules.Subject
 }
 
-const requestColumns = "id::text, cluster, namespace, workload_kind, workload_name, direction, protocol, port, peer, peer_info, service_account, labels, attempts, first_seen, last_seen, state, decided_by, decided_at, comment, rule_id"
+const requestColumns = "id::text, cluster, namespace, workload_kind, workload_name, direction, protocol, port, peer, peer_info, service_account, labels, attempts, first_seen, last_seen, state, decided_by, decided_at, comment, rule_id, process"
 
 func scanRequest(row pgx.CollectableRow) (*requestRow, error) {
 	r := &requestRow{ApprovalRequest: &apiv1.ApprovalRequest{Workload: &apiv1.Workload{}, LastPeer: &apiv1.PeerInfo{}}}
@@ -210,7 +211,7 @@ func scanRequest(row pgx.CollectableRow) (*requestRow, error) {
 	var direction, protocol, state int16
 	var port int32
 	var attempts int64
-	if err := row.Scan(&r.Id, &r.Cluster, &r.Namespace, &r.Workload.Kind, &r.Workload.Name, &direction, &protocol, &port, &peer, &info, &r.subject.ServiceAccount, &r.subject.Labels, &attempts, &first, &last, &state, &r.DecidedBy, &decided, &r.Comment, &r.RuleId); err != nil {
+	if err := row.Scan(&r.Id, &r.Cluster, &r.Namespace, &r.Workload.Kind, &r.Workload.Name, &direction, &protocol, &port, &peer, &info, &r.subject.ServiceAccount, &r.subject.Labels, &attempts, &first, &last, &state, &r.DecidedBy, &decided, &r.Comment, &r.RuleId, &r.Process); err != nil {
 		return nil, err
 	}
 	if err := proto.Unmarshal(info, r.LastPeer); err != nil {
@@ -234,7 +235,16 @@ func scanRequest(row pgx.CollectableRow) (*requestRow, error) {
 }
 
 func (r *requestRow) conn() (*rules.Conn, error) {
-	return convert.Conn(r.Direction, r.Protocol, r.Port, r.LastPeer)
+	return withProcess(r.Process)(convert.Conn(r.Direction, r.Protocol, r.Port, r.LastPeer))
+}
+
+func withProcess(path string) func(*rules.Conn, error) (*rules.Conn, error) {
+	return func(c *rules.Conn, err error) (*rules.Conn, error) {
+		if err == nil && c.Direction == rules.Egress {
+			c.Process = path
+		}
+		return c, err
+	}
 }
 
 // visible limits a query to the places of some grants. nil means everything.

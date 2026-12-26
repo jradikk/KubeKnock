@@ -167,6 +167,21 @@ spec:
 apiVersion: kubeknock.io/v1alpha1
 kind: ConnectionRule
 metadata:
+  name: deny-one6
+spec:
+  scope:
+    namespace: strict
+    workload:
+      kind: Pod
+      name: c-denied
+  direction: egress
+  peer:
+    cidr: fd6b:6e6f:2::2/128
+  action: deny
+---
+apiVersion: kubeknock.io/v1alpha1
+kind: ConnectionRule
+metadata:
   name: udp
 spec:
   scope:
@@ -306,4 +321,42 @@ spec:
       namespace: across
       kind: Pod
       name: n0
+  action: allow
+---
+apiVersion: kubeknock.io/v1alpha1
+kind: ConnectionRule
+metadata:
+  name: program
+spec:
+  scope:
+    namespace: strict
+    workload:
+      kind: Pod
+      name: c-udp
+  direction: egress
+  peer:
+    cidr: 198.18.0.3/32
+  ports:
+    - protocol: TCP
+      port: 8443
+  process: /tool
+  action: allow
+---
+apiVersion: kubeknock.io/v1alpha1
+kind: ConnectionRule
+metadata:
+  name: other-program
+spec:
+  scope:
+    namespace: strict
+    workload:
+      kind: Pod
+      name: c-udp
+  direction: egress
+  peer:
+    cidr: 198.18.0.3/32
+  ports:
+    - protocol: TCP
+      port: 8080
+  process: /bin/other
   action: allow

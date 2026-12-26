@@ -42,6 +42,7 @@ type Attempt struct {
 	Seen        rules.Peer // of the last connection
 	Backends    []Backend
 	Rule        string // ID of the rule that matched last
+	Process     string // of the last connection
 	Count       uint64
 	First, Last time.Time
 }
@@ -134,6 +135,7 @@ func (a *Attempts) add(n *Attempt, c *rules.Conn, now time.Time) {
 	spec := PeerSpecOf(&c.Peer)
 	n.Direction, n.Protocol, n.Port, n.Peer = c.Direction, c.Protocol, c.Port, PeerName(&spec)
 	n.Seen, n.Count, n.First, n.Last = c.Peer, 1, now, now
+	n.Process = c.Process
 	a.mu.Lock()
 	a.merge(n)
 	a.mu.Unlock()
@@ -160,7 +162,7 @@ func (a *Attempts) merge(n *Attempt) {
 		old.First = n.First
 	}
 	if !n.Last.Before(old.Last) {
-		old.Last, old.Seen, old.Backends, old.Rule = n.Last, n.Seen, n.Backends, n.Rule
+		old.Last, old.Seen, old.Backends, old.Rule, old.Process = n.Last, n.Seen, n.Backends, n.Rule, n.Process
 	}
 }
 

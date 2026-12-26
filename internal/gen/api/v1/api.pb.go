@@ -2338,7 +2338,9 @@ type ApprovalRequest struct {
 	// The rule that closed it.
 	RuleId string `protobuf:"bytes,17,opt,name=rule_id,json=ruleId,proto3" json:"rule_id,omitempty"`
 	// No pod of the workload exists any more.
-	WorkloadGone  bool `protobuf:"varint,18,opt,name=workload_gone,json=workloadGone,proto3" json:"workload_gone,omitempty"`
+	WorkloadGone bool `protobuf:"varint,18,opt,name=workload_gone,json=workloadGone,proto3" json:"workload_gone,omitempty"`
+	// The program that opened the last connection, if it is known.
+	Process       string `protobuf:"bytes,19,opt,name=process,proto3" json:"process,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2497,6 +2499,13 @@ func (x *ApprovalRequest) GetWorkloadGone() bool {
 		return x.WorkloadGone
 	}
 	return false
+}
+
+func (x *ApprovalRequest) GetProcess() string {
+	if x != nil {
+		return x.Process
+	}
+	return ""
 }
 
 type ListRequestsRequest struct {
@@ -4211,7 +4220,7 @@ const file_api_v1_api_proto_rawDesc = "" +
 	"\x05actor\x18\x03 \x01(\tR\x05actor\x12\x16\n" +
 	"\x06action\x18\x04 \x01(\tR\x06action\x12\x16\n" +
 	"\x06target\x18\x05 \x01(\tR\x06target\x12/\n" +
-	"\x06detail\x18\x06 \x01(\v2\x17.google.protobuf.StructR\x06detail\"\xb9\x05\n" +
+	"\x06detail\x18\x06 \x01(\v2\x17.google.protobuf.StructR\x06detail\"\xd3\x05\n" +
 	"\x0fApprovalRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\acluster\x18\x02 \x01(\tR\acluster\x12\x1c\n" +
@@ -4234,7 +4243,8 @@ const file_api_v1_api_proto_rawDesc = "" +
 	"decided_at\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\tdecidedAt\x12\x18\n" +
 	"\acomment\x18\x10 \x01(\tR\acomment\x12\x17\n" +
 	"\arule_id\x18\x11 \x01(\tR\x06ruleId\x12#\n" +
-	"\rworkload_gone\x18\x12 \x01(\bR\fworkloadGone\"q\n" +
+	"\rworkload_gone\x18\x12 \x01(\bR\fworkloadGone\x12\x18\n" +
+	"\aprocess\x18\x13 \x01(\tR\aprocess\"q\n" +
 	"\x13ListRequestsRequest\x12\x18\n" +
 	"\acluster\x18\x01 \x01(\tR\acluster\x12*\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x14.api.v1.RequestStateR\x05state\x12\x14\n" +

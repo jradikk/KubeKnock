@@ -5,6 +5,7 @@ package datapath
 import (
 	"net/netip"
 
+	"kubeknock/internal/ocsf"
 	"kubeknock/internal/packet"
 )
 
@@ -30,6 +31,8 @@ type Connection struct {
 	Ingress  bool // seen on the input hook
 	Loopback bool // travels over the pod's own loopback interface
 	Decide   func(Verdict) error
+	// Process opened the connection. nil: unknown. The handler sets it.
+	Process *ocsf.Process
 }
 
 // Handler receives the traffic of one pod. Its methods are called from a single
@@ -54,6 +57,8 @@ type Pod interface {
 	// SocketCgroup returns the cgroup ID of the pod-side socket with this local and
 	// remote address, a listening socket included. ok is false if there is none.
 	SocketCgroup(proto uint8, local, remote netip.AddrPort) (id uint64, ok bool)
+	// NetNS returns the number of the pod's network namespace.
+	NetNS() uint64
 	// Addrs returns the addresses of the pod's interfaces.
 	Addrs() []netip.Addr
 	// Intact reports whether the rules in the pod are still the ones we loaded.

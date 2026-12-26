@@ -57,7 +57,7 @@ func attempts(cluster string, cs *clusterState, id identity.ID, r *agentv1.Attem
 			}
 		}
 		add(x, store.Attempt{Subject: rules.Subject{Cluster: cluster, Namespace: p.Namespace, ServiceAccount: p.ServiceAccount, Workload: rules.Workload{Kind: p.GetWorkload().GetKind(), Name: p.GetWorkload().GetName()}, Labels: p.Labels},
-			Direction: x.Direction, Protocol: x.Protocol, Port: x.Port, Peer: x.Peer, Count: min(max(x.Count, 1), 1<<32), First: x.First.AsTime(), Last: x.Last.AsTime()})
+			Direction: x.Direction, Protocol: x.Protocol, Port: x.Port, Peer: x.Peer, Process: x.Process[:min(len(x.Process), 4096)], Count: min(max(x.Count, 1), 1<<32), First: x.First.AsTime(), Last: x.Last.AsTime()})
 	}
 	return ack, nil
 }

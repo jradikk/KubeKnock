@@ -22,7 +22,7 @@ export function Approvals() {
 
   const list = useMemo(() => {
     const f = filter.trim().toLowerCase()
-    const l = (data?.requests ?? []).filter(r => (!direction || r.direction === direction) && (!f || `${r.cluster} ${workload(r.workload, r.namespace)} ${peerText(r.peer)} ${peerDetail(r.lastPeer)} ${r.port}`.toLowerCase().includes(f)))
+    const l = (data?.requests ?? []).filter(r => (!direction || r.direction === direction) && (!f || `${r.cluster} ${workload(r.workload, r.namespace)} ${peerText(r.peer)} ${peerDetail(r.lastPeer)} ${r.process ?? ''} ${r.port}`.toLowerCase().includes(f)))
     const t = (r: Request) => Date.parse(r.firstSeen ?? '')
     return l.sort((a, b) => (sort === 'attempts' ? Number(b.attempts) - Number(a.attempts) : sort === 'new' ? t(b) - t(a) : t(a) - t(b)))
   }, [data, filter, direction, sort])
@@ -82,7 +82,7 @@ export function Approvals() {
         <tbody>{list.map(r => <tr key={r.id} className={chosen.has(r.id) ? 'chosen' : ''}>
           {pending && <td><input type="checkbox" aria-label={`Select ${workload(r.workload, r.namespace)} ${directionName(r.direction)} ${peerText(r.peer)}`} checked={chosen.has(r.id)} disabled={!mine.includes(r)} onChange={() => toggle(r.id)} /></td>}
           <td><b>{workload(r.workload, r.namespace)}</b><small>{r.workload?.kind}{!cluster && ` in ${r.cluster}`}{r.workloadGone && <span className="tag warn">⚠ Workload gone</span>}</small></td>
-          <td><span className="muted">{directionName(r.direction)}</span> <b>{peerText(r.peer)}</b><small>{[peerKind(r.peer), peerDetail(r.lastPeer)].filter(Boolean).join(' · ')}</small></td>
+          <td><span className="muted">{directionName(r.direction)}</span> <b>{peerText(r.peer)}</b><small>{[peerKind(r.peer), peerDetail(r.lastPeer), r.process && `by ${r.process}`].filter(Boolean).join(' · ')}</small></td>
           <td>{r.peer ? `${protocolName(r.protocol)} ${r.port}` : ''}</td><td className="num">{count(r.attempts)}</td><td><Ago t={r.firstSeen} /></td><td><Ago t={r.lastSeen} /></td>
           {!pending && <td>{r.decidedBy} <Ago t={r.decidedAt} />{r.comment && <small>{r.comment}</small>}</td>}
         </tr>)}</tbody></table>}

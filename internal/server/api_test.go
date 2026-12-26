@@ -131,13 +131,13 @@ func TestAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	imp := map[string]any{"content": string(b), "dry_run": true}
-	if r := do(200, "POST", "/api/v1/import", imp); len(r["created"].([]any)) != 17 {
+	if r := do(200, "POST", "/api/v1/import", imp); len(r["created"].([]any)) != 20 {
 		t.Errorf("%v", r)
 	}
 	imp["dry_run"] = false
 	do(200, "POST", "/api/v1/import", imp)
 	x := do(200, "GET", "/api/v1/export", nil)["content"]
-	if r := do(200, "POST", "/api/v1/import", map[string]any{"content": x}); r["unchanged"] != 18.0 || len(r["created"].([]any)) != 0 || len(r["updated"].([]any)) != 0 {
+	if r := do(200, "POST", "/api/v1/import", map[string]any{"content": x}); r["unchanged"] != 21.0 || len(r["created"].([]any)) != 0 || len(r["updated"].([]any)) != 0 {
 		t.Errorf("import of the export: %v", r)
 	}
 	do(400, "POST", "/api/v1/import", map[string]any{"content": "kind: X"})

@@ -37,6 +37,7 @@ import (
 	"kubeknock/internal/node"
 	"kubeknock/internal/ocsf"
 	"kubeknock/internal/policy"
+	"kubeknock/internal/process"
 	"kubeknock/internal/product"
 )
 
@@ -145,6 +146,14 @@ func run(ctx context.Context, path string) error {
 		return err
 	}
 	set.Unenforced = []string{"kube-system", e.namespace}
+	if c.Datapath.ProcessAttribution {
+		if tr, err := process.NewTracker(); err != nil {
+			slog.Warn("programs are unknown on this node, so rules that name one do not match", "error", err)
+		} else {
+			defer tr.Close()
+			set.Process = tr.Find
+		}
+	}
 	slog.Info("starting", "version", product.Version, "node", e.node, "cluster", c.Cluster.Name, "resolvers", set.Resolvers, "rules", len(pol.Rules))
 
 	m := newMetrics()

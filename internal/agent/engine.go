@@ -48,6 +48,8 @@ type Settings struct {
 	DNSGrace  time.Duration
 	// Own recognises the connections of the agent itself, if it runs inside the pod.
 	Own func(protocol uint8, local netip.AddrPort) bool
+	// Process finds the program that opened a connection. nil: never known.
+	Process func(netns uint64, protocol uint8, src, dst netip.AddrPort) *ocsf.Process
 	// Unenforced namespaces are permissive unless a rule file sets the mode of the
 	// namespace, or of a workload in it, explicitly.
 	Unenforced []string
@@ -168,6 +170,9 @@ func (x *PodEngine) cgroup(proto uint8, local, remote netip.AddrPort) (uint64, b
 // Connection implements datapath.Handler.
 func (x *PodEngine) Connection(c *datapath.Connection) datapath.Verdict {
 	start := x.e.now()
+	if p := x.att.Load(); p != nil && !c.Ingress && x.e.set.Process != nil {
+		c.Process = x.e.set.Process((*p).NetNS(), c.Protocol, c.Src, c.Dst)
+	}
 	if x.e.mesh.Present() {
 		if v, done := x.meshVerdict(c, start); done {
 			return v
@@ -322,6 +327,9 @@ func conn(c *datapath.Connection, p rules.Peer) *rules.Conn {
 	if c.Ingress {
 		rc.Direction = rules.Ingress
 	}
+	if c.Process != nil {
+		rc.Process = c.Process.Path
+	}
 	return rc
 }
 
@@ -334,7 +342,7 @@ func (x *PodEngine) hold(v *view, c *datapath.Connection, p rules.Peer, o rules.
 	ok, repeated := x.held.Add(c)
 	if !repeated {
 		x.count(v, c, p, o)
-		x.e.log.Log(x.event(v, c.Flow, c.Ingress, p, o))
+		x.e.log.Log(x.event(v, c.Flow, c.Ingress, c.Process, p, o))
 		var behind []hold.Backend
 		if len(p.Services) > 0 && p.Namespace == "" {
 			behind = x.e.backends(p.Services[0], rules.Protocol(c.Protocol))
@@ -363,7 +371,7 @@ func (x *PodEngine) Review() {
 		if !ok {
 			o = x.evaluate(v, c, p)
 		}
-		logged := func() { x.e.log.Log(x.event(v, c.Flow, c.Ingress, p, o)) }
+		logged := func() { x.e.log.Log(x.event(v, c.Flow, c.Ingress, c.Process, p, o)) }
 		switch o.Action {
 		case rules.Hold:
 			return datapath.Pending, nil
@@ -411,7 +419,7 @@ func (x *PodEngine) finish(v *view, c *datapath.Connection, p rules.Peer, o rule
 		return x.hold(v, c, p, o)
 	}
 	x.count(v, c, p, o)
-	x.e.log.Log(x.event(v, c.Flow, c.Ingress, p, o))
+	x.e.log.Log(x.event(v, c.Flow, c.Ingress, c.Process, p, o))
 	if o.Action == rules.Allow {
 		return datapath.Allow
 	}
@@ -437,8 +445,8 @@ func (x *PodEngine) count(v *view, c *datapath.Connection, p rules.Peer, o rules
 	x.e.set.Stats.AddDecided(v.pod.UID, conn(c, p), verdict, rule, x.e.now())
 }
 
-func (x *PodEngine) event(v *view, f packet.Flow, ingress bool, p rules.Peer, o rules.Outcome) *ocsf.Event {
-	e := &ocsf.Event{Time: x.e.now(), Ingress: ingress, Protocol: f.Protocol, FlowID: flowID(f),
+func (x *PodEngine) event(v *view, f packet.Flow, ingress bool, proc *ocsf.Process, p rules.Peer, o rules.Outcome) *ocsf.Event {
+	e := &ocsf.Event{Time: x.e.now(), Ingress: ingress, Protocol: f.Protocol, FlowID: flowID(f), Process: proc,
 		Src: ocsf.Endpoint{Addr: f.Src}, Dst: ocsf.Endpoint{Addr: f.Dst},
 		Mode: string(v.mode), WouldBe: string(o.WouldBe), AgentMode: x.e.set.AgentMode, Cluster: x.e.set.Cluster}
 	self, peer := &e.Src, &e.Dst
@@ -485,7 +493,7 @@ func (x *PodEngine) DNSReply(from netip.Addr, msg []byte) {
 func (x *PodEngine) Existing(f packet.Flow, ingress bool) {
 	v := x.view.Load()
 	p, _ := x.peer(&datapath.Connection{Flow: f, Ingress: ingress})
-	x.e.log.Log(x.event(v, f, ingress, p, rules.Outcome{Action: rules.Allow, WouldBe: rules.Allow, Rule: &rules.Rule{ID: "builtin/preexisting", Name: "built-in: preexisting"}}))
+	x.e.log.Log(x.event(v, f, ingress, nil, p, rules.Outcome{Action: rules.Allow, WouldBe: rules.Allow, Rule: &rules.Rule{ID: "builtin/preexisting", Name: "built-in: preexisting"}}))
 }
 
 // Error implements datapath.Handler.

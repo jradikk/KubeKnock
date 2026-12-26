@@ -71,7 +71,7 @@ spec:
               add:
                 - NET_ADMIN  # load rules, decide queued packets and set conntrack marks
                 - NET_RAW    # reserve the AF_XDP queues, which would bypass the rules
-                - SYS_ADMIN  # enter the network namespace of a pod
+                - SYS_ADMIN  # enter the network namespace of a pod, and load the eBPF programs that find processes
                 - SYS_PTRACE # open the namespace and the root directory of other processes
           startupProbe:
             httpGet:

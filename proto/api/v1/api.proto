@@ -353,6 +353,8 @@ message ApprovalRequest {
   string rule_id = 17;
   // No pod of the workload exists any more.
   bool workload_gone = 18;
+  // The program that opened the last connection, if it is known.
+  string process = 19;
 }
 message ListRequestsRequest {
   string cluster = 1;

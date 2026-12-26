@@ -13,7 +13,7 @@ func TestEndToEndRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if p, err := Parse(f); err != nil || len(p.Rules) != 17 || len(p.Modes) != 3 {
+	if p, err := Parse(f); err != nil || len(p.Rules) != 20 || len(p.Modes) != 3 {
 		t.Fatal(p, err)
 	}
 }

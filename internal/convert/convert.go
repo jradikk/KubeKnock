@@ -194,7 +194,7 @@ func Conn(d apiv1.Direction, proto apiv1.Protocol, port uint32, p *apiv1.PeerInf
 // Attempt writes a held connection for the server.
 func Attempt(a *hold.Attempt) *agentv1.Attempt {
 	out := &agentv1.Attempt{PodUid: a.PodUID, Direction: reverse(directions, a.Direction), Protocol: reverse(protocols, a.Protocol), Port: uint32(a.Port),
-		Count: a.Count, First: timestamppb.New(a.First), Last: timestamppb.New(a.Last), Verdict: reverse(verdicts, a.Verdict), RuleId: a.Rule}
+		Count: a.Count, First: timestamppb.New(a.First), Last: timestamppb.New(a.Last), Verdict: reverse(verdicts, a.Verdict), RuleId: a.Rule, Process: a.Process}
 	if a.Key.Peer == "" {
 		return out
 	}

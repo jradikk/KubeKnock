@@ -92,7 +92,7 @@ func (a *NFTables) Attach(nsFD int, m Mode, h Handler) (Pod, error) {
 	}
 	go func() {
 		defer close(p.done)
-		if err := p.queue.Run(p.packet, h.Error); err != nil {
+		if err := p.queue.Run(p.packet, h.Error); err != nil && !p.isClosed() {
 			h.Error(fmt.Errorf("read queue: %w", err))
 		}
 	}()
@@ -163,6 +163,17 @@ func (p *pod) readInterfaces() error {
 	p.devs, p.addrs = devs, addrs
 	p.mu.Unlock()
 	return nil
+}
+
+func (p *pod) isClosed() bool { p.mu.Lock(); defer p.mu.Unlock(); return p.closed }
+
+// NetNS implements Pod.
+func (p *pod) NetNS() uint64 {
+	var st unix.Stat_t
+	if unix.Fstat(p.ns, &st) != nil {
+		return 0
+	}
+	return st.Ino
 }
 
 func (p *pod) Addrs() []netip.Addr {

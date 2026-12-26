@@ -670,7 +670,9 @@ type Attempt struct {
 	// The two below are only set in statistics.
 	Verdict v1.Verdict `protobuf:"varint,9,opt,name=verdict,proto3,enum=api.v1.Verdict" json:"verdict,omitempty"`
 	// The rule that matched last.
-	RuleId        string `protobuf:"bytes,10,opt,name=rule_id,json=ruleId,proto3" json:"rule_id,omitempty"`
+	RuleId string `protobuf:"bytes,10,opt,name=rule_id,json=ruleId,proto3" json:"rule_id,omitempty"`
+	// The program that opened the last connection, if it is known.
+	Process       string `protobuf:"bytes,11,opt,name=process,proto3" json:"process,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -771,6 +773,13 @@ func (x *Attempt) GetVerdict() v1.Verdict {
 func (x *Attempt) GetRuleId() string {
 	if x != nil {
 		return x.RuleId
+	}
+	return ""
+}
+
+func (x *Attempt) GetProcess() string {
+	if x != nil {
+		return x.Process
 	}
 	return ""
 }
@@ -1432,7 +1441,7 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
 	"AttemptAck\x12\x1a\n" +
 	"\bsequence\x18\x01 \x01(\x04R\bsequence\x12(\n" +
-	"\x10unknown_pod_uids\x18\x02 \x03(\tR\x0eunknownPodUids\"\xf7\x02\n" +
+	"\x10unknown_pod_uids\x18\x02 \x03(\tR\x0eunknownPodUids\"\x91\x03\n" +
 	"\aAttempt\x12\x17\n" +
 	"\apod_uid\x18\x01 \x01(\tR\x06podUid\x12/\n" +
 	"\tdirection\x18\x02 \x01(\x0e2\x11.api.v1.DirectionR\tdirection\x12,\n" +
@@ -1444,7 +1453,8 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x04last\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x04last\x12)\n" +
 	"\averdict\x18\t \x01(\x0e2\x0f.api.v1.VerdictR\averdict\x12\x17\n" +
 	"\arule_id\x18\n" +
-	" \x01(\tR\x06ruleId\"\r\n" +
+	" \x01(\tR\x06ruleId\x12\x18\n" +
+	"\aprocess\x18\v \x01(\tR\aprocess\"\r\n" +
 	"\vNotModified\"\xfd\x02\n" +
 	"\x06Update\x12\x12\n" +
 	"\x04base\x18\x01 \x01(\tR\x04base\x12\x1a\n" +

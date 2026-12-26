@@ -35,14 +35,18 @@ func expect(t *testing.T, pod, network, to string, want bool) {
 	}
 }
 
+// families runs fn for IPv4 and IPv6 at the same time and waits for both. The group
+// is needed for that: parallel tests start only when the function around them ends.
 func families(t *testing.T, fn func(t *testing.T, six bool, n string)) {
-	for _, six := range []bool{false, true} {
-		n := "4"
-		if six {
-			n = "6"
+	t.Run("families", func(t *testing.T) {
+		for _, six := range []bool{false, true} {
+			n := "4"
+			if six {
+				n = "6"
+			}
+			t.Run("ipv"+n, func(t *testing.T) { t.Parallel(); fn(t, six, n) })
 		}
-		t.Run("ipv"+n, func(t *testing.T) { t.Parallel(); fn(t, six, n) })
-	}
+	})
 }
 
 func ext(n int, six bool) string {
@@ -103,7 +107,10 @@ func TestPermissiveOnlyObserves(t *testing.T) {
 	})
 }
 
+var rulesStarted time.Time // for TestDeniedNeverArrives
+
 func TestRules(t *testing.T) {
+	rulesStarted = time.Now()
 	families(t, func(t *testing.T, six bool, n string) {
 		web, other, vip := addr(t, "peers", "app=web", six), addr(t, "peers", "app=other", six), clusterIP(t, "peers", "web", six)
 		gated := addr(t, "gated", "app=server", six)
@@ -158,7 +165,7 @@ func TestHostnames(t *testing.T) {
 }
 
 func TestDeniedNeverArrives(t *testing.T) {
-	if log := kubectl(t, "-n", "gated", "logs", "server"); strings.Contains(log, "tcp 9090") {
+	if log := kubectl(t, "-n", "gated", "logs", "server", "--since-time="+rulesStarted.UTC().Format(time.RFC3339)); strings.Contains(log, "tcp 9090") {
 		t.Errorf("a denied connection reached the server:\n%s", log)
 	}
 	waitEvent(t, "denied at the source", func(e *event) bool {
@@ -173,9 +180,13 @@ func TestProbesNeedNoRules(t *testing.T) {
 	restarts := func() string {
 		return kubectl(t, "-n", "gated", "get", "pod", "probed", "-o", "jsonpath={.status.conditions[?(@.type=='Ready')].status} {.status.containerStatuses[0].restartCount}")
 	}
+	before := restarts() // tests that stop the agent or the node may have restarted it
+	if !strings.HasPrefix(before, "True ") {
+		t.Fatal("not ready: ", before)
+	}
 	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(time.Second) {
-		if s := restarts(); s != "True 0" {
-			t.Fatal("ready and restarts: ", s)
+		if s := restarts(); s != before {
+			t.Fatalf("ready and restarts: %s, before %s", s, before)
 		}
 	}
 	// The exemption is for the node's probes only, not for the port.
@@ -254,4 +265,23 @@ spec:
 
 	time.Sleep(time.Until(until) + 1500*time.Millisecond)
 	expect(t, "strict/c-none", "tcp4", to, closed) // expired
+}
+
+// TestProgram has two rules that name a program. Only an agent on the node can know
+// which one connects, and a rule never matches if that is unknown.
+func TestProgram(t *testing.T) {
+	expect(t, "strict/c-udp", "tcp4", join(ext2v4, 8443), !sidecars)
+	expect(t, "strict/c-udp", "tcp4", join(ext2v4, 8080), closed)
+	if sidecars {
+		return
+	}
+	for _, port := range []int{8443, 8080} {
+		waitEvent(t, "with the program", func(e *event) bool {
+			return e.Dst.IP == ext2v4 && e.Dst.Port == port && strings.Contains(e.raw, "strict/Pod/c-udp") && strings.Contains(e.raw, `"path":"/tool"`)
+		})
+	}
+	dial(t, "strict/c-none", "udp4", join(ext2v4, 8053), "--timeout", "1s")
+	waitEvent(t, "with the program, for UDP", func(e *event) bool {
+		return e.Dst.IP == ext2v4 && e.Dst.Port == 8053 && strings.Contains(e.raw, "strict/Pod/c-none") && strings.Contains(e.raw, `"path":"/tool"`)
+	})
 }

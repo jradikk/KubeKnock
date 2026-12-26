@@ -117,6 +117,9 @@ mesh:
 
 datapath:
   conntrackMarkMask: "0x30000000"
+  # Record which program opens a connection, with small eBPF programs on the node.
+  # Rules can then name a program. Sidecars cannot do this.
+  processAttribution: true
 
 logging:
   # all, aggregated or denied

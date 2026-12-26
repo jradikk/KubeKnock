@@ -26,7 +26,7 @@ export interface Rule {
 export interface Revision { revision?: string; author?: string; comment?: string; at?: string; before?: Rule; after?: Rule }
 export interface Request {
   id: string; cluster?: string; namespace?: string; workload?: Workload; direction?: Direction; protocol?: Protocol; port?: number
-  peer?: Peer; lastPeer?: PeerInfo; attempts?: string; firstSeen?: string; lastSeen?: string; state?: string
+  peer?: Peer; lastPeer?: PeerInfo; process?: string; attempts?: string; firstSeen?: string; lastSeen?: string; state?: string
   decidedBy?: string; decidedAt?: string; comment?: string; ruleId?: string; workloadGone?: boolean
 }
 export interface Connection {

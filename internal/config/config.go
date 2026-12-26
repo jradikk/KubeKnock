@@ -65,6 +65,8 @@ type Agent struct {
 	} `json:"mesh"`
 	Datapath struct {
 		ConntrackMarkMask string `json:"conntrackMarkMask"`
+		// Only in the DaemonSet mode.
+		ProcessAttribution bool `json:"processAttribution"`
 	} `json:"datapath"`
 	Logging struct {
 		Level               string          `json:"level"`
@@ -131,7 +133,7 @@ func Parse(b []byte) (*Agent, error) {
 	c.Defaults.Mode, c.Defaults.OnUnmatched, c.Defaults.FailurePolicy = rules.Permissive, "", "closed"
 	c.CNI.Enabled, c.CNI.OnAgentUnavailable = true, "allow"
 	c.Mesh.Namespace, c.Mesh.DaemonSet = "istio-system", "ztunnel"
-	c.Datapath.ConntrackMarkMask = "0x30000000"
+	c.Datapath.ConntrackMarkMask, c.Datapath.ProcessAttribution = "0x30000000", true
 	c.Logging.Level, c.Logging.AggregationInterval.Duration = "aggregated", time.Minute
 	c.Metrics.Address = ":9464"
 	c.Sync.Interval.Duration = 10 * time.Second
