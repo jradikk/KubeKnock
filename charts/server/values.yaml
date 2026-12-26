@@ -26,6 +26,9 @@ ca:
   # you render the chart without access to the cluster (helm template, Argo CD),
   # because every rendering would make a new one.
   existingSecret: ""
+  # How long the certificates of agents and of the server are valid, from 1m to 24h.
+  # They are renewed after half of it. An agent that cannot renew keeps its rules.
+  certificateLifetime: 24h
 
 ui:
   # The API is the same without the UI.

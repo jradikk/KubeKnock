@@ -515,9 +515,10 @@ datapath:
 logging:
   level: aggregated
   aggregationInterval: 60s
-  otlp:
+  otlp:                   # OTLP over HTTP, for example http://collector:4318
     enabled: false
     endpoint: ""
+    ca: ""                # root certificate (PEM), required with https
 metrics:
   address: ":9464"
 ```

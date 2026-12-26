@@ -86,7 +86,9 @@ func highAvailability(t *testing.T) {
 		return m
 	}
 	works := func(want bool) func() bool {
-		return func() bool { return (dial(t, "strict/c-cidr", "tcp4", join(ext2v4, 8101), "--timeout", "1s")[0].Kind == "ok") == want }
+		return func() bool {
+			return (dial(t, "strict/c-cidr", "tcp4", join(ext2v4, 8101), "--timeout", "1s")[0].Kind == "ok") == want
+		}
 	}
 	for i, p := range list {
 		start := time.Now()

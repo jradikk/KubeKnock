@@ -77,7 +77,12 @@ func loadCA(c *config.Server) (*identity.CA, error) {
 			return nil, err
 		}
 	}
-	return identity.NewCA(c.TrustDomain, cert, key, bundle, time.Now)
+	ca, err := identity.NewCA(c.TrustDomain, cert, key, bundle, time.Now)
+	if err != nil {
+		return nil, err
+	}
+	ca.Leaf = c.CA.CertificateLifetime.Duration
+	return ca, nil
 }
 
 func openStore(ctx context.Context, url string) (*store.Store, error) {
@@ -104,7 +109,7 @@ func ownCertificate(ca *identity.CA, names []string) func(*tls.ClientHelloInfo) 
 	return func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		if cur != nil && time.Until(cur.Leaf.NotAfter) > identity.LeafLifetime/2 {
+		if cur != nil && time.Until(cur.Leaf.NotAfter) > cur.Leaf.NotAfter.Sub(identity.IssuedAt(cur.Leaf))/2 {
 			return cur, nil
 		}
 		n, err := ca.ServerCertificate(names)

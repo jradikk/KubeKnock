@@ -125,6 +125,13 @@ logging:
   # all, aggregated or denied
   level: aggregated
   aggregationInterval: 60s
+  # Send the events also to an OpenTelemetry collector, with OTLP over HTTP, for example
+  # to http://collector.observability.svc:4318. They always go to stdout as well.
+  otlp:
+    enabled: false
+    endpoint: ""
+    # Root certificate of the collector (PEM). Required with https.
+    caCert: ""
 
 metrics:
   port: 9464

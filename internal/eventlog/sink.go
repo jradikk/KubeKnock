@@ -2,10 +2,12 @@ package eventlog
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"time"
 
 	"kubeknock/internal/ocsf"
+	"kubeknock/internal/otlp"
 )
 
 const sinkBuffer = 8192
@@ -66,4 +68,18 @@ func (s *Sink) drain() {
 	for len(s.ch) > 0 {
 		s.write(<-s.ch)
 	}
+}
+
+// Exporter adds a collector to out, if it is switched on. The caller runs and closes
+// the exporter, which is nil otherwise.
+func Exporter(on bool, c otlp.Config, out *io.Writer) (*otlp.Exporter, error) {
+	if !on {
+		return nil, nil
+	}
+	e, err := otlp.New(c)
+	if err != nil {
+		return nil, err
+	}
+	*out = io.MultiWriter(*out, e)
+	return e, nil
 }

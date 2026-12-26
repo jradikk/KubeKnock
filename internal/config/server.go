@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/yaml"
 
+	"kubeknock/internal/identity"
 	"kubeknock/internal/product"
 )
 
@@ -24,6 +27,8 @@ type Server struct {
 		CertFile   string `json:"certFile"`
 		KeyFile    string `json:"keyFile"`
 		BundleFile string `json:"bundleFile"` // further roots, during a rotation
+		// How long the certificates of agents and of the server are valid.
+		CertificateLifetime metav1.Duration `json:"certificateLifetime"`
 	} `json:"ca"`
 	Agents struct {
 		Address string   `json:"address"`
@@ -85,6 +90,7 @@ func parseServer(b []byte) (*Server, error) {
 	c := &Server{}
 	c.Agents.Address, c.API.Address, c.Metrics.Address = ":8443", ":8080", ":9465"
 	c.UI.Enabled = true
+	c.CA.CertificateLifetime.Duration = identity.LeafLifetime
 	c.OIDC.Scopes, c.OIDC.UsernameClaim, c.OIDC.GroupsClaim = []string{"profile", "email"}, "preferred_username", "groups"
 	if err := yaml.UnmarshalStrict(b, c); err != nil {
 		return nil, err
@@ -97,6 +103,9 @@ func parseServer(b []byte) (*Server, error) {
 		if v == "" {
 			errs = append(errs, fmt.Errorf("%s is required", name))
 		}
+	}
+	if d := c.CA.CertificateLifetime.Duration; d < time.Minute || d > identity.LeafLifetime {
+		errs = append(errs, fmt.Errorf("ca.certificateLifetime must be between 1m and %s", identity.LeafLifetime))
 	}
 	if len(c.Agents.Names) == 0 {
 		errs = append(errs, errors.New("agents.names needs at least one DNS name or address"))

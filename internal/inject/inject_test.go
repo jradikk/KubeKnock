@@ -182,7 +182,9 @@ func TestProblem(t *testing.T) {
 		{"debug", config.Sidecar, "NET_ADMIN", func(p *corev1.Pod) {
 			p.Spec.EphemeralContainers = []corev1.EphemeralContainer{{EphemeralContainerCommon: corev1.EphemeralContainerCommon{Name: "d", SecurityContext: caps("NET_ADMIN")}}}
 		}},
-		{"privileged", config.DaemonSet, "privileged", func(p *corev1.Pod) { p.Spec.Containers[0].SecurityContext = &corev1.SecurityContext{Privileged: to(true)} }},
+		{"privileged", config.DaemonSet, "privileged", func(p *corev1.Pod) {
+			p.Spec.Containers[0].SecurityContext = &corev1.SecurityContext{Privileged: to(true)}
+		}},
 		{"host network", config.DaemonSet, "network of the node", func(p *corev1.Pod) { p.Spec.HostNetwork = true }},
 		{"earlier init container", config.Sidecar, "starts before", func(p *corev1.Pod) {
 			p.Spec.InitContainers = append([]corev1.Container{{Name: "first"}}, p.Spec.InitContainers...)

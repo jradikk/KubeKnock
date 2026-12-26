@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -52,6 +53,21 @@ func TestAgentModes(t *testing.T) {
 	for _, bad := range []string{server + "agent: {mode: other}\n", server + "agent: {namespaceModes: {a: other}}\n", "agent: {rulesDir: /r, namespaceModes: {a: sidecar}}\n"} {
 		if _, err := Parse([]byte(base + bad)); err == nil {
 			t.Errorf("accepted %q", bad)
+		}
+	}
+}
+
+func TestOTLP(t *testing.T) {
+	const base = head + "logging: {otlp: {enabled: true, endpoint: %q, ca: %q}}\n"
+	for _, tc := range []struct {
+		endpoint, ca string
+		ok           bool
+	}{
+		{"http://collector.o11y.svc:4318", "", true}, {"https://collector:4318/", "x", true}, {"https://collector:4318", "", false},
+		{"", "", false}, {"collector:4317", "", false}, {"grpc://collector:4317", "", false}, {"http://collector:4318/v1/logs", "", false}, {"http://user:pw@collector:4318", "", false},
+	} {
+		if _, err := Parse(fmt.Appendf(nil, base, tc.endpoint, tc.ca)); (err == nil) != tc.ok {
+			t.Errorf("%q with root %q: %v", tc.endpoint, tc.ca, err)
 		}
 	}
 }

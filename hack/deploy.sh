@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Install the product into the test cluster: deploy.sh <profile> [files|server|sidecar]
+# With FROM=previous, the version that previous.sh has built.
 #   files   only agents, with the rules in a ConfigMap
 #   sidecar like server, but the agents run inside the pods
 #   server  PostgreSQL, an identity provider, the server, the controller and the agents. The rules come later
@@ -24,6 +25,15 @@ for i in $ours; do
   if [ -n "$nodes" ]; then for n in $nodes; do load $i "$n"; done; else load $i ""; fi
   echo "$id" >"$STATE/$PROFILE/image-$i"
 done
+CHARTS="$ROOT/charts"
+if [ "${FROM:-}" = previous ]; then
+  CHARTS="$STATE/previous/src/charts"
+  mkdir -p "$STATE/images"
+  for i in agent server controller; do
+    ln -sf "../previous/$i.tar" "$STATE/images/previous-$i.tar"
+    if [ -n "$nodes" ]; then for n in $nodes; do load "previous-$i" "$n"; done; else load "previous-$i" ""; fi
+  done
+fi
 MODE=${2:-files}; [ "$PROFILE" = multi ] && MODE=server
 K="kubectl --kubeconfig $KC"; H="helm --kubeconfig $KC"; T="$ROOT/test/e2e/testdata"
 AGENT=() SERVER=()
@@ -31,11 +41,14 @@ if [ "$PROFILE" = airgap ]; then
   AGENT=(--set image.repository=docker.io/kubeknock/kubeknock-agent --set image.pullPolicy=Always --set controller.image.repository=docker.io/kubeknock/kubeknock-controller)
   SERVER=(--set image.repository=docker.io/kubeknock/kubeknock-server --set image.pullPolicy=Always)
 fi
+if [ "${FROM:-}" = previous ]; then
+  AGENT=(--set image.repository=docker.io/library/kubeknock-agent --set image.tag=previous --set image.pullPolicy=Never --set controller.image.repository=docker.io/library/kubeknock-controller --set controller.image.tag=previous) SERVER=(--set image.repository=docker.io/library/kubeknock-server --set image.tag=previous --set image.pullPolicy=Never)
+fi
 namespace() { $K create namespace "$1" --dry-run=client -o yaml | $K apply -f - >/dev/null; }
 field() { $K -n kubeknock get secret "$1" -o jsonpath="{.data.$2}" | base64 -d; }
 namespace kubeknock
 if [ "$MODE" = files ]; then
-  $H upgrade --install kubeknock-agent "$ROOT/charts/agent" -n kubeknock --reset-values \
+  $H upgrade --install kubeknock-agent "$CHARTS/agent" -n kubeknock --reset-values \
     -f "$T/values.yaml" "${AGENT[@]}" --set-file "rules.rules\.yaml=$T/rules.yaml" --wait --timeout 4m >/dev/null
   log "agents installed on $PROFILE"; exit 0
 fi
@@ -71,7 +84,7 @@ $K -n kubeknock get configmap idp-ca -o jsonpath='{.data.ca\.crt}' >"$STATE/$PRO
 sed "s/NODE_ADDRESS/$node/g" "$T/idp.yaml" | $K apply -f - >/dev/null
 $K -n kubeknock-idp rollout status deployment/dex --timeout=180s >/dev/null
 # 3. The server.
-$H upgrade --install kubeknock-server "$ROOT/charts/server" -n kubeknock --reset-values -f "$T/values-server.yaml" "${SERVER[@]}" \
+$H upgrade --install kubeknock-server "$CHARTS/server" -n kubeknock --reset-values -f "$T/values-server.yaml" "${SERVER[@]}" \
   --set "oidc.issuer=https://$node:30556/dex" --set "oidc.url=https://$node:30080" --set "agents.names={$node}" --wait --timeout 6m >/dev/null
 # The Pod is ready a moment before kube-proxy forwards the node port to it.
 curl -sS -o /dev/null -m 60 --retry 30 --retry-delay 1 --retry-connrefused --cacert "$STATE/$PROFILE/ca.crt" "https://$node:30080/" || die "the API does not answer"
@@ -82,7 +95,7 @@ connect() { # kubeconfig, name of the cluster, address of the server
     '{cluster: {issuer: $iss, jwks: ., agentNamespace: "kubeknock", agentServiceAccount: "kubeknock-agent", controllerServiceAccount: "kubeknock-agent-controller"}, comment: "test"}' |
     curl -fsS -m 20 --cacert "$STATE/$PROFILE/ca.crt" -X PUT -H "Authorization: Bearer $(field kubeknock-server-admin token)" -H 'Content-Type: application/json' -d @- "https://$node:30080/api/v1/clusters/$2" >/dev/null
   # 5. The agents and the controller, with the root certificate of the server.
-  helm --kubeconfig "$1" upgrade --install kubeknock-agent "$ROOT/charts/agent" -n kubeknock --create-namespace --reset-values -f "$T/values.yaml" "${AGENT[@]}" \
+  helm --kubeconfig "$1" upgrade --install kubeknock-agent "$CHARTS/agent" -n kubeknock --create-namespace --reset-values -f "$T/values.yaml" "${AGENT[@]}" \
     --set cluster.name="$2" --set agentMode.default=$mode --set server.address="$3" --set-file server.caCert=<(field kubeknock-server-ca 'tls\.crt') --wait --timeout 4m >/dev/null
 }
 connect "$KC" e2e kubeknock-server-agents.kubeknock.svc:8443

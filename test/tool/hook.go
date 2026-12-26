@@ -13,13 +13,20 @@ import (
 )
 
 // hookMain receives webhooks and prints them. It refuses the first delivery of every
-// event, so that a test sees that the sender tries again.
+// event, so that a test sees that the sender tries again. It also plays the collector
+// of logs.
 func hookMain() {
 	var mu sync.Mutex
 	seen := map[string]int{}
 	check(http.ListenAndServe(":8080", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 		if err != nil {
+			return
+		}
+		if r.URL.Path != "/" { // events for a log collector
+			b, err := json.Marshal(map[string]string{"path": r.URL.Path, "body": string(body)})
+			check(err)
+			fmt.Println(string(b))
 			return
 		}
 		id := r.Header.Get("webhook-id")

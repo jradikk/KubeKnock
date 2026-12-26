@@ -20,6 +20,7 @@ for arch in arm64 amd64; do
     sudo chown "$(id -u):$(id -g)" "$out"
   done
 done
+"$ROOT/hack/previous.sh"
 # external.sh runs the test server directly on this machine.
 cp "bin/linux-$(go env GOARCH)/tool" bin/tool
 go build -trimpath -ldflags "-s -w -X kubeknock/internal/product.Version=${VERSION:-dev}" -o bin/kubeknock ./cmd/cli

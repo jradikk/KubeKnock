@@ -88,7 +88,7 @@ func TestServer(t *testing.T) {
 		{"Install", serverInstall}, {"Import", serverImport},
 		{"Rules", TestRules}, {"Hostnames", TestHostnames}, {"AcrossNodes", TestAcrossNodes}, {"DeniedNeverArrives", TestDeniedNeverArrives}, {"Program", TestProgram}, {"FirstPacket", TestFirstPacket},
 		{"Inventory", serverInventory}, {"PushAndHistory", serverPush}, {"API", serverAPI}, {"Impostors", serverImpostors},
-		{"Revoke", serverRevoke}, {"ServerDown", serverDown}, {"DatabaseDown", databaseDown}, {"ServerRestartKeepsCA", serverRestart},
+		{"Revoke", serverRevoke}, {"ServerDown", serverDown}, {"NetworkCut", networkCut}, {"Certificates", certificates}, {"ControllerRestart", controllerRestart}, {"LogExport", logExport}, {"DatabaseDown", databaseDown}, {"ServerRestartKeepsCA", serverRestart},
 		{"Hold", func(t *testing.T) {
 			for _, s := range holdSteps {
 				t.Run(s.name, s.fn)

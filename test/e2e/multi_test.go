@@ -51,10 +51,14 @@ func bothConnected(t *testing.T) {
 
 func rulesForAll(t *testing.T) {
 	api(t, "POST", "import", map[string]any{"content": baseRules(t), "comment": "e2e"}) // names no cluster
-	eventually(t, 15*time.Second, "enforced in the first", func() bool { return dial(t, "strict/c-expired", "tcp4", join(ext1v4, 8080), "--timeout", "1s")[0].Kind != "ok" })
+	eventually(t, 15*time.Second, "enforced in the first", func() bool {
+		return dial(t, "strict/c-expired", "tcp4", join(ext1v4, 8080), "--timeout", "1s")[0].Kind != "ok"
+	})
 	expect(t, "strict/c-cidr", "tcp4", join(ext1v4, 8080), open)
 	inB(t, func() {
-		eventually(t, 15*time.Second, "enforced in the second", func() bool { return dial(t, "strict/c-expired", "tcp4", join(ext1v4, 8080), "--timeout", "1s")[0].Kind != "ok" })
+		eventually(t, 15*time.Second, "enforced in the second", func() bool {
+			return dial(t, "strict/c-expired", "tcp4", join(ext1v4, 8080), "--timeout", "1s")[0].Kind != "ok"
+		})
 		expect(t, "strict/c-cidr", "tcp4", join(ext1v4, 8080), open)
 	})
 }
@@ -63,7 +67,9 @@ func ruleForOne(t *testing.T) {
 	r := ruleFor("c-none", "only-b", "198.18.0.0/24")
 	r["scope"].(map[string]any)["cluster"] = clusterB
 	made := api(t, "POST", "rules", map[string]any{"rule": r})
-	works := func() bool { return dial(t, "strict/c-none", "tcp4", join(ext1v4, 8080), "--timeout", "1s")[0].Kind == "ok" }
+	works := func() bool {
+		return dial(t, "strict/c-none", "tcp4", join(ext1v4, 8080), "--timeout", "1s")[0].Kind == "ok"
+	}
 	inB(t, func() { eventually(t, 15*time.Second, "the rule works in its cluster", works) })
 	if works() {
 		t.Error("the rule works in the other cluster too")

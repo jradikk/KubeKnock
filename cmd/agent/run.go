@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -36,6 +37,7 @@ import (
 	"kubeknock/internal/link"
 	"kubeknock/internal/node"
 	"kubeknock/internal/ocsf"
+	"kubeknock/internal/otlp"
 	"kubeknock/internal/policy"
 	"kubeknock/internal/process"
 	"kubeknock/internal/product"
@@ -44,10 +46,10 @@ import (
 const (
 	// hostRoot is the node's file system, seen through its first process. The pod
 	// needs hostPID for the network namespaces anyway, so this saves a mount of /.
-	hostRoot    = "/proc/1/root"
-	pluginPath  = "/usr/local/bin/cni-plugin" // in our image
-	policyPoll  = 2 * time.Second
-	stuckAfter  = 90 * time.Second // the manager makes a pass at least every 15 s
+	hostRoot   = "/proc/1/root"
+	pluginPath = "/usr/local/bin/cni-plugin" // in our image
+	policyPoll = 2 * time.Second
+	stuckAfter = 90 * time.Second // the manager makes a pass at least every 15 s
 )
 
 func socketPath() string { return "/run/" + product.Slug() + "/cni.sock" }
@@ -157,7 +159,13 @@ func run(ctx context.Context, path string) error {
 	slog.Info("starting", "version", product.Version, "node", e.node, "cluster", c.Cluster.Name, "resolvers", set.Resolvers, "rules", len(pol.Rules))
 
 	m := newMetrics()
-	events := eventlog.NewSink(&ocsf.Writer{Product: product.Name, Out: os.Stdout}, m.dropped.Inc)
+	var out io.Writer = os.Stdout
+	export, err := eventlog.Exporter(c.Logging.OTLP.Enabled, otlp.Config{Endpoint: c.Logging.OTLP.Endpoint, CA: []byte(c.Logging.OTLP.CA), Service: product.Slug() + "-agent",
+		Attributes: map[string]string{"k8s.cluster.name": c.Cluster.Name, "k8s.node.name": e.node}, Lost: m.dropped.Inc}, &out)
+	if err != nil {
+		return err
+	}
+	events := eventlog.NewSink(&ocsf.Writer{Product: product.Name, Out: out}, m.dropped.Inc)
 	log := eventlog.New(c.Level, c.Logging.AggregationInterval.Duration, events.Add)
 	inv := inventory.New()
 	mesh := node.NewMesh(inv, e.node, c.Mesh.Namespace, c.Mesh.DaemonSet, hostRoot+"/sys/fs/cgroup")
@@ -229,6 +237,9 @@ func run(ctx context.Context, path string) error {
 	healthy := func() bool { return time.Since(time.Unix(lastPass.Load(), 0)) < stuckAfter }
 	start("metrics", func() error { return serveHTTP(ctx, c.Metrics.Address, m, healthy) })
 	start("events", func() error { return events.Run(ctx, log, c.Logging.AggregationInterval.Duration) })
+	if export != nil {
+		start("OTLP export", func() error { export.Run(ctx); return nil })
+	}
 	start("detach", func() error {
 		for t := time.NewTicker(time.Second); ; {
 			select {
@@ -284,6 +295,9 @@ func run(ctx context.Context, path string) error {
 		err = errors.Join(err, link.RemoveCache(cacheFile(c)), os.RemoveAll(filepath.Dir(detachedMark())))
 	}
 	events.Close(log)
+	if export != nil {
+		export.Close()
+	}
 	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
 		err = errors.Join(cause, err)
 	}

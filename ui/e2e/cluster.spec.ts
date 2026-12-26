@@ -44,5 +44,5 @@ test('the administrator finds the decision in the interface', async ({ page }) =
   await page.getByLabel('State').selectOption('Allowed')
   await expect(page.getByRole('row', { name: /strict\/c-none.*8103/ })).toContainText('ada')
   await open(page, 'Workloads')
-  await expect(page.getByRole('row', { name: /strict\/c-none/ })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Namespace strict' }).getByRole('row', { name: /^c-none/ })).toBeVisible()
 })

@@ -126,3 +126,7 @@ Choices made while building KubeKnock that the specification left open, and smal
 
 
 **61. A server accepts a database that a newer server has upgraded**, unless a schema file begins with `-- breaking`. The first version refused every newer schema, so `helm rollback` would have left the server down. New schema files should only add things; one that does not must carry the mark, and an upgrade across it cannot be taken back without a backup.
+
+**62. The lifetime of certificates is a setting of the server**, `ca.certificateLifetime`, from 1 minute to 24 hours. The default stays 24 hours. Without it, no test could watch a renewal or an expiry on a real cluster.
+
+**63. The optional OTLP export uses HTTP with the JSON encoding.** Every collector accepts it on port 4318, and it needs no further library. The body of a record is the same OCSF event as on stdout. While the collector is away, up to 4,096 events wait in memory; after that they are only on stdout, and the metric `events_dropped_total` counts them.

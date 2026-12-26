@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -71,6 +73,12 @@ type Agent struct {
 	Logging struct {
 		Level               string          `json:"level"`
 		AggregationInterval metav1.Duration `json:"aggregationInterval"`
+		// OTLP also sends the events to an OpenTelemetry collector.
+		OTLP struct {
+			Enabled  bool   `json:"enabled"`
+			Endpoint string `json:"endpoint"` // http(s)://host:port, OTLP over HTTP
+			CA       string `json:"ca"`       // PEM, for https
+		} `json:"otlp"`
 	} `json:"logging"`
 	Metrics struct {
 		Address string `json:"address"`
@@ -215,6 +223,14 @@ func Parse(b []byte) (*Agent, error) {
 	}
 	if c.Logging.AggregationInterval.Duration < time.Second {
 		bad("logging.aggregationInterval", c.Logging.AggregationInterval.Duration)
+	}
+	if o := c.Logging.OTLP; o.Enabled {
+		u, err := url.Parse(o.Endpoint)
+		if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" || strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.User != nil {
+			bad("logging.otlp.endpoint", o.Endpoint)
+		} else if u.Scheme == "https" && o.CA == "" {
+			errs = append(errs, errors.New("logging.otlp.ca is required with https"))
+		}
 	}
 	var err error
 	if c.Level, err = eventlog.ParseLevel(c.Logging.Level); err != nil {

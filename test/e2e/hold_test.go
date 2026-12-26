@@ -100,7 +100,9 @@ func waitRequest(t testing.TB, workload string, port int, to ...string) *request
 	t.Helper()
 	var got []request
 	eventually(t, 15*time.Second, fmt.Sprintf("a request of %s for port %d", workload, port), func() bool {
-		got = requests(t, func(r *request) bool { return r.Workload.Name == workload && r.Port == port && (len(to) == 0 || r.LastPeer.Address == to[0]) })
+		got = requests(t, func(r *request) bool {
+			return r.Workload.Name == workload && r.Port == port && (len(to) == 0 || r.LastPeer.Address == to[0])
+		})
 		return len(got) > 0
 	})
 	if len(got) != 1 {

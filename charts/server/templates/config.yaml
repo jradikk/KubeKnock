@@ -15,6 +15,7 @@ data:
       certFile: /etc/ca/tls.crt
       keyFile: /etc/ca/tls.key
       bundleFile: /etc/ca/bundle.crt
+      certificateLifetime: {{ .Values.ca.certificateLifetime }}
     agents:
       address: ":8443"
       names:

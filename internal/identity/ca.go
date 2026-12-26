@@ -20,7 +20,8 @@ import (
 )
 
 const (
-	// LeafLifetime is how long the certificate of a client or a server is valid.
+	// LeafLifetime is how long the certificate of a client or a server is valid, unless
+	// the CA has a shorter Leaf.
 	LeafLifetime = 24 * time.Hour
 	// intermediateLifetime is longer than a leaf's, so that no leaf outlives it.
 	intermediateLifetime = 7 * 24 * time.Hour
@@ -30,6 +31,10 @@ const (
 // CA signs certificates with an intermediate that exists only in memory. Every
 // server replica has its own; they all lead to the same root.
 type CA struct {
+	// Leaf is how long the certificates of clients and servers are valid. Set it before
+	// the first use. It cannot be longer than LeafLifetime.
+	Leaf time.Duration
+
 	domain string
 	now    func() time.Time
 	root   *x509.Certificate
@@ -164,6 +169,13 @@ func (c *CA) sign(t *x509.Certificate, pub crypto.PublicKey) ([][]byte, error) {
 	return [][]byte{der, inter.Raw}, nil
 }
 
+func (c *CA) leaf() time.Duration {
+	if c.Leaf > 0 {
+		return min(c.Leaf, LeafLifetime)
+	}
+	return LeafLifetime
+}
+
 // SignClient answers a certificate signing request. Only the public key is taken
 // from the request; the identity comes from the caller, who must have proved it.
 func (c *CA) SignClient(csrDER []byte, id ID) (chain [][]byte, notAfter time.Time, err error) {
@@ -182,7 +194,7 @@ func (c *CA) SignClient(csrDER []byte, id ID) (chain [][]byte, notAfter time.Tim
 	if err != nil {
 		return nil, time.Time{}, err
 	}
-	t, err := template("", c.now(), LeafLifetime)
+	t, err := template("", c.now(), c.leaf())
 	if err != nil {
 		return nil, time.Time{}, err
 	}
@@ -197,7 +209,7 @@ func (c *CA) ServerCertificate(names []string) (*tls.Certificate, error) {
 	if err != nil {
 		return nil, err
 	}
-	t, err := template("", c.now(), LeafLifetime)
+	t, err := template("", c.now(), c.leaf())
 	if err != nil {
 		return nil, err
 	}

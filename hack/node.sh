@@ -34,6 +34,18 @@ leftovers)
     for f in /run/$NAME /var/lib/$NAME; do sudo test -e "$r$f" && echo "$n: $f"; done
   done
   sudo bpftool -j prog 2>/dev/null | jq -r '.[].name // empty' | grep '^kk_' || true;;
+cut|uncut) # drop all packets of a port inside the pod with this address, without an answer
+  assert_owned "$PROFILE"; ip=${2:?}; found=
+  for n in $(nodes); do r="$(root "$n")"
+    for p in $(sudo ls "$r/run/netns" 2>/dev/null); do
+      in="sudo nsenter --net=$r/run/netns/$p"
+      $in ip -o addr 2>/dev/null | grep -qF " $ip/" || continue
+      found=1
+      if [ "$ACTION" = uncut ]; then $in nft delete table inet test_cut; continue; fi
+      $in nft "add table inet test_cut; add chain inet test_cut in { type filter hook input priority -300; }; add chain inet test_cut out { type filter hook output priority -300; }; add rule inet test_cut in tcp dport ${3:?} drop; add rule inet test_cut out tcp sport $3 drop"
+    done
+  done
+  [ $found ] || die "no pod has the address $ip";;
 drops) # packets that the queues of all pods lost since the pods started
   for n in $(nodes); do r="$(root "$n")"
     for p in $(sudo ls "$r/run/netns" 2>/dev/null); do sudo nsenter --net="$r/run/netns/$p" cat /proc/net/netfilter/nfnetlink_queue 2>/dev/null || true; done
@@ -65,5 +77,5 @@ restart-node) # stops every container and clears the runtime state, as a reboot 
     sudo systemctl start k3s
   fi
   "$ROOT/hack/netguard.sh" cancel; wait_api;;
-*) die "usage: node.sh rules|leftovers|drops|cache-mode|wait-cni TEXT|kill-agent|pause-agent|resume-agent|restart-k3s|restart-node";;
+*) die "usage: node.sh rules|leftovers|cut IP PORT|uncut IP|drops|cache-mode|wait-cni TEXT|kill-agent|pause-agent|resume-agent|restart-k3s|restart-node";;
 esac

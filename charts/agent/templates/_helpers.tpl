@@ -76,6 +76,14 @@ datapath:
 logging:
   level: {{ .Values.logging.level }}
   aggregationInterval: {{ .Values.logging.aggregationInterval }}
+  {{- with .Values.logging.otlp }}
+  {{- if .enabled }}
+  otlp:
+    enabled: true
+    endpoint: {{ required "logging.otlp.endpoint is required" .endpoint | quote }}
+    ca: {{ .caCert | quote }}
+  {{- end }}
+  {{- end }}
 {{- end }}
 {{- define "agent.serverMounts" -}}
 - name: server-ca

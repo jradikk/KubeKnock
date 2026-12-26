@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -26,6 +27,7 @@ import (
 	"kubeknock/internal/link"
 	"kubeknock/internal/node"
 	"kubeknock/internal/ocsf"
+	"kubeknock/internal/otlp"
 	"kubeknock/internal/product"
 	"kubeknock/internal/rules"
 	"kubeknock/internal/sidecar"
@@ -115,7 +117,14 @@ func run(ctx context.Context) error {
 		return err
 	}
 	var lost atomic.Uint64
-	events := eventlog.NewSink(&ocsf.Writer{Product: product.Name, Out: os.Stdout}, func() { lost.Add(1) })
+	var out io.Writer = os.Stdout
+	export, err := eventlog.Exporter(c.Logging.OTLP.Enabled, otlp.Config{Endpoint: c.Logging.OTLP.Endpoint, CA: []byte(c.Logging.OTLP.CA), Service: product.Slug() + "-sidecar",
+		Attributes: map[string]string{"k8s.cluster.name": c.Cluster.Name, "k8s.namespace.name": self.Namespace, "k8s.pod.name": self.Name}, Lost: func() { lost.Add(1) },
+		Dial: own.Dial}, &out)
+	if err != nil {
+		return err
+	}
+	events := eventlog.NewSink(&ocsf.Writer{Product: product.Name, Out: out}, func() { lost.Add(1) })
 	log := eventlog.New(c.Level, c.Logging.AggregationInterval.Duration, events.Add)
 	inv := sidecar.NewInventory(self)
 	eng := agent.NewEngine(set, inv.Store, log, mesh, recorder{}, time.Now)
@@ -179,6 +188,9 @@ func run(ctx context.Context) error {
 		return errors.New("the pod could not be protected; see the messages above")
 	}
 	wg.Go(func() { syncer.Run(ctx) })
+	if export != nil {
+		wg.Go(func() { export.Run(ctx) })
+	}
 	if set.Held != nil {
 		wg.Go(func() { set.Held.Run(ctx) })
 	}
@@ -199,5 +211,8 @@ func run(ctx context.Context) error {
 	slog.Info("stopping", "events_lost", lost.Load())
 	err = mgr.Stop(false) // the rules stay, so that a restart leaves no gap
 	events.Close(log)
+	if export != nil {
+		export.Close()
+	}
 	return err
 }
