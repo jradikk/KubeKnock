@@ -49,6 +49,8 @@ message SyncRequest {
   oneof message {
     Poll poll = 1;
     AttemptReport attempts = 2;
+    // Counts of all connections, for the statistics.
+    AttemptReport connections = 3;
   }
 }
 
@@ -71,6 +73,7 @@ message SyncResponse {
     NotModified not_modified = 1;
     Update update = 2;
     AttemptAck attempts_stored = 3;
+    AttemptAck connections_stored = 4;
   }
 }
 
@@ -99,6 +102,10 @@ message Attempt {
   uint64 count = 6;
   google.protobuf.Timestamp first = 7;
   google.protobuf.Timestamp last = 8;
+  // The two below are only set in statistics.
+  api.v1.Verdict verdict = 9;
+  // The rule that matched last.
+  string rule_id = 10;
 }
 
 message NotModified {}

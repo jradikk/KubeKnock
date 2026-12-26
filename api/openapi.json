@@ -1140,6 +1140,201 @@
         }
       }
     },
+    "/api/v1/connections": {
+      "get": {
+        "tags": [
+          "StatsService"
+        ],
+        "operationId": "StatsService_ListConnections",
+        "parameters": [
+          {
+            "name": "cluster",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "namespace",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workload",
+            "in": "query",
+            "description": "Part of the name of the workload.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/api.v1.Direction"
+            }
+          },
+          {
+            "name": "verdict",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/api.v1.Verdict"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "description": "How far to look back, in whole hours. Missing means one day.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "blockedIfRestrictive",
+            "in": "query",
+            "description": "Only what restrictive mode would not allow with the rules of now.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 5000; 0 means 200. The latest come first.",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.ListConnectionsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/overview": {
+      "get": {
+        "tags": [
+          "StatsService"
+        ],
+        "operationId": "StatsService_GetOverview",
+        "parameters": [
+          {
+            "name": "cluster",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "description": "As for connections.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.GetOverviewResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/suggestions": {
+      "get": {
+        "tags": [
+          "StatsService"
+        ],
+        "summary": "Drafts rules for connections that no rule covers yet. It saves nothing.",
+        "operationId": "StatsService_SuggestRules",
+        "parameters": [
+          {
+            "name": "cluster",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "namespace",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "description": "As for connections, but missing means seven days.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.SuggestRulesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/audit": {
       "get": {
         "tags": [
@@ -1362,6 +1557,89 @@
           }
         }
       },
+      "api.v1.ClusterHealth": {
+        "type": "object",
+        "properties": {
+          "agents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "agentsSilent": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Agents that have not reported for a minute."
+          },
+          "cluster": {
+            "type": "string"
+          },
+          "podsFailed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "podsProtected": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "api.v1.ConnectionStat": {
+        "type": "object",
+        "description": "ConnectionStat counts the connections of a workload to one peer and port.",
+        "properties": {
+          "cluster": {
+            "type": "string"
+          },
+          "count": {
+            "type": "string",
+            "format": "uint64"
+          },
+          "currentAction": {
+            "$ref": "#/components/schemas/api.v1.Action",
+            "description": "What the rules of now say. Unspecified: no rule matches."
+          },
+          "currentRuleId": {
+            "type": "string"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/api.v1.Direction"
+          },
+          "firstSeen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastPeer": {
+            "$ref": "#/components/schemas/api.v1.PeerInfo"
+          },
+          "lastSeen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "peer": {
+            "$ref": "#/components/schemas/api.v1.Peer",
+            "description": "What a rule would name. Missing if this item stands for more peers than are\ncounted one by one."
+          },
+          "port": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "protocol": {
+            "$ref": "#/components/schemas/api.v1.Protocol"
+          },
+          "ruleId": {
+            "type": "string",
+            "description": "The rule that matched the last connection. Built-in rules start with \"builtin/\"."
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/api.v1.Verdict"
+          },
+          "workload": {
+            "$ref": "#/components/schemas/api.v1.Workload"
+          }
+        }
+      },
       "api.v1.DecideRequestResponse": {
         "type": "object",
         "properties": {
@@ -1398,6 +1676,42 @@
           }
         }
       },
+      "api.v1.GetOverviewResponse": {
+        "type": "object",
+        "properties": {
+          "clusters": {
+            "type": "array",
+            "description": "Only clusters that the caller may see as a whole.",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.ClusterHealth"
+            }
+          },
+          "hours": {
+            "type": "array",
+            "description": "Oldest first. Hours without connections are missing.",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.HourCount"
+            }
+          },
+          "pendingRequests": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "topTalkers": {
+            "type": "array",
+            "description": "The workloads with the most connections.",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.Talker"
+            }
+          },
+          "totals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.VerdictCount"
+            }
+          }
+        }
+      },
       "api.v1.Grant": {
         "type": "object",
         "properties": {
@@ -1417,6 +1731,22 @@
           "user": {
             "type": "string",
             "description": "One of these two, as the identity provider names them."
+          }
+        }
+      },
+      "api.v1.HourCount": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "string",
+            "format": "uint64"
+          },
+          "hour": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/api.v1.Verdict"
           }
         }
       },
@@ -1475,6 +1805,21 @@
             "items": {
               "$ref": "#/components/schemas/api.v1.Cluster"
             }
+          }
+        }
+      },
+      "api.v1.ListConnectionsResponse": {
+        "type": "object",
+        "properties": {
+          "connections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.ConnectionStat"
+            }
+          },
+          "more": {
+            "type": "boolean",
+            "description": "There are more than the limit."
           }
         }
       },
@@ -1915,6 +2260,79 @@
       "api.v1.SetModeResponse": {
         "type": "object"
       },
+      "api.v1.SuggestRulesResponse": {
+        "type": "object",
+        "properties": {
+          "more": {
+            "type": "boolean",
+            "description": "There was more traffic than could be read; repeat it after saving these."
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.SuggestedRule"
+            }
+          }
+        }
+      },
+      "api.v1.SuggestedRule": {
+        "type": "object",
+        "properties": {
+          "connections": {
+            "type": "string",
+            "format": "uint64",
+            "description": "How many connections the rule would have allowed."
+          },
+          "lastSeen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/api.v1.Rule"
+          }
+        }
+      },
+      "api.v1.Talker": {
+        "type": "object",
+        "properties": {
+          "cluster": {
+            "type": "string"
+          },
+          "count": {
+            "type": "string",
+            "format": "uint64"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "workload": {
+            "$ref": "#/components/schemas/api.v1.Workload"
+          }
+        }
+      },
+      "api.v1.Verdict": {
+        "type": "string",
+        "description": "Verdict is what happened to a connection.",
+        "enum": [
+          "VERDICT_UNSPECIFIED",
+          "VERDICT_ALLOWED",
+          "VERDICT_DENIED",
+          "VERDICT_HELD",
+          "VERDICT_OBSERVED"
+        ]
+      },
+      "api.v1.VerdictCount": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "string",
+            "format": "uint64"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/api.v1.Verdict"
+          }
+        }
+      },
       "api.v1.WhoAmIResponse": {
         "type": "object",
         "properties": {
@@ -1944,6 +2362,10 @@
       "api.v1.WorkloadInfo": {
         "type": "object",
         "properties": {
+          "agentMode": {
+            "type": "string",
+            "description": "\"daemonset\" or \"sidecar\"; empty if nothing protects the pods."
+          },
           "mode": {
             "$ref": "#/components/schemas/api.v1.Mode",
             "description": "What applies, after all mode settings."
@@ -1951,9 +2373,18 @@
           "namespace": {
             "type": "string"
           },
+          "pendingRequests": {
+            "type": "integer",
+            "format": "int64"
+          },
           "pods": {
             "type": "integer",
             "format": "int64"
+          },
+          "podsCovered": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many of the pods run on a node whose agent reports."
           },
           "unenforceable": {
             "type": "string",
@@ -2025,6 +2456,10 @@
     {
       "name": "AccessService",
       "description": "AccessService shows and changes who may do what."
+    },
+    {
+      "name": "StatsService",
+      "description": "StatsService shows the connections of the past."
     },
     {
       "name": "AuditService"

@@ -220,6 +220,7 @@ func run(ctx context.Context, path string) error {
 		})
 	}
 	start("changes", func() error { state.Run(ctx); return nil })
+	start("statistics", func() error { server.CleanStats(ctx, st); return nil })
 	start("agents", func() error { return g.Serve(l) })
 	start("API", func() error {
 		if c.API.CertFile != "" {

@@ -40,6 +40,8 @@ type Syncer struct {
 	Connected func(bool)
 	// Attempts are held connections that need an approval. nil: never any.
 	Attempts *hold.Attempts
+	// Stats are the counts of all connections. nil: they are not sent.
+	Stats *hold.Attempts
 
 	revision string
 	rules    map[string]*apiv1.Rule
@@ -139,6 +141,8 @@ func (s *Syncer) session(ctx context.Context) error {
 	defer renew.Stop()
 	out := &outbox{Attempts: s.Attempts}
 	defer out.giveBack()
+	stats := &outbox{Attempts: s.Stats, stats: true}
+	defer stats.giveBack()
 	answered, first := true, true
 	waiting := time.Now()
 	for {
@@ -167,16 +171,28 @@ func (s *Syncer) session(ctx context.Context) error {
 			}
 		case <-out.pause:
 			out.pause = nil
+		case <-stats.ready():
+			if m := stats.next(); m != nil {
+				if err := stream.Send(m); err != nil {
+					return <-errc
+				}
+			}
+		case <-stats.pause:
+			stats.pause = nil
 		case m := <-in:
 			if ack := m.GetAttemptsStored(); ack != nil {
 				out.stored(ack, time.Now())
+				continue
+			}
+			if ack := m.GetConnectionsStored(); ack != nil {
+				stats.stored(ack, time.Now())
 				continue
 			}
 			answered = true
 			if first {
 				first = false
 				s.Connected(true)
-				out.open = true
+				out.open, stats.open = true, true
 			}
 			if u := m.GetUpdate(); u != nil {
 				if err := s.update(u, true); err != nil {

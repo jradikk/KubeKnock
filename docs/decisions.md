@@ -79,3 +79,9 @@ Choices made while building KubeKnock that the specification left open, and smal
 **37. Access is denied by default.** A user who can log in but has no grant sees nothing. Grants are for a user or a group, and for everything, one cluster or one namespace.
 
 **38. The bootstrap administrator can be switched off** with `bootstrapAdmin.enabled=false`. Nobody from the identity provider can use its name.
+
+**39. Statistics are counts per hour, workload, peer, port and result**, kept for 30 days. Agents report every 15 s on the connection that they already have. Single connections are only in the OCSF events.
+
+**40. "What would have been blocked" is asked with the rules of now**, not with those of the time of the connection. The answer then shrinks as rules are added, which is what somebody who prepares restrictive mode needs.
+
+**41. At most 1,000 separate peers per workload and hour are counted.** Further ones share one row, so clients from the internet cannot fill the database.

@@ -171,6 +171,63 @@ func (Protocol) EnumDescriptor() ([]byte, []int) {
 	return file_api_v1_types_proto_rawDescGZIP(), []int{2}
 }
 
+// Verdict is what happened to a connection.
+type Verdict int32
+
+const (
+	Verdict_VERDICT_UNSPECIFIED Verdict = 0
+	Verdict_VERDICT_ALLOWED     Verdict = 1
+	Verdict_VERDICT_DENIED      Verdict = 2
+	Verdict_VERDICT_HELD        Verdict = 3
+	// It passed because of the permissive mode. No rule allows it.
+	Verdict_VERDICT_OBSERVED Verdict = 4
+)
+
+// Enum value maps for Verdict.
+var (
+	Verdict_name = map[int32]string{
+		0: "VERDICT_UNSPECIFIED",
+		1: "VERDICT_ALLOWED",
+		2: "VERDICT_DENIED",
+		3: "VERDICT_HELD",
+		4: "VERDICT_OBSERVED",
+	}
+	Verdict_value = map[string]int32{
+		"VERDICT_UNSPECIFIED": 0,
+		"VERDICT_ALLOWED":     1,
+		"VERDICT_DENIED":      2,
+		"VERDICT_HELD":        3,
+		"VERDICT_OBSERVED":    4,
+	}
+)
+
+func (x Verdict) Enum() *Verdict {
+	p := new(Verdict)
+	*p = x
+	return p
+}
+
+func (x Verdict) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (Verdict) Descriptor() protoreflect.EnumDescriptor {
+	return file_api_v1_types_proto_enumTypes[3].Descriptor()
+}
+
+func (Verdict) Type() protoreflect.EnumType {
+	return &file_api_v1_types_proto_enumTypes[3]
+}
+
+func (x Verdict) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use Verdict.Descriptor instead.
+func (Verdict) EnumDescriptor() ([]byte, []int) {
+	return file_api_v1_types_proto_rawDescGZIP(), []int{3}
+}
+
 type Mode int32
 
 const (
@@ -204,11 +261,11 @@ func (x Mode) String() string {
 }
 
 func (Mode) Descriptor() protoreflect.EnumDescriptor {
-	return file_api_v1_types_proto_enumTypes[3].Descriptor()
+	return file_api_v1_types_proto_enumTypes[4].Descriptor()
 }
 
 func (Mode) Type() protoreflect.EnumType {
-	return &file_api_v1_types_proto_enumTypes[3]
+	return &file_api_v1_types_proto_enumTypes[4]
 }
 
 func (x Mode) Number() protoreflect.EnumNumber {
@@ -217,7 +274,7 @@ func (x Mode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Mode.Descriptor instead.
 func (Mode) EnumDescriptor() ([]byte, []int) {
-	return file_api_v1_types_proto_rawDescGZIP(), []int{3}
+	return file_api_v1_types_proto_rawDescGZIP(), []int{4}
 }
 
 type Workload struct {
@@ -1113,7 +1170,13 @@ const file_api_v1_types_proto_rawDesc = "" +
 	"\bProtocol\x12\x18\n" +
 	"\x14PROTOCOL_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fPROTOCOL_TCP\x10\x01\x12\x10\n" +
-	"\fPROTOCOL_UDP\x10\x02*G\n" +
+	"\fPROTOCOL_UDP\x10\x02*s\n" +
+	"\aVerdict\x12\x17\n" +
+	"\x13VERDICT_UNSPECIFIED\x10\x00\x12\x13\n" +
+	"\x0fVERDICT_ALLOWED\x10\x01\x12\x12\n" +
+	"\x0eVERDICT_DENIED\x10\x02\x12\x10\n" +
+	"\fVERDICT_HELD\x10\x03\x12\x14\n" +
+	"\x10VERDICT_OBSERVED\x10\x04*G\n" +
 	"\x04Mode\x12\x14\n" +
 	"\x10MODE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fMODE_PERMISSIVE\x10\x01\x12\x14\n" +
@@ -1131,47 +1194,48 @@ func file_api_v1_types_proto_rawDescGZIP() []byte {
 	return file_api_v1_types_proto_rawDescData
 }
 
-var file_api_v1_types_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
+var file_api_v1_types_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
 var file_api_v1_types_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_api_v1_types_proto_goTypes = []any{
 	(Action)(0),                   // 0: api.v1.Action
 	(Direction)(0),                // 1: api.v1.Direction
 	(Protocol)(0),                 // 2: api.v1.Protocol
-	(Mode)(0),                     // 3: api.v1.Mode
-	(*Workload)(nil),              // 4: api.v1.Workload
-	(*ObjectRef)(nil),             // 5: api.v1.ObjectRef
-	(*WorkloadRef)(nil),           // 6: api.v1.WorkloadRef
-	(*Scope)(nil),                 // 7: api.v1.Scope
-	(*Peer)(nil),                  // 8: api.v1.Peer
-	(*Port)(nil),                  // 9: api.v1.Port
-	(*Rule)(nil),                  // 10: api.v1.Rule
-	(*ModeSetting)(nil),           // 11: api.v1.ModeSetting
-	(*PeerInfo)(nil),              // 12: api.v1.PeerInfo
-	(*Backend)(nil),               // 13: api.v1.Backend
-	nil,                           // 14: api.v1.Scope.MatchLabelsEntry
-	(*timestamppb.Timestamp)(nil), // 15: google.protobuf.Timestamp
+	(Verdict)(0),                  // 3: api.v1.Verdict
+	(Mode)(0),                     // 4: api.v1.Mode
+	(*Workload)(nil),              // 5: api.v1.Workload
+	(*ObjectRef)(nil),             // 6: api.v1.ObjectRef
+	(*WorkloadRef)(nil),           // 7: api.v1.WorkloadRef
+	(*Scope)(nil),                 // 8: api.v1.Scope
+	(*Peer)(nil),                  // 9: api.v1.Peer
+	(*Port)(nil),                  // 10: api.v1.Port
+	(*Rule)(nil),                  // 11: api.v1.Rule
+	(*ModeSetting)(nil),           // 12: api.v1.ModeSetting
+	(*PeerInfo)(nil),              // 13: api.v1.PeerInfo
+	(*Backend)(nil),               // 14: api.v1.Backend
+	nil,                           // 15: api.v1.Scope.MatchLabelsEntry
+	(*timestamppb.Timestamp)(nil), // 16: google.protobuf.Timestamp
 }
 var file_api_v1_types_proto_depIdxs = []int32{
-	4,  // 0: api.v1.WorkloadRef.workload:type_name -> api.v1.Workload
-	4,  // 1: api.v1.Scope.workload:type_name -> api.v1.Workload
-	14, // 2: api.v1.Scope.match_labels:type_name -> api.v1.Scope.MatchLabelsEntry
-	6,  // 3: api.v1.Peer.workload:type_name -> api.v1.WorkloadRef
-	5,  // 4: api.v1.Peer.service:type_name -> api.v1.ObjectRef
+	5,  // 0: api.v1.WorkloadRef.workload:type_name -> api.v1.Workload
+	5,  // 1: api.v1.Scope.workload:type_name -> api.v1.Workload
+	15, // 2: api.v1.Scope.match_labels:type_name -> api.v1.Scope.MatchLabelsEntry
+	7,  // 3: api.v1.Peer.workload:type_name -> api.v1.WorkloadRef
+	6,  // 4: api.v1.Peer.service:type_name -> api.v1.ObjectRef
 	2,  // 5: api.v1.Port.protocol:type_name -> api.v1.Protocol
-	7,  // 6: api.v1.Rule.scope:type_name -> api.v1.Scope
+	8,  // 6: api.v1.Rule.scope:type_name -> api.v1.Scope
 	1,  // 7: api.v1.Rule.direction:type_name -> api.v1.Direction
-	8,  // 8: api.v1.Rule.peer:type_name -> api.v1.Peer
-	9,  // 9: api.v1.Rule.ports:type_name -> api.v1.Port
+	9,  // 8: api.v1.Rule.peer:type_name -> api.v1.Peer
+	10, // 9: api.v1.Rule.ports:type_name -> api.v1.Port
 	0,  // 10: api.v1.Rule.action:type_name -> api.v1.Action
-	15, // 11: api.v1.Rule.expires_at:type_name -> google.protobuf.Timestamp
-	15, // 12: api.v1.Rule.created_at:type_name -> google.protobuf.Timestamp
-	15, // 13: api.v1.Rule.updated_at:type_name -> google.protobuf.Timestamp
-	4,  // 14: api.v1.ModeSetting.workload:type_name -> api.v1.Workload
-	3,  // 15: api.v1.ModeSetting.mode:type_name -> api.v1.Mode
-	4,  // 16: api.v1.PeerInfo.workload:type_name -> api.v1.Workload
-	5,  // 17: api.v1.PeerInfo.services:type_name -> api.v1.ObjectRef
-	13, // 18: api.v1.PeerInfo.backends:type_name -> api.v1.Backend
-	4,  // 19: api.v1.Backend.workload:type_name -> api.v1.Workload
+	16, // 11: api.v1.Rule.expires_at:type_name -> google.protobuf.Timestamp
+	16, // 12: api.v1.Rule.created_at:type_name -> google.protobuf.Timestamp
+	16, // 13: api.v1.Rule.updated_at:type_name -> google.protobuf.Timestamp
+	5,  // 14: api.v1.ModeSetting.workload:type_name -> api.v1.Workload
+	4,  // 15: api.v1.ModeSetting.mode:type_name -> api.v1.Mode
+	5,  // 16: api.v1.PeerInfo.workload:type_name -> api.v1.Workload
+	6,  // 17: api.v1.PeerInfo.services:type_name -> api.v1.ObjectRef
+	14, // 18: api.v1.PeerInfo.backends:type_name -> api.v1.Backend
+	5,  // 19: api.v1.Backend.workload:type_name -> api.v1.Workload
 	20, // [20:20] is the sub-list for method output_type
 	20, // [20:20] is the sub-list for method input_type
 	20, // [20:20] is the sub-list for extension type_name
@@ -1197,7 +1261,7 @@ func file_api_v1_types_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_v1_types_proto_rawDesc), len(file_api_v1_types_proto_rawDesc)),
-			NumEnums:      4,
+			NumEnums:      5,
 			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   0,

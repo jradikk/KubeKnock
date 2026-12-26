@@ -113,6 +113,20 @@ service AccessService {
   }
 }
 
+// StatsService shows the connections of the past.
+service StatsService {
+  rpc ListConnections(ListConnectionsRequest) returns (ListConnectionsResponse) {
+    option (google.api.http) = {get: "/api/v1/connections"};
+  }
+  rpc GetOverview(GetOverviewRequest) returns (GetOverviewResponse) {
+    option (google.api.http) = {get: "/api/v1/overview"};
+  }
+  // Drafts rules for connections that no rule covers yet. It saves nothing.
+  rpc SuggestRules(SuggestRulesRequest) returns (SuggestRulesResponse) {
+    option (google.api.http) = {get: "/api/v1/suggestions"};
+  }
+}
+
 service AuditService {
   rpc ListAuditEntries(ListAuditEntriesRequest) returns (ListAuditEntriesResponse) {
     option (google.api.http) = {get: "/api/v1/audit"};
@@ -258,6 +272,11 @@ message WorkloadInfo {
   Mode mode = 4;
   // Set if the workload cannot be protected, for example with hostNetwork.
   string unenforceable = 5;
+  // How many of the pods run on a node whose agent reports.
+  uint32 pods_covered = 6;
+  // "daemonset" or "sidecar"; empty if nothing protects the pods.
+  string agent_mode = 7;
+  uint32 pending_requests = 8;
 }
 message ListAuditEntriesRequest {
   // Only entries older than this ID; 0 starts with the newest.
@@ -377,3 +396,100 @@ message PutGrantRequest {
   bool remove = 3;
 }
 message PutGrantResponse {}
+
+// ConnectionStat counts the connections of a workload to one peer and port.
+message ConnectionStat {
+  string cluster = 1;
+  string namespace = 2;
+  Workload workload = 3;
+  Direction direction = 4;
+  Protocol protocol = 5;
+  uint32 port = 6;
+  // What a rule would name. Missing if this item stands for more peers than are
+  // counted one by one.
+  Peer peer = 7;
+  PeerInfo last_peer = 8;
+  Verdict verdict = 9;
+  uint64 count = 10;
+  google.protobuf.Timestamp first_seen = 11;
+  google.protobuf.Timestamp last_seen = 12;
+  // The rule that matched the last connection. Built-in rules start with "builtin/".
+  string rule_id = 13;
+  // What the rules of now say. Unspecified: no rule matches.
+  Action current_action = 14;
+  string current_rule_id = 15;
+}
+message ListConnectionsRequest {
+  string cluster = 1;
+  string namespace = 2;
+  // Part of the name of the workload.
+  string workload = 3;
+  Direction direction = 4;
+  Verdict verdict = 5;
+  // How far to look back, in whole hours. Missing means one day.
+  google.protobuf.Duration since = 6;
+  // Only what restrictive mode would not allow with the rules of now.
+  bool blocked_if_restrictive = 7;
+  // At most 5000; 0 means 200. The latest come first.
+  uint32 limit = 8;
+}
+message ListConnectionsResponse {
+  repeated ConnectionStat connections = 1;
+  // There are more than the limit.
+  bool more = 2;
+}
+message GetOverviewRequest {
+  string cluster = 1;
+  // As for connections.
+  google.protobuf.Duration since = 2;
+}
+message GetOverviewResponse {
+  repeated VerdictCount totals = 1;
+  // Oldest first. Hours without connections are missing.
+  repeated HourCount hours = 2;
+  // The workloads with the most connections.
+  repeated Talker top_talkers = 3;
+  uint32 pending_requests = 4;
+  // Only clusters that the caller may see as a whole.
+  repeated ClusterHealth clusters = 5;
+}
+message VerdictCount {
+  Verdict verdict = 1;
+  uint64 count = 2;
+}
+message HourCount {
+  google.protobuf.Timestamp hour = 1;
+  Verdict verdict = 2;
+  uint64 count = 3;
+}
+message Talker {
+  string cluster = 1;
+  string namespace = 2;
+  Workload workload = 3;
+  uint64 count = 4;
+}
+message ClusterHealth {
+  string cluster = 1;
+  uint32 agents = 2;
+  // Agents that have not reported for a minute.
+  uint32 agents_silent = 3;
+  uint32 pods_protected = 4;
+  uint32 pods_failed = 5;
+}
+message SuggestRulesRequest {
+  string cluster = 1;
+  string namespace = 2;
+  // As for connections, but missing means seven days.
+  google.protobuf.Duration since = 3;
+}
+message SuggestRulesResponse {
+  repeated SuggestedRule suggestions = 1;
+  // There was more traffic than could be read; repeat it after saving these.
+  bool more = 2;
+}
+message SuggestedRule {
+  Rule rule = 1;
+  // How many connections the rule would have allowed.
+  uint64 connections = 2;
+  google.protobuf.Timestamp last_seen = 3;
+}

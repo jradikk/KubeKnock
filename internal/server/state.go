@@ -21,6 +21,7 @@ import (
 )
 
 const (
+	goneLimit  = 10 * time.Minute
 	pollEvery  = 10 * time.Second // in case a notification is lost
 	retryAfter = 2 * time.Second
 )
@@ -31,6 +32,13 @@ type clusterState struct {
 	rules  []*apiv1.Rule
 	modes  []*apiv1.ModeSetting
 	byNode map[string][]*agentv1.Pod
+	gone   map[string]gonePod // by UID
+}
+
+// gonePod was deleted a short time ago. Its agent may still report what it did.
+type gonePod struct {
+	*agentv1.Pod
+	at time.Time
 }
 
 // State caches the database for all agent streams of this replica.
@@ -106,7 +114,7 @@ func (s *State) refresh(ctx context.Context, c store.Change) {
 }
 
 func (s *State) load(ctx context.Context, cluster string) (*clusterState, error) {
-	n := &clusterState{byNode: map[string][]*agentv1.Pod{}}
+	n := &clusterState{byNode: map[string][]*agentv1.Pod{}, gone: map[string]gonePod{}}
 	var err error
 	if n.rules, err = s.st.Rules(ctx, cluster); err != nil {
 		return nil, err
@@ -118,11 +126,28 @@ func (s *State) load(ctx context.Context, cluster string) (*clusterState, error)
 	if err != nil {
 		return nil, err
 	}
+	alive := make(map[string]bool, len(pods))
 	for _, p := range pods {
 		n.byNode[p.Node] = append(n.byNode[p.Node], p)
+		alive[p.Uid] = true
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if old := s.clusters[cluster]; old != nil {
+		now := time.Now()
+		for uid, p := range old.gone {
+			if !alive[uid] && now.Sub(p.at) < goneLimit {
+				n.gone[uid] = p
+			}
+		}
+		for _, l := range old.byNode {
+			for _, p := range l {
+				if _, known := n.gone[p.Uid]; !alive[p.Uid] && !known {
+					n.gone[p.Uid] = gonePod{p, now}
+				}
+			}
+		}
+	}
 	s.clusters[cluster] = n
 	return n, nil
 }

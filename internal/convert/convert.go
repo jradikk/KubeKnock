@@ -21,6 +21,7 @@ var (
 	actions    = map[apiv1.Action]rules.Action{apiv1.Action_ACTION_ALLOW: rules.Allow, apiv1.Action_ACTION_DENY: rules.Deny}
 	directions = map[apiv1.Direction]rules.Direction{apiv1.Direction_DIRECTION_EGRESS: rules.Egress, apiv1.Direction_DIRECTION_INGRESS: rules.Ingress}
 	protocols  = map[apiv1.Protocol]rules.Protocol{apiv1.Protocol_PROTOCOL_TCP: rules.TCP, apiv1.Protocol_PROTOCOL_UDP: rules.UDP}
+	verdicts   = map[apiv1.Verdict]hold.Verdict{apiv1.Verdict_VERDICT_ALLOWED: hold.Allowed, apiv1.Verdict_VERDICT_DENIED: hold.Denied, apiv1.Verdict_VERDICT_HELD: hold.Held, apiv1.Verdict_VERDICT_OBSERVED: hold.Observed}
 	modes      = map[apiv1.Mode]rules.Mode{apiv1.Mode_MODE_PERMISSIVE: rules.Permissive, apiv1.Mode_MODE_RESTRICTIVE: rules.Restrictive}
 )
 
@@ -193,7 +194,7 @@ func Conn(d apiv1.Direction, proto apiv1.Protocol, port uint32, p *apiv1.PeerInf
 // Attempt writes a held connection for the server.
 func Attempt(a *hold.Attempt) *agentv1.Attempt {
 	out := &agentv1.Attempt{PodUid: a.PodUID, Direction: reverse(directions, a.Direction), Protocol: reverse(protocols, a.Protocol), Port: uint32(a.Port),
-		Count: a.Count, First: timestamppb.New(a.First), Last: timestamppb.New(a.Last)}
+		Count: a.Count, First: timestamppb.New(a.First), Last: timestamppb.New(a.Last), Verdict: reverse(verdicts, a.Verdict), RuleId: a.Rule}
 	if a.Key.Peer == "" {
 		return out
 	}

@@ -59,9 +59,14 @@ type ruleSets struct {
 	tx    pgx.Tx
 	now   time.Time
 	rules map[string][]rules.Rule
+	sets  map[string]*rules.Set // by subject
 }
 
 func (s *ruleSets) match(ctx context.Context, sub *rules.Subject, c *rules.Conn) (*rules.Rule, error) {
+	key := fmt.Sprintf("%q %q %q %q %q %q", sub.Cluster, sub.Namespace, sub.ServiceAccount, sub.Workload.Kind, sub.Workload.Name, sub.Labels)
+	if set := s.sets[key]; set != nil {
+		return set.Match(c, s.now), nil
+	}
 	all, ok := s.rules[sub.Cluster]
 	if !ok {
 		rows, err := s.tx.Query(ctx, "SELECT "+ruleColumns+" FROM rules WHERE cluster IN ('', $1)", sub.Cluster)
@@ -88,6 +93,10 @@ func (s *ruleSets) match(ctx context.Context, sub *rules.Subject, c *rules.Conn)
 	if err != nil {
 		return nil, err
 	}
+	if s.sets == nil {
+		s.sets = map[string]*rules.Set{}
+	}
+	s.sets[key] = set
 	return set.Match(c, s.now), nil
 }
 
@@ -439,4 +448,17 @@ func (s *Store) Dismiss(ctx context.Context, by Actor, id string) (out *apiv1.Ap
 		}
 		return err
 	})
+}
+
+// PendingByWorkload counts the pending requests of "namespace/kind/name".
+func (s *Store) PendingByWorkload(ctx context.Context, cluster string) (map[string]uint32, error) {
+	rows, err := s.db.Query(ctx, "SELECT namespace || '/' || workload_kind || '/' || workload_name, count(*) FROM requests WHERE state = 1 AND cluster = $1 GROUP BY 1", cluster)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]uint32{}
+	var k string
+	var n int64
+	_, err = pgx.ForEachRow(rows, []any{&k, &n}, func() error { out[k] = uint32(n); return nil })
+	return out, err
 }

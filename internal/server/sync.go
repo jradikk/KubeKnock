@@ -59,7 +59,7 @@ func (a *Agents) Sync(stream agentv1.AgentService_SyncServer) error {
 	for {
 		changed := a.State.wait() // before reading the state, so no change is missed
 		var poll *agentv1.Poll
-		var attempts *agentv1.AttemptReport
+		var attempts, connections *agentv1.AttemptReport
 		if sent == nil { // nothing may be sent before the first poll
 			changed = nil
 		}
@@ -76,7 +76,7 @@ func (a *Agents) Sync(stream agentv1.AgentService_SyncServer) error {
 		case <-changed:
 		case m := <-polls:
 			idle.Reset(idleLimit)
-			if poll, attempts = m.GetPoll(), m.GetAttempts(); poll == nil && attempts == nil {
+			if poll, attempts, connections = m.GetPoll(), m.GetAttempts(), m.GetConnections(); poll == nil && attempts == nil && connections == nil {
 				continue // from a newer agent
 			}
 		}
@@ -89,13 +89,24 @@ func (a *Agents) Sync(stream agentv1.AgentService_SyncServer) error {
 			return status.Error(codes.Unavailable, "the rules cannot be read now")
 		}
 		if attempts != nil {
-			ack, err := a.storeAttempts(ctx, c.id.Cluster, cs.byNode[c.id.Node], attempts)
+			ack, err := a.storeAttempts(ctx, c.id.Cluster, cs, c.id.Node, attempts)
 			if err != nil {
 				return err
 			}
 			if err := stream.Send(&agentv1.SyncResponse{Message: &agentv1.SyncResponse_AttemptsStored{AttemptsStored: ack}}); err != nil {
 				return err
 			}
+		}
+		if connections != nil {
+			ack, err := a.storeConnections(ctx, c.id.Cluster, cs, c.id.Node, connections)
+			if err != nil {
+				return err
+			}
+			if err := stream.Send(&agentv1.SyncResponse{Message: &agentv1.SyncResponse_ConnectionsStored{ConnectionsStored: ack}}); err != nil {
+				return err
+			}
+		}
+		if poll == nil {
 			// This also catches up if the rules changed meanwhile.
 			if sent == nil {
 				continue

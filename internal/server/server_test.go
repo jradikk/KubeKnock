@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -533,5 +534,83 @@ func TestApprovals(t *testing.T) {
 	// The pod of the other node still belongs to nobody we know, so it is kept.
 	if left := a.Attempts.Take(10); len(left) > 1 {
 		t.Errorf("%v", left)
+	}
+}
+
+// TestStatistics goes from the agent's counts to the screens' questions.
+func TestStatistics(t *testing.T) {
+	w := newWorld(t)
+	mine := &agentv1.Pod{Uid: "mine", Namespace: "shop", Name: "web-1", Node: "n1", Workload: &apiv1.Workload{Kind: "Deployment", Name: "web"}}
+	job := &agentv1.Pod{Uid: "job", Namespace: "shop", Name: "job-1", Node: "n1", Workload: &apiv1.Workload{Kind: "Job", Name: "report"}}
+	w.pods(mine, job, &agentv1.Pod{Uid: "other", Namespace: "shop", Name: "db-0", Node: "n2", Workload: &apiv1.Workload{Kind: "StatefulSet", Name: "db"}})
+	a := w.agent("n1", "")
+	a.Stats = hold.NewAttempts(hold.MaxPending)
+	conn := func(ip string, port uint16) *rules.Conn {
+		return &rules.Conn{Direction: rules.Egress, Protocol: rules.TCP, Port: port, Peer: rules.Peer{Addr: netip.MustParseAddr(ip), Hostnames: []string{"api.example.com"}}}
+	}
+	defer a.start(t)()
+	a.until(t)
+	// A pod that is deleted before the report still counts.
+	if err := w.st.ApplyInventory(t.Context(), "c1", &store.Inventory{RemovedPods: []string{"job"}}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	now := time.Now()
+	a.Stats.AddDecided("mine", conn("192.0.2.1", 443), hold.Observed, "", now)
+	a.Stats.AddDecided("mine", conn("192.0.2.2", 80), hold.Observed, "", now)
+	a.Stats.AddDecided("mine", conn("192.0.2.2", 25), hold.Denied, "r", now)
+	a.Stats.AddDecided("job", conn("192.0.2.2", 80), hold.Allowed, "builtin/x", now)
+	a.Stats.AddDecided("other", conn("192.0.2.2", 80), hold.Allowed, "", now)
+	api := &API{Store: w.st}
+	as := func(g access.Grant) context.Context {
+		return context.WithValue(t.Context(), principalKey{}, &access.Principal{Name: "ann", Grants: []access.Grant{g}})
+	}
+	ctx := as(access.Grant{Role: access.Viewer})
+	var l *apiv1.ListConnectionsResponse
+	var err error
+	for end := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if l, err = api.ListConnections(ctx, &apiv1.ListConnectionsRequest{Cluster: "c1"}); err != nil {
+			t.Fatal(err)
+		}
+		if len(l.Connections) >= 4 {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("not reported: ", l.Connections)
+		}
+	}
+	time.Sleep(100 * time.Millisecond)
+	if l, err = api.ListConnections(ctx, &apiv1.ListConnectionsRequest{Cluster: "c1"}); err != nil || len(l.Connections) != 4 {
+		t.Fatal("an agent reported for a pod of another node: ", l, err)
+	}
+	s, err := api.SuggestRules(ctx, &apiv1.SuggestRulesRequest{Cluster: "c1", Namespace: "shop"})
+	if err != nil || len(s.Suggestions) != 1 {
+		t.Fatal(s, err)
+	}
+	r := s.Suggestions[0].Rule
+	if len(r.Ports) != 2 || r.Ports[0].Port != 80 || r.Peer.GetHostname() != "api.example.com" || s.Suggestions[0].Connections != 2 || !strings.HasPrefix(r.Name, "web-to-api-example-com-") {
+		t.Error(s)
+	}
+	// A suggestion can be saved as it is, and is then not suggested again.
+	admin := as(access.Grant{Role: access.Editor, Cluster: "c1", Namespace: "shop"})
+	if _, err := api.CreateRule(admin, &apiv1.CreateRuleRequest{Rule: r}); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = api.SuggestRules(ctx, &apiv1.SuggestRulesRequest{Cluster: "c1", Namespace: "shop"}); err != nil || len(s.Suggestions) != 0 {
+		t.Error(s, err)
+	}
+	o, err := api.GetOverview(ctx, &apiv1.GetOverviewRequest{})
+	if err != nil || o.Totals[3].Count != 2 || len(o.Clusters) != 2 || o.Clusters[0].Agents != 1 || o.Clusters[0].AgentsSilent != 0 {
+		t.Error(o, err)
+	}
+	if o, err = api.GetOverview(admin, &apiv1.GetOverviewRequest{}); err != nil || len(o.Clusters) != 0 || o.Totals[3].Count != 2 {
+		t.Error("the health of a cluster needs a grant for all of it: ", o, err)
+	}
+	wl, err := api.ListWorkloads(ctx, &apiv1.ListWorkloadsRequest{Cluster: "c1"})
+	if err != nil || len(wl.Workloads) != 2 || wl.Workloads[0].PodsCovered != 1 || wl.Workloads[0].AgentMode != "daemonset" || wl.Workloads[1].PodsCovered != 0 {
+		t.Error(wl, err)
+	}
+	if _, err := api.ListConnections(ctx, &apiv1.ListConnectionsRequest{Since: durationpb.New(1000 * time.Hour)}); err == nil {
+		t.Error("accepted a period that is too long")
 	}
 }

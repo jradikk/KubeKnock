@@ -25,6 +25,16 @@ enum Protocol {
   PROTOCOL_UDP = 2;
 }
 
+// Verdict is what happened to a connection.
+enum Verdict {
+  VERDICT_UNSPECIFIED = 0;
+  VERDICT_ALLOWED = 1;
+  VERDICT_DENIED = 2;
+  VERDICT_HELD = 3;
+  // It passed because of the permissive mode. No rule allows it.
+  VERDICT_OBSERVED = 4;
+}
+
 enum Mode {
   MODE_UNSPECIFIED = 0;
   MODE_PERMISSIVE = 1;

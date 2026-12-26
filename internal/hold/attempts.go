@@ -22,13 +22,26 @@ type Key struct {
 	Protocol  rules.Protocol
 	Port      uint16
 	Peer      string // PeerName, or empty for "more destinations"
+	Verdict   Verdict
 }
+
+// Verdict is only set in statistics.
+type Verdict string
+
+// What happened to a connection.
+const (
+	Allowed  Verdict = "allowed"
+	Denied   Verdict = "denied"
+	Held     Verdict = "held"
+	Observed Verdict = "observed" // allowed only because of the permissive mode
+)
 
 // Attempt counts the connections with the same key.
 type Attempt struct {
 	Key
 	Seen        rules.Peer // of the last connection
 	Backends    []Backend
+	Rule        string // ID of the rule that matched last
 	Count       uint64
 	First, Last time.Time
 }
@@ -76,10 +89,14 @@ func PeerName(s *rules.PeerSpec) string {
 // the number of pods, because each has a limited number of keys.
 type Attempts struct {
 	perPod int
-	mu     sync.Mutex
-	m      map[Key]*Attempt
-	pods   map[string]int
-	fresh  chan struct{}
+	// Total limits all pods together, 0 not at all. Without it, statistics of
+	// deleted pods would pile up while the server is away.
+	Total int
+	lost  uint64
+	mu    sync.Mutex
+	m     map[Key]*Attempt
+	pods  map[string]int
+	fresh chan struct{}
 }
 
 // NewAttempts returns an empty collection.
@@ -99,9 +116,20 @@ func (a *Attempts) wake() {
 
 // Add counts one attempt.
 func (a *Attempts) Add(podUID string, c *rules.Conn, backends []Backend, now time.Time) {
+	a.add(&Attempt{Key: Key{PodUID: podUID}, Backends: backends}, c, now)
+}
+
+// AddDecided counts one connection for the statistics.
+func (a *Attempts) AddDecided(podUID string, c *rules.Conn, v Verdict, rule string, now time.Time) {
+	a.add(&Attempt{Key: Key{PodUID: podUID, Verdict: v}, Rule: rule}, c, now)
+}
+
+func (a *Attempts) add(n *Attempt, c *rules.Conn, now time.Time) {
 	spec := PeerSpecOf(&c.Peer)
+	n.Direction, n.Protocol, n.Port, n.Peer = c.Direction, c.Protocol, c.Port, PeerName(&spec)
+	n.Seen, n.Count, n.First, n.Last = c.Peer, 1, now, now
 	a.mu.Lock()
-	a.merge(&Attempt{Key: Key{podUID, c.Direction, c.Protocol, c.Port, PeerName(&spec)}, Seen: c.Peer, Backends: backends, Count: 1, First: now, Last: now})
+	a.merge(n)
 	a.mu.Unlock()
 	a.wake()
 }
@@ -109,10 +137,14 @@ func (a *Attempts) Add(podUID string, c *rules.Conn, backends []Backend, now tim
 func (a *Attempts) merge(n *Attempt) {
 	old := a.m[n.Key]
 	if old == nil && a.pods[n.PodUID] >= a.perPod { // a port scan, for example
-		n.Key = Key{PodUID: n.PodUID, Direction: n.Direction}
+		n.Key = Key{PodUID: n.PodUID, Direction: n.Direction, Verdict: n.Verdict}
 		old = a.m[n.Key]
 	}
 	if old == nil {
+		if a.Total > 0 && len(a.m) >= a.Total {
+			a.lost += n.Count
+			return
+		}
 		a.m[n.Key] = n
 		a.pods[n.PodUID]++
 		return
@@ -122,8 +154,17 @@ func (a *Attempts) merge(n *Attempt) {
 		old.First = n.First
 	}
 	if !n.Last.Before(old.Last) {
-		old.Last, old.Seen, old.Backends = n.Last, n.Seen, n.Backends
+		old.Last, old.Seen, old.Backends, old.Rule = n.Last, n.Seen, n.Backends, n.Rule
 	}
+}
+
+// Lost returns how many connections were not counted since the last call.
+func (a *Attempts) Lost() uint64 {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	n := a.lost
+	a.lost = 0
+	return n
 }
 
 // Take removes and returns up to n attempts, the oldest first.

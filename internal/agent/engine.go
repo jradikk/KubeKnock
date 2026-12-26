@@ -39,8 +39,10 @@ type Settings struct {
 	OnUnmatched rules.Unmatched
 	FailOpen    func(namespace string) bool // nil means never
 	// Needed only to hold connections.
-	Held      *hold.Table
-	Attempts  *hold.Attempts
+	Held     *hold.Table
+	Attempts *hold.Attempts
+	// Stats counts all connections for the server. nil: there is none.
+	Stats     *hold.Attempts
 	Resolvers []netip.Addr
 	DNSGrace  time.Duration
 	// Unenforced namespaces are permissive unless a rule file sets the mode of the
@@ -316,6 +318,7 @@ func (x *PodEngine) hold(v *view, c *datapath.Connection, p rules.Peer, o rules.
 	}
 	ok, repeated := x.held.Add(c)
 	if !repeated {
+		x.count(v, c, p, o)
 		x.e.log.Log(x.event(v, c.Flow, c.Ingress, p, o))
 		var behind []hold.Backend
 		if len(p.Services) > 0 && p.Namespace == "" {
@@ -392,11 +395,31 @@ func (x *PodEngine) finish(v *view, c *datapath.Connection, p rules.Peer, o rule
 	if o.Action == rules.Hold {
 		return x.hold(v, c, p, o)
 	}
+	x.count(v, c, p, o)
 	x.e.log.Log(x.event(v, c.Flow, c.Ingress, p, o))
 	if o.Action == rules.Allow {
 		return datapath.Allow
 	}
 	return datapath.Deny
+}
+
+func (x *PodEngine) count(v *view, c *datapath.Connection, p rules.Peer, o rules.Outcome) {
+	if x.e.set.Stats == nil {
+		return
+	}
+	verdict, rule := hold.Allowed, ""
+	switch {
+	case o.Action == rules.Hold:
+		verdict = hold.Held
+	case o.Action == rules.Deny:
+		verdict = hold.Denied
+	case o.WouldBe != rules.Allow:
+		verdict = hold.Observed
+	}
+	if o.Rule != nil {
+		rule = o.Rule.ID
+	}
+	x.e.set.Stats.AddDecided(v.pod.UID, conn(c, p), verdict, rule, x.e.now())
 }
 
 func (x *PodEngine) event(v *view, f packet.Flow, ingress bool, p rules.Peer, o rules.Outcome) *ocsf.Event {

@@ -38,6 +38,7 @@ type API struct {
 	apiv1.UnimplementedAuditServiceServer
 	apiv1.UnimplementedApprovalServiceServer
 	apiv1.UnimplementedAccessServiceServer
+	apiv1.UnimplementedStatsServiceServer
 	Store *store.Store
 }
 
@@ -453,6 +454,14 @@ func (a *API) ListWorkloads(ctx context.Context, q *apiv1.ListWorkloadsRequest) 
 		return nil, fail(err)
 	}
 	pods = slices.DeleteFunc(pods, func(p *agentv1.Pod) bool { return !principalFrom(ctx).Sees(q.Cluster, p.Namespace) })
+	nodes, err := a.covered(ctx, q.Cluster)
+	if err != nil {
+		return nil, fail(err)
+	}
+	waiting, err := a.Store.PendingByWorkload(ctx, q.Cluster)
+	if err != nil {
+		return nil, fail(err)
+	}
 	found := map[string]*apiv1.WorkloadInfo{}
 	out := &apiv1.ListWorkloadsResponse{}
 	for _, x := range pods {
@@ -460,13 +469,17 @@ func (a *API) ListWorkloads(ctx context.Context, q *apiv1.ListWorkloadsRequest) 
 		w := found[k]
 		if w == nil {
 			m := p.Mode(&rules.Subject{Cluster: q.Cluster, Namespace: x.Namespace, Workload: rules.Workload{Kind: x.GetWorkload().GetKind(), Name: x.GetWorkload().GetName()}}, rules.Permissive)
-			w = &apiv1.WorkloadInfo{Namespace: x.Namespace, Workload: x.Workload, Mode: convert.FromMode(&policy.ModeSetting{Mode: m}).Mode}
+			w = &apiv1.WorkloadInfo{Namespace: x.Namespace, Workload: x.Workload, Mode: convert.FromMode(&policy.ModeSetting{Mode: m}).Mode, PendingRequests: waiting[k]}
 			if x.HostNetwork {
 				w.Unenforceable = "the pods use the network of the node"
 			}
 			found[k], out.Workloads = w, append(out.Workloads, w)
 		}
 		w.Pods++
+		if !x.HostNetwork && nodes[x.Node] {
+			w.PodsCovered++
+			w.AgentMode = "daemonset"
+		}
 	}
 	slices.SortFunc(out.Workloads, func(a, b *apiv1.WorkloadInfo) int {
 		return strings.Compare(a.Namespace+"/"+a.Workload.GetKind()+"/"+a.Workload.GetName(), b.Namespace+"/"+b.Workload.GetKind()+"/"+b.Workload.GetName())

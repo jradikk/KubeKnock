@@ -51,6 +51,7 @@ const (
 	pluginPath  = "/usr/local/bin/cni-plugin" // in our image
 	eventBuffer = 8192
 	dnsGrace    = 60 * time.Second
+	maxStats    = 50_000 // groups of connections that wait to be reported
 	policyPoll  = 2 * time.Second
 	stuckAfter  = 90 * time.Second // the manager makes a pass at least every 15 s
 )
@@ -185,13 +186,17 @@ func run(ctx context.Context, path string) error {
 	inv := inventory.New()
 	mesh := node.NewMesh(inv, e.node, c.Mesh.Namespace, c.Mesh.DaemonSet, hostRoot+"/sys/fs/cgroup")
 	var held *hold.Table
-	var attempts *hold.Attempts
+	var attempts, stats *hold.Attempts
+	if c.Server.Address != "" {
+		stats = hold.NewAttempts(hold.MaxPending)
+		stats.Total = maxStats
+	}
 	if c.Defaults.OnUnmatched == rules.OnUnmatchedHold {
 		held = hold.NewTable(hold.Limits{PerPod: c.Hold.MaxPerPod, PerNode: c.Hold.MaxPerNode, TCPAge: c.Hold.PacketMaxAge.TCP.Duration, UDPAge: c.Hold.PacketMaxAge.UDP.Duration}, time.Now)
 		attempts = hold.NewAttempts(hold.MaxPending)
 		m.holding(held)
 	}
-	eng := agent.NewEngine(agent.Settings{Held: held, Attempts: attempts, Cluster: c.Cluster.Name, AgentMode: c.Agent.Mode, DefaultMode: c.Defaults.Mode, OnUnmatched: c.Defaults.OnUnmatched,
+	eng := agent.NewEngine(agent.Settings{Held: held, Attempts: attempts, Stats: stats, Cluster: c.Cluster.Name, AgentMode: c.Agent.Mode, DefaultMode: c.Defaults.Mode, OnUnmatched: c.Defaults.OnUnmatched,
 		FailOpen: failOpen(c), Resolvers: resolvers, DNSGrace: dnsGrace, Unenforced: []string{"kube-system", e.namespace}}, inv, log, mesh, m, time.Now)
 	eng.SetPolicy(pol)
 	m.policy(len(pol.Rules), nil)
@@ -234,7 +239,7 @@ func run(ctx context.Context, path string) error {
 				m.policy(len(s.Policy.Rules), nil)
 				slog.Info("rules loaded", "revision", s.Revision, "rules", len(s.Policy.Rules), "modes", len(s.Policy.Modes))
 			},
-			Connected: func(up bool) { m.server(up, creds.Expires()) }, Attempts: attempts}
+			Connected: func(up bool) { m.server(up, creds.Expires()) }, Attempts: attempts, Stats: stats}
 		if found, err := syncer.LoadCache(); err != nil {
 			slog.Error("the saved rules cannot be read", "error", err)
 		} else if !found {

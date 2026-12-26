@@ -24,21 +24,23 @@ const (
 	maxRequests   = 1000
 )
 
-// storeAttempts saves what one agent reports. pods are those of its own node: an
-// agent cannot open requests in the name of other pods.
-func (a *Agents) storeAttempts(ctx context.Context, cluster string, pods []*agentv1.Pod, r *agentv1.AttemptReport) (*agentv1.AttemptAck, error) {
+// attempts reads what one agent reports. It accepts only pods of the agent's own
+// node: an agent cannot speak in the name of other pods.
+func attempts(cluster string, cs *clusterState, node string, r *agentv1.AttemptReport, add func(*agentv1.Attempt, store.Attempt)) (*agentv1.AttemptAck, error) {
 	if len(r.Attempts) > maxAttempts {
 		return nil, status.Error(codes.InvalidArgument, "too many attempts in one report")
 	}
-	own := make(map[string]*agentv1.Pod, len(pods))
-	for _, p := range pods {
+	own := make(map[string]*agentv1.Pod, len(cs.byNode[node]))
+	for _, p := range cs.byNode[node] {
 		own[p.Uid] = p
 	}
 	ack := &agentv1.AttemptAck{Sequence: r.Sequence}
 	unknown := map[string]bool{}
-	var list []store.Attempt
 	for _, x := range r.Attempts {
 		p := own[x.PodUid]
+		if g := cs.gone[x.PodUid]; p == nil && g.Pod != nil && g.Node == node {
+			p = g.Pod
+		}
 		if p == nil {
 			if !unknown[x.PodUid] {
 				unknown[x.PodUid] = true
@@ -46,22 +48,44 @@ func (a *Agents) storeAttempts(ctx context.Context, cluster string, pods []*agen
 			}
 			continue
 		}
-		s := store.Attempt{Subject: rules.Subject{Cluster: cluster, Namespace: p.Namespace, ServiceAccount: p.ServiceAccount, Workload: rules.Workload{Kind: p.GetWorkload().GetKind(), Name: p.GetWorkload().GetName()}, Labels: p.Labels},
-			Direction: x.Direction, Protocol: x.Protocol, Port: x.Port, Peer: x.Peer, Count: min(max(x.Count, 1), 1<<32), First: x.First.AsTime(), Last: x.Last.AsTime()}
 		if x.Peer != nil {
 			if _, err := convert.Conn(x.Direction, x.Protocol, x.Port, x.Peer); err != nil {
 				slog.Warn("ignoring an attempt that cannot be read", "cluster", cluster, "pod", p.Namespace+"/"+p.Name, "error", err)
 				continue
 			}
 		}
-		list = append(list, s)
+		add(x, store.Attempt{Subject: rules.Subject{Cluster: cluster, Namespace: p.Namespace, ServiceAccount: p.ServiceAccount, Workload: rules.Workload{Kind: p.GetWorkload().GetKind(), Name: p.GetWorkload().GetName()}, Labels: p.Labels},
+			Direction: x.Direction, Protocol: x.Protocol, Port: x.Port, Peer: x.Peer, Count: min(max(x.Count, 1), 1<<32), First: x.First.AsTime(), Last: x.Last.AsTime()})
 	}
-	if len(list) == 0 {
-		return ack, nil
+	return ack, nil
+}
+
+func (a *Agents) storeAttempts(ctx context.Context, cluster string, cs *clusterState, node string, r *agentv1.AttemptReport) (*agentv1.AttemptAck, error) {
+	var list []store.Attempt
+	ack, err := attempts(cluster, cs, node, r, func(_ *agentv1.Attempt, s store.Attempt) { list = append(list, s) })
+	if err != nil || len(list) == 0 {
+		return ack, err
 	}
 	if err := a.Store.AddAttempts(ctx, cluster, list); err != nil {
 		slog.Error("cannot store approval requests", "cluster", cluster, "error", err)
 		return nil, status.Error(codes.Unavailable, "the requests cannot be stored now")
+	}
+	return ack, nil
+}
+
+func (a *Agents) storeConnections(ctx context.Context, cluster string, cs *clusterState, node string, r *agentv1.AttemptReport) (*agentv1.AttemptAck, error) {
+	var list []store.Connections
+	ack, err := attempts(cluster, cs, node, r, func(x *agentv1.Attempt, s store.Attempt) {
+		if x.Verdict >= apiv1.Verdict_VERDICT_ALLOWED && x.Verdict <= apiv1.Verdict_VERDICT_OBSERVED {
+			list = append(list, store.Connections{Attempt: s, Verdict: x.Verdict, Rule: x.RuleId})
+		}
+	})
+	if err != nil || len(list) == 0 {
+		return ack, err
+	}
+	if err := a.Store.AddConnections(ctx, cluster, list); err != nil {
+		slog.Error("cannot store statistics", "cluster", cluster, "error", err)
+		return nil, status.Error(codes.Unavailable, "the statistics cannot be stored now")
 	}
 	return ack, nil
 }

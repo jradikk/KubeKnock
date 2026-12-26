@@ -208,6 +208,7 @@ type SyncRequest struct {
 	//
 	//	*SyncRequest_Poll
 	//	*SyncRequest_Attempts
+	//	*SyncRequest_Connections
 	Message       isSyncRequest_Message `protobuf_oneof:"message"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -268,6 +269,15 @@ func (x *SyncRequest) GetAttempts() *AttemptReport {
 	return nil
 }
 
+func (x *SyncRequest) GetConnections() *AttemptReport {
+	if x != nil {
+		if x, ok := x.Message.(*SyncRequest_Connections); ok {
+			return x.Connections
+		}
+	}
+	return nil
+}
+
 type isSyncRequest_Message interface {
 	isSyncRequest_Message()
 }
@@ -280,9 +290,16 @@ type SyncRequest_Attempts struct {
 	Attempts *AttemptReport `protobuf:"bytes,2,opt,name=attempts,proto3,oneof"`
 }
 
+type SyncRequest_Connections struct {
+	// Counts of all connections, for the statistics.
+	Connections *AttemptReport `protobuf:"bytes,3,opt,name=connections,proto3,oneof"`
+}
+
 func (*SyncRequest_Poll) isSyncRequest_Message() {}
 
 func (*SyncRequest_Attempts) isSyncRequest_Message() {}
+
+func (*SyncRequest_Connections) isSyncRequest_Message() {}
 
 type Poll struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -413,6 +430,7 @@ type SyncResponse struct {
 	//	*SyncResponse_NotModified
 	//	*SyncResponse_Update
 	//	*SyncResponse_AttemptsStored
+	//	*SyncResponse_ConnectionsStored
 	Message       isSyncResponse_Message `protobuf_oneof:"message"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -482,6 +500,15 @@ func (x *SyncResponse) GetAttemptsStored() *AttemptAck {
 	return nil
 }
 
+func (x *SyncResponse) GetConnectionsStored() *AttemptAck {
+	if x != nil {
+		if x, ok := x.Message.(*SyncResponse_ConnectionsStored); ok {
+			return x.ConnectionsStored
+		}
+	}
+	return nil
+}
+
 type isSyncResponse_Message interface {
 	isSyncResponse_Message()
 }
@@ -498,11 +525,17 @@ type SyncResponse_AttemptsStored struct {
 	AttemptsStored *AttemptAck `protobuf:"bytes,3,opt,name=attempts_stored,json=attemptsStored,proto3,oneof"`
 }
 
+type SyncResponse_ConnectionsStored struct {
+	ConnectionsStored *AttemptAck `protobuf:"bytes,4,opt,name=connections_stored,json=connectionsStored,proto3,oneof"`
+}
+
 func (*SyncResponse_NotModified) isSyncResponse_Message() {}
 
 func (*SyncResponse_Update) isSyncResponse_Message() {}
 
 func (*SyncResponse_AttemptsStored) isSyncResponse_Message() {}
+
+func (*SyncResponse_ConnectionsStored) isSyncResponse_Message() {}
 
 // AttemptReport carries connections that wait for an approval. The agent sends them
 // again until the server has confirmed that they are stored.
@@ -620,10 +653,14 @@ type Attempt struct {
 	Protocol  v1.Protocol            `protobuf:"varint,3,opt,name=protocol,proto3,enum=api.v1.Protocol" json:"protocol,omitempty"`
 	Port      uint32                 `protobuf:"varint,4,opt,name=port,proto3" json:"port,omitempty"`
 	// Missing if the pod tried too many destinations to list them.
-	Peer          *v1.PeerInfo           `protobuf:"bytes,5,opt,name=peer,proto3" json:"peer,omitempty"`
-	Count         uint64                 `protobuf:"varint,6,opt,name=count,proto3" json:"count,omitempty"`
-	First         *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=first,proto3" json:"first,omitempty"`
-	Last          *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=last,proto3" json:"last,omitempty"`
+	Peer  *v1.PeerInfo           `protobuf:"bytes,5,opt,name=peer,proto3" json:"peer,omitempty"`
+	Count uint64                 `protobuf:"varint,6,opt,name=count,proto3" json:"count,omitempty"`
+	First *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=first,proto3" json:"first,omitempty"`
+	Last  *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=last,proto3" json:"last,omitempty"`
+	// The two below are only set in statistics.
+	Verdict v1.Verdict `protobuf:"varint,9,opt,name=verdict,proto3,enum=api.v1.Verdict" json:"verdict,omitempty"`
+	// The rule that matched last.
+	RuleId        string `protobuf:"bytes,10,opt,name=rule_id,json=ruleId,proto3" json:"rule_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -712,6 +749,20 @@ func (x *Attempt) GetLast() *timestamppb.Timestamp {
 		return x.Last
 	}
 	return nil
+}
+
+func (x *Attempt) GetVerdict() v1.Verdict {
+	if x != nil {
+		return x.Verdict
+	}
+	return v1.Verdict(0)
+}
+
+func (x *Attempt) GetRuleId() string {
+	if x != nil {
+		return x.RuleId
+	}
+	return ""
 }
 
 type NotModified struct {
@@ -1160,10 +1211,11 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x0fsigning_request\x18\x04 \x01(\fR\x0esigningRequest\"<\n" +
 	"\x0eEnrollResponse\x12\x14\n" +
 	"\x05chain\x18\x01 \x03(\fR\x05chain\x12\x14\n" +
-	"\x05roots\x18\x02 \x01(\fR\x05roots\"u\n" +
+	"\x05roots\x18\x02 \x01(\fR\x05roots\"\xb2\x01\n" +
 	"\vSyncRequest\x12$\n" +
 	"\x04poll\x18\x01 \x01(\v2\x0e.agent.v1.PollH\x00R\x04poll\x125\n" +
-	"\battempts\x18\x02 \x01(\v2\x17.agent.v1.AttemptReportH\x00R\battemptsB\t\n" +
+	"\battempts\x18\x02 \x01(\v2\x17.agent.v1.AttemptReportH\x00R\battempts\x12;\n" +
+	"\vconnections\x18\x03 \x01(\v2\x17.agent.v1.AttemptReportH\x00R\vconnectionsB\t\n" +
 	"\amessage\"Q\n" +
 	"\x04Poll\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\tR\brevision\x12-\n" +
@@ -1173,11 +1225,12 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x0epods_protected\x18\x02 \x01(\rR\rpodsProtected\x12\x1f\n" +
 	"\vpods_failed\x18\x03 \x01(\rR\n" +
 	"podsFailed\x12%\n" +
-	"\x0erules_restored\x18\x04 \x01(\x04R\rrulesRestored\"\xc2\x01\n" +
+	"\x0erules_restored\x18\x04 \x01(\x04R\rrulesRestored\"\x89\x02\n" +
 	"\fSyncResponse\x12:\n" +
 	"\fnot_modified\x18\x01 \x01(\v2\x15.agent.v1.NotModifiedH\x00R\vnotModified\x12*\n" +
 	"\x06update\x18\x02 \x01(\v2\x10.agent.v1.UpdateH\x00R\x06update\x12?\n" +
-	"\x0fattempts_stored\x18\x03 \x01(\v2\x14.agent.v1.AttemptAckH\x00R\x0eattemptsStoredB\t\n" +
+	"\x0fattempts_stored\x18\x03 \x01(\v2\x14.agent.v1.AttemptAckH\x00R\x0eattemptsStored\x12E\n" +
+	"\x12connections_stored\x18\x04 \x01(\v2\x14.agent.v1.AttemptAckH\x00R\x11connectionsStoredB\t\n" +
 	"\amessage\"Z\n" +
 	"\rAttemptReport\x12\x1a\n" +
 	"\bsequence\x18\x01 \x01(\x04R\bsequence\x12-\n" +
@@ -1185,7 +1238,7 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
 	"AttemptAck\x12\x1a\n" +
 	"\bsequence\x18\x01 \x01(\x04R\bsequence\x12(\n" +
-	"\x10unknown_pod_uids\x18\x02 \x03(\tR\x0eunknownPodUids\"\xb3\x02\n" +
+	"\x10unknown_pod_uids\x18\x02 \x03(\tR\x0eunknownPodUids\"\xf7\x02\n" +
 	"\aAttempt\x12\x17\n" +
 	"\apod_uid\x18\x01 \x01(\tR\x06podUid\x12/\n" +
 	"\tdirection\x18\x02 \x01(\x0e2\x11.api.v1.DirectionR\tdirection\x12,\n" +
@@ -1194,7 +1247,10 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x04peer\x18\x05 \x01(\v2\x10.api.v1.PeerInfoR\x04peer\x12\x14\n" +
 	"\x05count\x18\x06 \x01(\x04R\x05count\x120\n" +
 	"\x05first\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x05first\x12.\n" +
-	"\x04last\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x04last\"\r\n" +
+	"\x04last\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x04last\x12)\n" +
+	"\averdict\x18\t \x01(\x0e2\x0f.api.v1.VerdictR\averdict\x12\x17\n" +
+	"\arule_id\x18\n" +
+	" \x01(\tR\x06ruleId\"\r\n" +
 	"\vNotModified\"\xcc\x01\n" +
 	"\x06Update\x12\x12\n" +
 	"\x04base\x18\x01 \x01(\tR\x04base\x12\x1a\n" +
@@ -1278,43 +1334,47 @@ var file_agent_v1_agent_proto_goTypes = []any{
 	(v1.Protocol)(0),              // 18: api.v1.Protocol
 	(*v1.PeerInfo)(nil),           // 19: api.v1.PeerInfo
 	(*timestamppb.Timestamp)(nil), // 20: google.protobuf.Timestamp
-	(*v1.Rule)(nil),               // 21: api.v1.Rule
-	(*v1.ModeSetting)(nil),        // 22: api.v1.ModeSetting
-	(*v1.ObjectRef)(nil),          // 23: api.v1.ObjectRef
-	(*v1.Workload)(nil),           // 24: api.v1.Workload
+	(v1.Verdict)(0),               // 21: api.v1.Verdict
+	(*v1.Rule)(nil),               // 22: api.v1.Rule
+	(*v1.ModeSetting)(nil),        // 23: api.v1.ModeSetting
+	(*v1.ObjectRef)(nil),          // 24: api.v1.ObjectRef
+	(*v1.Workload)(nil),           // 25: api.v1.Workload
 }
 var file_agent_v1_agent_proto_depIdxs = []int32{
 	0,  // 0: agent.v1.EnrollRequest.role:type_name -> agent.v1.Role
 	4,  // 1: agent.v1.SyncRequest.poll:type_name -> agent.v1.Poll
 	7,  // 2: agent.v1.SyncRequest.attempts:type_name -> agent.v1.AttemptReport
-	5,  // 3: agent.v1.Poll.status:type_name -> agent.v1.AgentStatus
-	10, // 4: agent.v1.SyncResponse.not_modified:type_name -> agent.v1.NotModified
-	11, // 5: agent.v1.SyncResponse.update:type_name -> agent.v1.Update
-	8,  // 6: agent.v1.SyncResponse.attempts_stored:type_name -> agent.v1.AttemptAck
-	9,  // 7: agent.v1.AttemptReport.attempts:type_name -> agent.v1.Attempt
-	17, // 8: agent.v1.Attempt.direction:type_name -> api.v1.Direction
-	18, // 9: agent.v1.Attempt.protocol:type_name -> api.v1.Protocol
-	19, // 10: agent.v1.Attempt.peer:type_name -> api.v1.PeerInfo
-	20, // 11: agent.v1.Attempt.first:type_name -> google.protobuf.Timestamp
-	20, // 12: agent.v1.Attempt.last:type_name -> google.protobuf.Timestamp
-	21, // 13: agent.v1.Update.rules:type_name -> api.v1.Rule
-	22, // 14: agent.v1.Update.modes:type_name -> api.v1.ModeSetting
-	14, // 15: agent.v1.ReportRequest.pods:type_name -> agent.v1.Pod
-	15, // 16: agent.v1.ReportRequest.services:type_name -> agent.v1.Service
-	23, // 17: agent.v1.ReportRequest.removed_services:type_name -> api.v1.ObjectRef
-	24, // 18: agent.v1.Pod.workload:type_name -> api.v1.Workload
-	16, // 19: agent.v1.Pod.labels:type_name -> agent.v1.Pod.LabelsEntry
-	1,  // 20: agent.v1.EnrollmentService.Enroll:input_type -> agent.v1.EnrollRequest
-	3,  // 21: agent.v1.AgentService.Sync:input_type -> agent.v1.SyncRequest
-	12, // 22: agent.v1.InventoryService.Report:input_type -> agent.v1.ReportRequest
-	2,  // 23: agent.v1.EnrollmentService.Enroll:output_type -> agent.v1.EnrollResponse
-	6,  // 24: agent.v1.AgentService.Sync:output_type -> agent.v1.SyncResponse
-	13, // 25: agent.v1.InventoryService.Report:output_type -> agent.v1.ReportResponse
-	23, // [23:26] is the sub-list for method output_type
-	20, // [20:23] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	7,  // 3: agent.v1.SyncRequest.connections:type_name -> agent.v1.AttemptReport
+	5,  // 4: agent.v1.Poll.status:type_name -> agent.v1.AgentStatus
+	10, // 5: agent.v1.SyncResponse.not_modified:type_name -> agent.v1.NotModified
+	11, // 6: agent.v1.SyncResponse.update:type_name -> agent.v1.Update
+	8,  // 7: agent.v1.SyncResponse.attempts_stored:type_name -> agent.v1.AttemptAck
+	8,  // 8: agent.v1.SyncResponse.connections_stored:type_name -> agent.v1.AttemptAck
+	9,  // 9: agent.v1.AttemptReport.attempts:type_name -> agent.v1.Attempt
+	17, // 10: agent.v1.Attempt.direction:type_name -> api.v1.Direction
+	18, // 11: agent.v1.Attempt.protocol:type_name -> api.v1.Protocol
+	19, // 12: agent.v1.Attempt.peer:type_name -> api.v1.PeerInfo
+	20, // 13: agent.v1.Attempt.first:type_name -> google.protobuf.Timestamp
+	20, // 14: agent.v1.Attempt.last:type_name -> google.protobuf.Timestamp
+	21, // 15: agent.v1.Attempt.verdict:type_name -> api.v1.Verdict
+	22, // 16: agent.v1.Update.rules:type_name -> api.v1.Rule
+	23, // 17: agent.v1.Update.modes:type_name -> api.v1.ModeSetting
+	14, // 18: agent.v1.ReportRequest.pods:type_name -> agent.v1.Pod
+	15, // 19: agent.v1.ReportRequest.services:type_name -> agent.v1.Service
+	24, // 20: agent.v1.ReportRequest.removed_services:type_name -> api.v1.ObjectRef
+	25, // 21: agent.v1.Pod.workload:type_name -> api.v1.Workload
+	16, // 22: agent.v1.Pod.labels:type_name -> agent.v1.Pod.LabelsEntry
+	1,  // 23: agent.v1.EnrollmentService.Enroll:input_type -> agent.v1.EnrollRequest
+	3,  // 24: agent.v1.AgentService.Sync:input_type -> agent.v1.SyncRequest
+	12, // 25: agent.v1.InventoryService.Report:input_type -> agent.v1.ReportRequest
+	2,  // 26: agent.v1.EnrollmentService.Enroll:output_type -> agent.v1.EnrollResponse
+	6,  // 27: agent.v1.AgentService.Sync:output_type -> agent.v1.SyncResponse
+	13, // 28: agent.v1.InventoryService.Report:output_type -> agent.v1.ReportResponse
+	26, // [26:29] is the sub-list for method output_type
+	23, // [23:26] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_agent_v1_agent_proto_init() }
@@ -1325,11 +1385,13 @@ func file_agent_v1_agent_proto_init() {
 	file_agent_v1_agent_proto_msgTypes[2].OneofWrappers = []any{
 		(*SyncRequest_Poll)(nil),
 		(*SyncRequest_Attempts)(nil),
+		(*SyncRequest_Connections)(nil),
 	}
 	file_agent_v1_agent_proto_msgTypes[5].OneofWrappers = []any{
 		(*SyncResponse_NotModified)(nil),
 		(*SyncResponse_Update)(nil),
 		(*SyncResponse_AttemptsStored)(nil),
+		(*SyncResponse_ConnectionsStored)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

@@ -12,6 +12,8 @@ import (
 
 const (
 	attemptBatch = 500
+	// statsPause is longer: nobody waits for statistics.
+	statsPause = 15 * time.Second
 	// attemptPause collects further attempts after a report. The first one after a
 	// quiet time is sent at once.
 	attemptPause = 500 * time.Millisecond
@@ -23,6 +25,7 @@ const (
 // what the server has not confirmed.
 type outbox struct {
 	*hold.Attempts
+	stats  bool // connections for the statistics, not attempts
 	open   bool // the server has answered
 	seq    uint64
 	flight []*hold.Attempt
@@ -46,6 +49,12 @@ func (o *outbox) next() *agentv1.SyncRequest {
 	for _, a := range o.flight {
 		r.Attempts = append(r.Attempts, convert.Attempt(a))
 	}
+	if o.stats {
+		if n := o.Lost(); n > 0 {
+			slog.Warn("connections are missing in the statistics", "count", n)
+		}
+		return &agentv1.SyncRequest{Message: &agentv1.SyncRequest_Connections{Connections: r}}
+	}
 	return &agentv1.SyncRequest{Message: &agentv1.SyncRequest_Attempts{Attempts: r}}
 }
 
@@ -59,12 +68,18 @@ func (o *outbox) stored(ack *agentv1.AttemptAck, now time.Time) {
 			continue
 		}
 		if now.Sub(a.Last) > attemptLimit {
-			slog.Warn("the server does not know a pod whose connection needed an approval; its request is lost", "pod", a.PodUID, "peer", a.Peer)
+			if !o.stats {
+				slog.Warn("the server does not know a pod whose connection needed an approval; its request is lost", "pod", a.PodUID, "peer", a.Peer)
+			}
 			continue
 		}
 		again = append(again, a)
 	}
-	o.flight, o.pause = nil, time.After(attemptPause)
+	pause := attemptPause
+	if o.stats {
+		pause = statsPause
+	}
+	o.flight, o.pause = nil, time.After(pause)
 	o.Return(again)
 }
 
