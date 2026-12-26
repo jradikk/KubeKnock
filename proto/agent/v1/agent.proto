@@ -1,0 +1,126 @@
+syntax = "proto3";
+
+// The protocol between agents or controllers and the server. All connections are
+// opened by the managed cluster.
+package agent.v1;
+
+import "api/v1/types.proto";
+
+option go_package = "kubeknock/internal/gen/agent/v1;agentv1";
+
+// EnrollmentService issues certificates. It is the only service that a client can
+// use without one.
+service EnrollmentService {
+  rpc Enroll(EnrollRequest) returns (EnrollResponse);
+}
+
+enum Role {
+  ROLE_UNSPECIFIED = 0;
+  ROLE_NODE_AGENT = 1;
+  ROLE_SIDECAR = 2;
+  ROLE_CONTROLLER = 3;
+}
+
+message EnrollRequest {
+  string cluster = 1;
+  Role role = 2;
+  // A projected ServiceAccount token for the server's audience.
+  string token = 3;
+  // DER. Only the public key is used.
+  bytes signing_request = 4;
+}
+
+message EnrollResponse {
+  // DER, the leaf first.
+  repeated bytes chain = 1;
+  // All roots to trust from now on, as PEM.
+  bytes roots = 2;
+}
+
+// AgentService carries rules to agents.
+service AgentService {
+  // The agent sends a Poll at every interval. The server answers each one, and also
+  // sends Updates on its own when a rule or mode changes.
+  rpc Sync(stream SyncRequest) returns (stream SyncResponse);
+}
+
+message SyncRequest {
+  oneof message {
+    Poll poll = 1;
+  }
+}
+
+message Poll {
+  // The revision that the agent enforces, empty for none.
+  string revision = 1;
+  // Health, shown to users.
+  AgentStatus status = 2;
+}
+
+message AgentStatus {
+  string version = 1;
+  uint32 pods_protected = 2;
+  uint32 pods_failed = 3;
+  uint64 rules_restored = 4;
+}
+
+message SyncResponse {
+  oneof message {
+    NotModified not_modified = 1;
+    Update update = 2;
+  }
+}
+
+message NotModified {}
+
+// Update changes the agent's rules from one revision to the next.
+message Update {
+  // The revision that this builds on. Empty: this is a full snapshot. An agent with
+  // another revision must ask for a snapshot.
+  string base = 1;
+  string revision = 2;
+  repeated api.v1.Rule rules = 3;
+  repeated string removed_rule_ids = 4;
+  // All modes that apply to the agent's pods; always complete.
+  repeated api.v1.ModeSetting modes = 5;
+}
+
+// InventoryService receives the pods and Services of a cluster from its controller.
+service InventoryService {
+  // The first message after a connection is a full snapshot in one or more parts.
+  rpc Report(stream ReportRequest) returns (stream ReportResponse);
+}
+
+message ReportRequest {
+  uint64 sequence = 1;
+  // Everything not named in the snapshot is deleted after its last part.
+  bool snapshot = 2;
+  bool snapshot_end = 3;
+  repeated Pod pods = 4;
+  repeated string removed_pod_uids = 5;
+  repeated Service services = 6;
+  repeated api.v1.ObjectRef removed_services = 7;
+}
+
+message ReportResponse {
+  // Everything up to this sequence number is stored.
+  uint64 sequence = 1;
+}
+
+message Pod {
+  string uid = 1;
+  string namespace = 2;
+  string name = 3;
+  string node = 4;
+  string service_account = 5;
+  api.v1.Workload workload = 6;
+  map<string, string> labels = 7;
+  repeated string ips = 8;
+  bool host_network = 9;
+}
+
+message Service {
+  string namespace = 1;
+  string name = 2;
+  repeated string ips = 3;
+}

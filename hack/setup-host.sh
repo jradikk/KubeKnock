@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install the OS packages the build and tests need, and add swap if there is none.
 source "$(dirname "$0")/lib.sh"
-PKGS="make gcc libc6-dev clang llvm libbpf-dev conntrack iperf3 tcpdump protobuf-compiler nodejs npm jq nftables shellcheck"
+PKGS="make gcc libc6-dev clang llvm libbpf-dev conntrack iperf3 tcpdump protobuf-compiler libprotobuf-dev nodejs npm jq nftables shellcheck"
 missing=""; for p in $PKGS; do dpkg -s "$p" >/dev/null 2>&1 || missing="$missing $p"; done
 if [ -n "$missing" ]; then
   sudo apt-get update -qq

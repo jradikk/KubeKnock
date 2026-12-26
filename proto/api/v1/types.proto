@@ -1,0 +1,106 @@
+syntax = "proto3";
+
+// Types shared by the public API and the agent protocol.
+package api.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "kubeknock/internal/gen/api/v1;apiv1";
+
+enum Action {
+  ACTION_UNSPECIFIED = 0;
+  ACTION_ALLOW = 1;
+  ACTION_DENY = 2;
+}
+
+enum Direction {
+  DIRECTION_UNSPECIFIED = 0;
+  DIRECTION_EGRESS = 1;
+  DIRECTION_INGRESS = 2;
+}
+
+enum Protocol {
+  PROTOCOL_UNSPECIFIED = 0;
+  PROTOCOL_TCP = 1;
+  PROTOCOL_UDP = 2;
+}
+
+enum Mode {
+  MODE_UNSPECIFIED = 0;
+  MODE_PERMISSIVE = 1;
+  MODE_RESTRICTIVE = 2;
+}
+
+message Workload {
+  string kind = 1;
+  string name = 2;
+}
+
+message ObjectRef {
+  string namespace = 1;
+  string name = 2;
+}
+
+message WorkloadRef {
+  string namespace = 1;
+  Workload workload = 2;
+}
+
+// Scope selects the pods that a rule applies to. Empty fields match everything.
+message Scope {
+  string cluster = 1;
+  string namespace = 2;
+  Workload workload = 3;
+  string service_account = 4;
+  map<string, string> match_labels = 5;
+}
+
+// Peer is the other side of the connection.
+message Peer {
+  oneof kind {
+    bool any = 1;
+    WorkloadRef workload = 2;
+    ObjectRef service = 3;
+    string namespace = 4;
+    string hostname = 5;
+    string cidr = 6;
+  }
+}
+
+message Port {
+  Protocol protocol = 1;
+  // 0 means every port.
+  uint32 port = 2;
+}
+
+message Rule {
+  // Set by the server.
+  string id = 1;
+  string name = 2;
+  Scope scope = 3;
+  Direction direction = 4;
+  Peer peer = 5;
+  // Empty means every port of TCP and UDP.
+  repeated Port ports = 6;
+  string process = 7;
+  Action action = 8;
+  google.protobuf.Timestamp expires_at = 9;
+  string reason = 10;
+  // The fields below are set by the server.
+  string author = 11;
+  // ui, api, import or approval.
+  string source = 12;
+  google.protobuf.Timestamp created_at = 13;
+  google.protobuf.Timestamp updated_at = 14;
+  // Grows with every change of this rule.
+  int64 revision = 15;
+}
+
+// ModeSetting applies to a cluster, a namespace or a workload, whichever is the
+// most specific field that is set.
+message ModeSetting {
+  string cluster = 1;
+  string namespace = 2;
+  Workload workload = 3;
+  Mode mode = 4;
+}
