@@ -132,7 +132,8 @@ func approvalReleases(t *testing.T) {
 	if err := os.WriteFile(f, []byte(admin(t)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("KUBEKNOCK_SERVER", "http://"+ip+":30080")
+	t.Setenv("KUBEKNOCK_SERVER", "https://"+ip+":30080")
+	t.Setenv("KUBEKNOCK_CA_FILE", caFile())
 	t.Setenv("KUBEKNOCK_TOKEN_FILE", f)
 	out, err := run(20*time.Second, "", root+"/bin/kubeknock", "approve", "-always", "-comment", "e2e", r.ID[:8])
 	if err != nil {

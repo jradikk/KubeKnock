@@ -15,7 +15,7 @@ up)
   for a in 2 3; do $N addr add 198.18.0.$a/24 dev eth0; $N -6 addr add fd6b:6e6f:2::$a/64 dev eth0 nodad; done
   $N route add default via 198.18.0.1; $N -6 route add default via fd6b:6e6f:2::1
   "$ROOT/hack/netguard.sh" cancel
-  sudo -b ip netns exec $NS "$ROOT/bin/tool" serve --tcp 8080,8443 --udp 8053 >"$LOG" 2>&1 </dev/null
+  sudo -b ip netns exec $NS "$ROOT/bin/tool" serve --tcp 8080,8443,8101,8103 --udp 8053 >"$LOG" 2>&1 </dev/null
   for _ in $(seq 20); do sudo ip netns pids $NS | grep -q . && break; sleep 0.2; done
   sudo ip netns pids $NS >"$PIDF"; log "external servers are up";;
 down)

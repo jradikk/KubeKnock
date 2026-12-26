@@ -21,11 +21,14 @@ const (
 	cluster      = "e2e"
 )
 
+// caFile has the root certificate of the API and of the identity provider.
+func caFile() string { return root + "/.state/" + profile + "/ca.crt" }
+
 // call uses the public API and returns the status code and the body.
 func call(t testing.TB, method, path string, body any, token string) (int, map[string]any) {
 	t.Helper()
 	ip := kubectl(t, "get", "node", "-o", "jsonpath={.items[0].status.addresses[0].address}")
-	args := []string{"-s", "-m", "15", "-w", "\n%{http_code}", "-X", method, "-H", "Content-Type: application/json"}
+	args := []string{"-s", "-m", "15", "--cacert", caFile(), "-w", "\n%{http_code}", "-X", method, "-H", "Content-Type: application/json"}
 	if token != "" {
 		args = append(args, "-H", "Authorization: Bearer "+token)
 	}
@@ -37,7 +40,7 @@ func call(t testing.TB, method, path string, body any, token string) (int, map[s
 		}
 		in, args = string(b), append(args, "-d", "@-")
 	}
-	out, err := run(20*time.Second, in, "curl", append(args, "http://"+ip+":30080/api/v1/"+path)...)
+	out, err := run(20*time.Second, in, "curl", append(args, "https://"+ip+":30080/api/v1/"+path)...)
 	if err != nil {
 		t.Fatal(method, path, err)
 	}
@@ -84,6 +87,11 @@ func TestServer(t *testing.T) {
 		{"Revoke", serverRevoke}, {"ServerDown", serverDown}, {"DatabaseDown", databaseDown}, {"ServerRestartKeepsCA", serverRestart},
 		{"Hold", func(t *testing.T) {
 			for _, s := range holdSteps {
+				t.Run(s.name, s.fn)
+			}
+		}},
+		{"Access", func(t *testing.T) {
+			for _, s := range accessSteps {
 				t.Run(s.name, s.fn)
 			}
 		}},

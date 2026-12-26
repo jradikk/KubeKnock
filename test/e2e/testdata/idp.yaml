@@ -1,0 +1,155 @@
+# The identity provider (Dex) and the webhook receiver of the end-to-end tests.
+# hack/deploy.sh fills in NODE_ADDRESS and makes the Secret "idp".
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dex
+  namespace: kubeknock-idp
+data:
+  config.yaml: |
+    issuer: https://NODE_ADDRESS:30556/dex
+    storage:
+      type: memory
+    web:
+      https: 0.0.0.0:5556
+      tlsCert: /etc/idp/tls.crt
+      tlsKey: /etc/idp/tls.key
+    oauth2:
+      skipApprovalScreen: true
+      grantTypes: [authorization_code, password]
+      # Lets a test get a token without a browser.
+      passwordConnector: local
+    enablePasswordDB: true
+    staticClients:
+      - id: kubeknock
+        name: KubeKnock
+        secretEnv: CLIENT_SECRET
+        redirectURIs: ["https://NODE_ADDRESS:30080/auth/callback"]
+      # Its tokens are valid, but not for this server.
+      - id: other
+        name: Another application
+        secretEnv: CLIENT_SECRET
+        redirectURIs: ["https://NODE_ADDRESS:1/"]
+    staticPasswords:
+      - {email: ada@example.com, username: ada, preferredUsername: ada, userID: u-ada, hashFromEnv: HASH, groups: [strict-approvers]}
+      - {email: vic@example.com, username: vic, preferredUsername: vic, userID: u-vic, hashFromEnv: HASH, groups: [readers]}
+      - {email: eve@example.com, username: eve, preferredUsername: eve, userID: u-eve, hashFromEnv: HASH, groups: [unknown]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dex
+  namespace: kubeknock-idp
+spec:
+  type: NodePort
+  selector:
+    app: dex
+  ports:
+    - name: https
+      port: 5556
+      nodePort: 30556
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dex
+  namespace: kubeknock-idp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dex
+  template:
+    metadata:
+      labels:
+        app: dex
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        fsGroup: 1001
+      containers:
+        - name: dex
+          image: ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
+          command: [dex, serve, /etc/dex/config.yaml]
+          env:
+            - name: CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: idp
+                  key: client
+            - name: HASH
+              valueFrom:
+                secretKeyRef:
+                  name: idp
+                  key: hash
+          ports:
+            - name: https
+              containerPort: 5556
+          readinessProbe:
+            httpGet:
+              path: /dex/.well-known/openid-configuration
+              port: https
+              scheme: HTTPS
+            periodSeconds: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/dex
+            - name: idp
+              mountPath: /etc/idp
+      volumes:
+        - name: config
+          configMap:
+            name: dex
+        - name: idp
+          secret:
+            secretName: idp
+            defaultMode: 0440
+            items:
+              - {key: tls.crt, path: tls.crt}
+              - {key: tls.key, path: tls.key}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hook
+  namespace: kubeknock-idp
+spec:
+  selector:
+    app: hook
+  ports:
+    - name: http
+      port: 8080
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: hook
+  namespace: kubeknock-idp
+  labels:
+    app: hook
+spec:
+  automountServiceAccountToken: false
+  terminationGracePeriodSeconds: 0
+  containers:
+    - name: tool
+      image: kubeknock-tool:dev
+      imagePullPolicy: Never
+      args: [hook]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]

@@ -5,7 +5,17 @@ image:
   pullPolicy: Never
 database:
   existingSecret: kubeknock-db
+oidc: # hack/deploy.sh adds the addresses
+  clientID: kubeknock
+  existingSecret: idp-client
+  caConfigMap: idp-ca
+  scopes: [profile, email, groups]
+webhooks:
+  - name: test
+    url: http://hook.kubeknock-idp.svc:8080/
+    existingSecret: hook
 api:
+  tlsSecret: api-tls
   service:
     type: NodePort
     nodePort: 30080

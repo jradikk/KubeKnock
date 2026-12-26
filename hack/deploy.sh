@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install the product into the test cluster: deploy.sh <profile> [files|server]
 #   files   only agents, with the rules in a ConfigMap
-#   server  PostgreSQL, the server, the controller and the agents. The rules come later
+#   server  PostgreSQL, an identity provider, the server, the controller and the agents. The rules come later
 source "$(dirname "$0")/lib.sh"
 PROFILE=${1:-}; require_profile "$PROFILE"; assert_owned "$PROFILE"
 KC="$(kubeconfig_for "$PROFILE")"
@@ -37,14 +37,35 @@ if ! $K -n kubeknock-db get secret postgres >/dev/null 2>&1; then
   $K -n kubeknock create secret generic kubeknock-db --from-literal=url="postgres://postgres:$pw@postgres.kubeknock-db.svc:5432/kubeknock?sslmode=disable" >/dev/null
 fi
 $K apply -f "$T/postgres.yaml" >/dev/null
-# 2. The server.
-$H upgrade --install kubeknock-server "$ROOT/charts/server" -n kubeknock --reset-values -f "$T/values-server.yaml" --wait --timeout 6m >/dev/null
-# 3. Register this cluster: the server accepts only tokens signed with these keys.
+# 2. An identity provider and a receiver for webhooks. Every key and password is made here.
 node="$($K get node -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}' | cut -d' ' -f1)"
+namespace kubeknock-idp
+if ! $K -n kubeknock-idp get secret idp >/dev/null 2>&1; then
+  d="$(mktemp -d)"; trap 'rm -r "$d"' EXIT
+  new="openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 30"
+  $new -subj "/CN=test root" -keyout "$d/ca.key" -out "$d/ca.crt" 2>/dev/null
+  $new -subj "/CN=test server" -CA "$d/ca.crt" -CAkey "$d/ca.key" -addext "subjectAltName=IP:$node" -addext "basicConstraints=critical,CA:FALSE" \
+    -keyout "$d/tls.key" -out "$d/tls.crt" 2>/dev/null
+  for f in client password hook; do head -c 32 /dev/urandom | base64 | tr -d '+/=\n' >"$d/$f"; done
+  "$ROOT/bin/tool" bcrypt <"$d/password" | tr -d '\n' >"$d/hash"
+  $K -n kubeknock create secret tls api-tls --cert "$d/tls.crt" --key "$d/tls.key" >/dev/null
+  $K -n kubeknock create configmap idp-ca --from-file=ca.crt="$d/ca.crt" >/dev/null
+  $K -n kubeknock create secret generic idp-client --from-file=clientSecret="$d/client" >/dev/null
+  $K -n kubeknock create secret generic hook --from-file=secret="$d/hook" >/dev/null
+  # The last one, because it shows that all exist.
+  $K -n kubeknock-idp create secret generic idp --from-file="$d/tls.crt" --from-file="$d/tls.key" --from-file="$d/client" --from-file="$d/password" --from-file="$d/hash" >/dev/null
+fi
+$K -n kubeknock get configmap idp-ca -o jsonpath='{.data.ca\.crt}' >"$STATE/$PROFILE/ca.crt"
+sed "s/NODE_ADDRESS/$node/g" "$T/idp.yaml" | $K apply -f - >/dev/null
+$K -n kubeknock-idp rollout status deployment/dex --timeout=180s >/dev/null
+# 3. The server.
+$H upgrade --install kubeknock-server "$ROOT/charts/server" -n kubeknock --reset-values -f "$T/values-server.yaml" \
+  --set "oidc.issuer=https://$node:30556/dex" --set "oidc.url=https://$node:30080" --wait --timeout 6m >/dev/null
+# 4. Register this cluster: the server accepts only tokens signed with these keys.
 $K get --raw /openid/v1/jwks | jq -Rs --arg iss "$($K get --raw /.well-known/openid-configuration | jq -r .issuer)" \
   '{cluster: {issuer: $iss, jwks: ., agentNamespace: "kubeknock", agentServiceAccount: "kubeknock-agent", controllerServiceAccount: "kubeknock-agent-controller"}, comment: "test"}' |
-  curl -fsS -m 20 -X PUT -H "Authorization: Bearer $(field kubeknock-server-admin token)" -H 'Content-Type: application/json' -d @- "http://$node:30080/api/v1/clusters/e2e" >/dev/null
-# 4. The agents and the controller, with the root certificate of the server.
+  curl -fsS -m 20 --cacert "$STATE/$PROFILE/ca.crt" -X PUT -H "Authorization: Bearer $(field kubeknock-server-admin token)" -H 'Content-Type: application/json' -d @- "https://$node:30080/api/v1/clusters/e2e" >/dev/null
+# 5. The agents and the controller, with the root certificate of the server.
 $H upgrade --install kubeknock-agent "$ROOT/charts/agent" -n kubeknock --reset-values -f "$T/values.yaml" \
   --set server.address=kubeknock-server-agents.kubeknock.svc:8443 --set-file server.caCert=<(field kubeknock-server-ca 'tls\.crt') --wait --timeout 4m >/dev/null
 log "server, controller and agents installed on $PROFILE"
