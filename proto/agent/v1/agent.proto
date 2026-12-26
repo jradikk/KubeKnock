@@ -82,7 +82,13 @@ message Update {
   repeated api.v1.Rule rules = 3;
   repeated string removed_rule_ids = 4;
   // All modes that apply to the agent's pods; always complete.
+  // All mode settings of the cluster; always complete. They are not limited to the
+  // agent's pods, so that a new pod is never permissive only because the server has
+  // not heard of it yet.
   repeated api.v1.ModeSetting modes = 5;
+  // The pods that the rules were selected for; always complete. In restrictive mode
+  // a pod that is missing here may still get more rules.
+  repeated string pod_uids = 6;
 }
 
 // InventoryService receives the pods and Services of a cluster from its controller.

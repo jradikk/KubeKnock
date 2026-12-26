@@ -517,7 +517,13 @@ type Update struct {
 	Rules          []*v1.Rule `protobuf:"bytes,3,rep,name=rules,proto3" json:"rules,omitempty"`
 	RemovedRuleIds []string   `protobuf:"bytes,4,rep,name=removed_rule_ids,json=removedRuleIds,proto3" json:"removed_rule_ids,omitempty"`
 	// All modes that apply to the agent's pods; always complete.
-	Modes         []*v1.ModeSetting `protobuf:"bytes,5,rep,name=modes,proto3" json:"modes,omitempty"`
+	// All mode settings of the cluster; always complete. They are not limited to the
+	// agent's pods, so that a new pod is never permissive only because the server has
+	// not heard of it yet.
+	Modes []*v1.ModeSetting `protobuf:"bytes,5,rep,name=modes,proto3" json:"modes,omitempty"`
+	// The pods that the rules were selected for; always complete. In restrictive mode
+	// a pod that is missing here may still get more rules.
+	PodUids       []string `protobuf:"bytes,6,rep,name=pod_uids,json=podUids,proto3" json:"pod_uids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -583,6 +589,13 @@ func (x *Update) GetRemovedRuleIds() []string {
 func (x *Update) GetModes() []*v1.ModeSetting {
 	if x != nil {
 		return x.Modes
+	}
+	return nil
+}
+
+func (x *Update) GetPodUids() []string {
+	if x != nil {
+		return x.PodUids
 	}
 	return nil
 }
@@ -922,13 +935,14 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\fnot_modified\x18\x01 \x01(\v2\x15.agent.v1.NotModifiedH\x00R\vnotModified\x12*\n" +
 	"\x06update\x18\x02 \x01(\v2\x10.agent.v1.UpdateH\x00R\x06updateB\t\n" +
 	"\amessage\"\r\n" +
-	"\vNotModified\"\xb1\x01\n" +
+	"\vNotModified\"\xcc\x01\n" +
 	"\x06Update\x12\x12\n" +
 	"\x04base\x18\x01 \x01(\tR\x04base\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\tR\brevision\x12\"\n" +
 	"\x05rules\x18\x03 \x03(\v2\f.api.v1.RuleR\x05rules\x12(\n" +
 	"\x10removed_rule_ids\x18\x04 \x03(\tR\x0eremovedRuleIds\x12)\n" +
-	"\x05modes\x18\x05 \x03(\v2\x13.api.v1.ModeSettingR\x05modes\"\xa4\x02\n" +
+	"\x05modes\x18\x05 \x03(\v2\x13.api.v1.ModeSettingR\x05modes\x12\x19\n" +
+	"\bpod_uids\x18\x06 \x03(\tR\apodUids\"\xa4\x02\n" +
 	"\rReportRequest\x12\x1a\n" +
 	"\bsequence\x18\x01 \x01(\x04R\bsequence\x12\x1a\n" +
 	"\bsnapshot\x18\x02 \x01(\bR\bsnapshot\x12!\n" +

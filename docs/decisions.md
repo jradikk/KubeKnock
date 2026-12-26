@@ -35,3 +35,27 @@ Choices made while building KubeKnock that the specification left open, and smal
 **15. OCSF 1.10.0 is pinned.** It has `action_id` 3, so the fallback in section 11 is not needed. An endpoint has one `hostname`, so the complete list of names goes into `observables`. A workload is written as `namespace/Kind/name` in the endpoint's `name`.
 
 **16. Only the name that the application asked for is mapped to an address**, not the CNAME targets behind it. Records that do not follow from the question are ignored.
+
+**17. `ct state invalid` TCP and UDP packets are dropped in restrictive mode.** They are neither new nor part of a checked flow, so the original ruleset let them pass. Only a raw socket sends them. A bypass test covers this.
+
+**18. Modes in rule files use a second kind, `ModeSetting`.** Section 6.4 has a format for rules only, but M1 needs modes before there is a server.
+
+**19. M1 accepts only `onUnmatched: deny`.** Holding needs the server and comes with M3. The agent refuses to start with `hold` instead of treating it as something else.
+
+**20. DNS over TCP is not read.** Names learned that way are unknown, so hostname rules do not match, which is the safe side.
+
+**21. The network namespace of a pod comes from its sandbox process**, which containerd reports. Any other process of the pod could have moved to a namespace of its own.
+
+**22. An agent restart is told apart from an uninstall by watching its own DaemonSet.** On a restart the rules stay. After the DaemonSet is deleted, the agent removes all rules, the CNI entry and its files.
+
+**23. A pod that cannot be looked up counts as unprotected.** During pod setup the agent does not guess the rules from the name alone. `cni.onAgentUnavailable` then decides, and an alert follows.
+
+**24. `detach --all` lasts until `attach`.** A running agent repairs removed rules, so without a marker on the node it would undo the break-glass command within 15 s.
+
+**25. The node agent reads pods and Services from its own cluster's API, not from the server.** Otherwise it could not identify new pods while the server is down, although section 8 requires enforcement to continue. Sidecars, which have no such access, will get their inventory from the server.
+
+**26. Agents receive all mode settings of their cluster**, and rules only for their own pods. A new pod is then never permissive just because the server has not heard of it yet. Mode settings hold no connection data.
+
+**27. The server keeps no session state.** An agent's revision is a hash over its rules, modes and pods, so any replica can continue where another one stopped.
+
+**28. Images of the test clusters are cached on disk** after the first download. An internet outage on 2026-12-26 broke a gate run that had passed three rounds.

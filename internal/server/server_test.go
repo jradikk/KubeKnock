@@ -1,0 +1,387 @@
+package server
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"net"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/status"
+
+	agentv1 "kubeknock/internal/gen/agent/v1"
+	apiv1 "kubeknock/internal/gen/api/v1"
+	"kubeknock/internal/identity"
+	"kubeknock/internal/link"
+	"kubeknock/internal/store"
+	"kubeknock/internal/store/pgtest"
+)
+
+var admin = store.Actor{Name: "admin", Source: "api"}
+
+type world struct {
+	t    *testing.T
+	st   *store.Store
+	key  *ecdsa.PrivateKey
+	addr string
+	ca   string // file
+	stop func()
+	run  func(addr string) // starts the server
+}
+
+func newWorld(t *testing.T) *world {
+	st, err := store.Open(t.Context(), pgtest.Start(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(st.Close)
+	w := &world{t: t, st: st, ca: filepath.Join(t.TempDir(), "ca.crt")}
+	if w.key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader); err != nil {
+		t.Fatal(err)
+	}
+	jwks, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: w.key.Public(), KeyID: "k"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{"c1", "c2"} { // c2 has the same keys but another issuer
+		if err := st.PutCluster(t.Context(), admin, &store.Cluster{Name: c, Issuer: "https://" + c, JWKS: jwks, AgentNamespace: "kk", AgentAccount: "agent", ControllerAccount: "controller"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, rkey, err := identity.NewRoot("r", 24*365*time.Hour, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, err := identity.NewCA("kk.test", root, rkey, nil, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(w.ca, ca.Bundle(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.run = func(addr string) {
+		l, err := net.Listen("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.addr = l.Addr().String()
+		ctx, cancel := context.WithCancel(context.Background())
+		acc := NewAccess(st, "kk.test")
+		if err := acc.Reload(ctx); err != nil {
+			t.Fatal(err)
+		}
+		state := NewState(st, acc)
+		done := make(chan struct{})
+		go func() { defer close(done); state.Run(ctx) }()
+		cert, err := ca.ServerCertificate([]string{"127.0.0.1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := grpc.NewServer(grpc.Creds(credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{*cert}, ClientAuth: tls.VerifyClientCertIfGiven, ClientCAs: ca.Roots()})))
+		agentv1.RegisterEnrollmentServiceServer(g, &Enrollment{Access: acc, CA: ca, Now: time.Now})
+		agentv1.RegisterAgentServiceServer(g, &Agents{Access: acc, State: state, Store: st, Now: time.Now})
+		agentv1.RegisterInventoryServiceServer(g, &Inventory{Access: acc, Store: st, Now: time.Now})
+		go func() { _ = g.Serve(l) }()
+		w.stop = sync.OnceFunc(func() { g.Stop(); cancel(); <-done })
+	}
+	w.run("127.0.0.1:0")
+	t.Cleanup(func() { w.stop() })
+	return w
+}
+
+func (w *world) creds(cluster, account, node string, role agentv1.Role) *link.Credentials {
+	w.t.Helper()
+	s, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: w.key}, (&jose.SignerOptions{}).WithHeader("kid", "k"))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	raw, err := jwt.Signed(s).Claims(map[string]any{"iss": "https://" + cluster, "aud": []string{Audience}, "exp": time.Now().Add(time.Hour).Unix(),
+		"kubernetes.io": map[string]any{"namespace": "kk", "serviceaccount": map[string]string{"name": account}, "pod": map[string]string{"name": "p", "uid": "u"}, "node": map[string]string{"name": node}}}).Serialize()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	f := filepath.Join(w.t.TempDir(), "token")
+	if err := os.WriteFile(f, []byte(raw+"\n"), 0o600); err != nil {
+		w.t.Fatal(err)
+	}
+	return link.NewCredentials(link.Config{Address: w.addr, CAFile: w.ca, TokenFile: f, Cluster: cluster, Role: role, Now: time.Now})
+}
+
+type agent struct {
+	*link.Syncer
+	snaps chan *link.Snapshot
+	conn  chan bool
+}
+
+func (w *world) agent(node, cache string) *agent {
+	a := &agent{snaps: make(chan *link.Snapshot, 100), conn: make(chan bool, 100)}
+	a.Syncer = &link.Syncer{Creds: w.creds("c1", "agent", node, agentv1.Role_ROLE_NODE_AGENT), Interval: 100 * time.Millisecond, CacheFile: cache,
+		Status: func() *agentv1.AgentStatus { return &agentv1.AgentStatus{Version: "test"} }, Apply: func(s *link.Snapshot) { a.snaps <- s }, Connected: func(b bool) { a.conn <- b }}
+	return a
+}
+
+func (a *agent) start(t *testing.T) (stop func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); a.Run(ctx) }()
+	stop = sync.OnceFunc(func() { cancel(); <-done })
+	t.Cleanup(stop)
+	return stop
+}
+
+// until waits for a snapshot with exactly these rules.
+func (a *agent) until(t *testing.T, names ...string) *link.Snapshot {
+	t.Helper()
+	var last *link.Snapshot
+	for end := time.After(5 * time.Second); ; {
+		select {
+		case last = <-a.snaps:
+			got := map[string]bool{}
+			for _, r := range last.Policy.Rules {
+				got[r.Name] = true
+			}
+			ok := len(got) == len(names)
+			for _, n := range names {
+				ok = ok && got[n]
+			}
+			if ok {
+				return last
+			}
+		case <-end:
+			t.Fatalf("never got the rules %v; last: %+v", names, last)
+		}
+	}
+}
+
+func (w *world) rule(name, cluster, ns string) *apiv1.Rule {
+	w.t.Helper()
+	r, err := w.st.CreateRule(w.t.Context(), admin, &apiv1.Rule{Name: name, Scope: &apiv1.Scope{Cluster: cluster, Namespace: ns}, Direction: 1, Action: 1, Peer: &apiv1.Peer{Kind: &apiv1.Peer_Any{Any: true}}})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return r
+}
+
+func (w *world) pods(l ...*agentv1.Pod) {
+	w.t.Helper()
+	if err := w.st.ApplyInventory(w.t.Context(), "c1", &store.Inventory{Pods: l}); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func TestAgentsGetOnlyTheirRules(t *testing.T) {
+	w := newWorld(t)
+	w.pods(&agentv1.Pod{Uid: "1", Namespace: "shop", Node: "n1"}, &agentv1.Pod{Uid: "2", Namespace: "bank", Node: "n2"})
+	shop := w.rule("shop", "c1", "shop")
+	w.rule("bank", "c1", "bank")
+	w.rule("other-cluster", "c2", "shop")
+	a, b := w.agent("n1", ""), w.agent("n2", "")
+	a.start(t)
+	b.start(t)
+	if s := a.until(t, "shop"); !s.Pods["1"] || len(s.Pods) != 1 {
+		t.Errorf("pods %v", s.Pods)
+	}
+	b.until(t, "bank")
+
+	// Changes are pushed, and do not wait for the next poll.
+	a.Interval, b.Interval = time.Hour, time.Hour
+	all := w.rule("all", "", "")
+	a.until(t, "shop", "all")
+	b.until(t, "bank", "all")
+	shop.Action = apiv1.Action_ACTION_DENY
+	if _, err := w.st.UpdateRule(t.Context(), admin, shop); err != nil {
+		t.Fatal(err)
+	}
+	for s := a.until(t, "shop", "all"); ; s = a.until(t, "shop", "all") {
+		denied := false
+		for _, r := range s.Policy.Rules {
+			denied = denied || r.Name == "shop" && r.Action == "deny"
+		}
+		if denied {
+			break
+		}
+	}
+	if err := w.st.DeleteRule(t.Context(), admin, all.Id, 1); err != nil {
+		t.Fatal(err)
+	}
+	a.until(t, "shop")
+	if err := w.st.SetMode(t.Context(), admin, &apiv1.ModeSetting{Cluster: "c1", Mode: apiv1.Mode_MODE_RESTRICTIVE}); err != nil {
+		t.Fatal(err)
+	}
+	if s := a.until(t, "shop"); len(s.Policy.Modes) != 1 {
+		t.Errorf("modes %+v", s.Policy.Modes)
+	}
+	// A pod moves to the node, and its rules follow.
+	w.pods(&agentv1.Pod{Uid: "3", Namespace: "bank", Node: "n1"})
+	a.until(t, "shop", "bank")
+}
+
+func TestServerOutage(t *testing.T) {
+	w := newWorld(t)
+	w.pods(&agentv1.Pod{Uid: "1", Namespace: "shop", Node: "n1"})
+	w.rule("one", "c1", "shop")
+	cache := filepath.Join(t.TempDir(), "state", "rules")
+	a := w.agent("n1", cache)
+	stop := a.start(t)
+	a.until(t, "one")
+	addr := w.addr
+	w.stop()
+	for up := range a.conn {
+		if !up {
+			break
+		}
+	}
+	w.rule("two", "c1", "shop")
+	w.run(addr)
+	a.until(t, "one", "two") // by itself, after the server is back
+	stop()
+	w.stop()
+
+	// A new agent process starts while the server is down.
+	if st, err := os.Stat(cache); err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatal(st, err)
+	}
+	b := w.agent("n1", cache)
+	if ok, err := b.LoadCache(); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	b.until(t, "one", "two")
+	if ok, err := w.agent("n1", cache+"-none").LoadCache(); ok || err != nil {
+		t.Error(ok, err)
+	}
+	if err := os.WriteFile(cache, []byte("garbage"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := w.agent("n1", cache).LoadCache(); ok || err == nil {
+		t.Error("a damaged cache was used")
+	}
+}
+
+func TestWhoMayConnect(t *testing.T) {
+	w := newWorld(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	// sync tries to read rules, report tries to write the inventory.
+	sync := func(c *grpc.ClientConn) error {
+		s, err := agentv1.NewAgentServiceClient(c).Sync(ctx)
+		if err != nil {
+			return err
+		}
+		_ = s.Send(&agentv1.SyncRequest{Message: &agentv1.SyncRequest_Poll{Poll: &agentv1.Poll{}}})
+		_, err = s.Recv()
+		return err
+	}
+	report := func(c *grpc.ClientConn, m ...*agentv1.ReportRequest) error {
+		s, err := agentv1.NewInventoryServiceClient(c).Report(ctx)
+		if err != nil {
+			return err
+		}
+		for _, x := range m {
+			_ = s.Send(x)
+		}
+		_, err = s.Recv()
+		return err
+	}
+	connect := func(c *link.Credentials) *grpc.ClientConn {
+		t.Helper()
+		conn, _, err := c.Connect(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		return conn
+	}
+	agentCreds := w.creds("c1", "agent", "n1", agentv1.Role_ROLE_NODE_AGENT)
+	ag, ctl := connect(agentCreds), connect(w.creds("c1", "controller", "n1", agentv1.Role_ROLE_CONTROLLER))
+	snap := &agentv1.ReportRequest{Sequence: 1, Snapshot: true, SnapshotEnd: true, Pods: []*agentv1.Pod{{Uid: "1", Node: "n1"}}}
+	if err := sync(ag); err != nil {
+		t.Error("agent: ", err)
+	}
+	if err := report(ctl, snap); err != nil {
+		t.Error("controller: ", err)
+	}
+	for name, err := range map[string]error{"agent as controller": report(ag, snap), "controller as agent": sync(ctl)} {
+		if status.Code(err) != codes.PermissionDenied {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := report(ctl, &agentv1.ReportRequest{Pods: snap.Pods}); status.Code(err) != codes.FailedPrecondition {
+		t.Errorf("a change without a snapshot: %v", err)
+	}
+	for name, c := range map[string]*link.Credentials{
+		"wrong account":        w.creds("c1", "app", "n1", agentv1.Role_ROLE_NODE_AGENT),
+		"unregistered cluster": w.creds("c3", "agent", "n1", agentv1.Role_ROLE_NODE_AGENT),
+		"no role":              w.creds("c1", "agent", "n1", agentv1.Role_ROLE_UNSPECIFIED),
+	} {
+		if _, _, err := c.Connect(ctx); status.Code(err) != codes.PermissionDenied {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// Without a certificate only enrolment is possible.
+	pem, _ := os.ReadFile(w.ca)
+	roots, err := identity.ParseCerts(pem)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := roots[0]
+	cp := tls.Config{MinVersion: tls.VersionTLS13, RootCAs: certPool(pool)}
+	bare, err := grpc.NewClient(w.addr, grpc.WithTransportCredentials(credentials.NewTLS(&cp)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bare.Close()
+	if err := sync(bare); status.Code(err) != codes.Unauthenticated {
+		t.Errorf("without a certificate: %v", err)
+	}
+
+	// A revoked certificate stops working, also on a stream that is already open.
+	a := w.agent("n1", "")
+	a.start(t)
+	a.until(t)
+	id := identity.ID{TrustDomain: "kk.test", Cluster: "c1", Kind: identity.NodeAgent, Node: "n1"}
+	if err := w.st.Revoke(ctx, admin, id); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.After(5 * time.Second); ; {
+		select {
+		case up := <-a.conn:
+			if up {
+				continue
+			}
+		case <-end:
+			t.Fatal("the open stream survived the revocation")
+		}
+		break
+	}
+	if err := sync(ag); status.Code(err) != codes.Unauthenticated {
+		t.Errorf("revoked: %v", err)
+	}
+	time.Sleep(time.Second) // certificates have a resolution of one second
+	agentCreds.Forget()     // the real agent enrols again with its token
+	if err := sync(connect(agentCreds)); err != nil {
+		t.Errorf("after enrolling again: %v", err)
+	}
+	if err := w.st.DeleteCluster(ctx, admin, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(5 * time.Second); status.Code(sync(connect(w.creds("c2", "agent", "n1", agentv1.Role_ROLE_NODE_AGENT)))) != codes.OK || status.Code(report(ctl, snap)) != codes.Unauthenticated; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("a deleted cluster can still connect, or another one cannot")
+		}
+	}
+}
+
+func certPool(c *x509.Certificate) *x509.CertPool { p := x509.NewCertPool(); p.AddCert(c); return p }

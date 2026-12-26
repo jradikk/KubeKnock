@@ -4,15 +4,16 @@ Last update: 2026-12-26
 
 | Milestone | State |
 |---|---|
-| M0 | Checks done, gate running. The owner accepted the 10 s inbound limit on ambient |
-| M1 | In progress. Done, with unit tests only: `internal/rules`, `internal/packet`, `internal/dnsmap`, `internal/ocsf`. To do: datapath, local rule file, agent, CNI plugin and installer, images, Helm chart, end-to-end suite |
-| M2 to M6 | Not started |
+| M0 | Checks done. The three-round gate was restarted after an outage outside the VM broke the first run; the results of that run are in `docs/m0/interrupted/` |
+| M1 | Code, chart and end-to-end suite are written. **Nothing of it has run on a cluster yet**; the datapath has only been compiled |
+| M2 | Started, with unit tests only: identities and CA, token checks, PostgreSQL store, rule sync, enrolment. To do: public API, controller, server command, agent integration, charts, end-to-end tests |
+| M3 to M6 | Not started |
 
 ## Next steps
 
-1. Wait for `spike/m0/gate.sh 3 flannel ambient cilium`, re-score every round with `spike/m0/verdict.py`, and add the results to `docs/m0-report.md`.
-2. Write the Talos script for manual checks.
-3. Start M1. `internal/nfq` and `internal/sockdiag` are meant for the product; `spike/` is not.
+1. When the M0 gate has finished: add the results to `docs/m0-report.md`, measure performance again on an idle VM, write the Talos script.
+2. Install Docker for image builds and k3d, then run the M1 suite on `flannel` and fix what it finds, before more work on M2.
+3. Implement the `multinode` profile and run the M1 gate.
 
 ## Things to know
 

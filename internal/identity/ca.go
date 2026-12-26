@@ -266,3 +266,6 @@ func ParseCerts(p []byte) (out []*x509.Certificate, err error) {
 	}
 	return out, nil
 }
+
+// IssuedAt returns when we signed the certificate. NotBefore is a little earlier.
+func IssuedAt(c *x509.Certificate) time.Time { return c.NotBefore.Add(skew) }
