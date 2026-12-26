@@ -14,8 +14,7 @@ import (
 // TestUpgrade installs the state of the previous milestone, upgrades to this version,
 // goes back and upgrades again. It runs last and starts with an empty database.
 func TestUpgrade(t *testing.T) {
-	sidecars = false
-	kubectl(t, "delete", "namespace", agentNS, "kubeknock-db", "kubeknock-idp", "--ignore-not-found", "--timeout=110s")
+	cleanSlate(t)
 	t.Setenv("FROM", "previous")
 	script(t, "deploy.sh", profile, "server")
 	t.Setenv("FROM", "")
@@ -59,7 +58,7 @@ func TestUpgrade(t *testing.T) {
 	step := func(name, wanted string, change func(t *testing.T)) {
 		t.Helper()
 		if !t.Run(name, func(t *testing.T) {
-			check := streams(t, 100*time.Second)
+			check := streams(t, 60*time.Second)
 			change(t)
 			connected()
 			version(wanted)

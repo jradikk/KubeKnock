@@ -301,3 +301,17 @@ func perNode(t testing.TB, name string) (out []float64) {
 	}
 	return out
 }
+
+// cleanSlate removes the product and its data, whatever an earlier test has left.
+func cleanSlate(t testing.TB) {
+	t.Helper()
+	for _, release := range []string{agentDS, "kubeknock-server"} {
+		if _, err := run(20*time.Second, "", "helm", "status", release, "-n", agentNS); err == nil {
+			if _, err := run(3*time.Minute, "", "helm", "uninstall", release, "-n", agentNS, "--wait"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	kubectl(t, "delete", "namespace", agentNS, "kubeknock-db", "kubeknock-idp", "--ignore-not-found", "--timeout=110s")
+	sidecars = false
+}

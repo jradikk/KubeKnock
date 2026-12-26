@@ -315,7 +315,9 @@ func serverDown(t *testing.T) {
 // serverPush2 proves that changes arrive, with a rule that it removes again.
 func serverPush2(t *testing.T, name string) {
 	t.Helper()
-	r := api(t, "POST", "rules", map[string]any{"rule": ruleFor("c-none", name, "198.18.0.0/24")})
+	rule := ruleFor("c-none", name, "198.18.0.0/24")
+	rule["ports"] = []any{map[string]any{"protocol": "PROTOCOL_TCP", "port": 8080}} // or it would answer open requests for other ports
+	r := api(t, "POST", "rules", map[string]any{"rule": rule})
 	allowed := func(want bool) func() bool {
 		return func() bool { return (dial(t, "strict/c-none", "tcp4", join(ext1v4, 8080))[0].Kind == "ok") == want }
 	}

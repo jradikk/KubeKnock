@@ -72,8 +72,7 @@ func sidecarsReady(t *testing.T) {
 
 func sidecarInstall(t *testing.T) {
 	// Start with an empty database: the tests before have left rules in it.
-	run(2*time.Minute, "", "kubectl", "delete", "namespace", "kubeknock-db", "--wait")
-	run(time.Minute, "", "kubectl", "-n", agentNS, "delete", "secret", "kubeknock-db")
+	cleanSlate(t)
 	script(t, "deploy.sh", profile, "sidecar")
 	rollout(t, "deploy/kubeknock-agent-controller")
 	if s := kubectl(t, "get", "daemonset", "-A", "-l", "app.kubernetes.io/instance="+agentDS, "-o", "name"); s != "" {

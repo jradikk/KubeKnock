@@ -22,7 +22,7 @@ func isConnected(t *testing.T, want string) func() bool {
 // either. The rule for that is inside the server's pod.
 func networkCut(t *testing.T) {
 	ip := kubectl(t, "-n", agentNS, "get", "pod", "-l", "app.kubernetes.io/name=kubeknock-server", "-o", "jsonpath={.items[0].status.podIP}")
-	check := streams(t, 90*time.Second)
+	check := streams(t, 60*time.Second)
 	script(t, "node.sh", "cut", ip, "8443")
 	joined := false
 	defer func() {
