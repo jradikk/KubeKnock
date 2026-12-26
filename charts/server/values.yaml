@@ -31,6 +31,26 @@ bootstrapAdmin:
   # A Secret with the key "token", of at least 32 characters. Empty: the chart
   # makes one, with the same restriction as above.
   existingSecret: ""
+  # Set this to false once an administrator can log in through OIDC.
+  enabled: true
+
+oidc:
+  # Address of the identity provider. Empty: only the bootstrap administrator can
+  # log in. Register https://<host of oidc.url>/auth/callback there.
+  issuer: ""
+  clientID: ""
+  # A Secret with the key "clientSecret". Empty for a public client.
+  existingSecret: ""
+  # A ConfigMap with the key "ca.crt", if the provider has a private root certificate.
+  caConfigMap: ""
+  # Where people open the UI, for example https://kubeknock.example.com. It must be
+  # HTTPS, because the browser keeps the login in a cookie.
+  url: ""
+  scopes: [profile, email]
+  usernameClaim: preferred_username
+  groupsClaim: groups
+  # Further clients of the provider whose tokens the API accepts.
+  audiences: []
 
 agents:
   # Further DNS names or addresses under which agents reach this server from other

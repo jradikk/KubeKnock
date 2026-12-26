@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"flag"
 	"fmt"
@@ -117,20 +118,53 @@ func ownCertificate(ca *identity.CA, names []string) func(*tls.ClientHelloInfo) 
 	}
 }
 
+// logins returns the ways to log in, and the pages that they need.
+func logins(c *config.Server, st *store.Store) (auth server.Authenticators, routes []func(*http.ServeMux), err error) {
+	if f := c.BootstrapAdmin.TokenFile; f != "" {
+		token, err := secret(f)
+		if err != nil {
+			return nil, nil, err
+		}
+		b, err := server.NewBootstrapAdmin(token)
+		if err != nil {
+			return nil, nil, err
+		}
+		auth = append(auth, b)
+	}
+	o := c.OIDC
+	if o.Issuer == "" {
+		return auth, nil, nil
+	}
+	oc := server.OIDCConfig{Issuer: o.Issuer, ClientID: o.ClientID, Audiences: o.Audiences, Scopes: o.Scopes, UsernameClaim: o.UsernameClaim, GroupsClaim: o.GroupsClaim, URL: o.URL}
+	if o.ClientSecretFile != "" {
+		if oc.ClientSecret, err = secret(o.ClientSecretFile); err != nil {
+			return nil, nil, err
+		}
+	}
+	if o.CAFile != "" {
+		pem, err := os.ReadFile(o.CAFile)
+		if err != nil {
+			return nil, nil, err
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pem) {
+			return nil, nil, fmt.Errorf("%s has no certificate", o.CAFile)
+		}
+		oc.Client = &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}}
+	}
+	x, err := server.NewOIDC(oc, st.GrantsFor)
+	if err != nil {
+		return nil, nil, err
+	}
+	return append(auth, x), []func(*http.ServeMux){x.Routes}, nil
+}
+
 func run(ctx context.Context, path string) error {
 	c, err := config.LoadServer(path)
 	if err != nil {
 		return err
 	}
 	url, err := secret(c.Database.URLFile)
-	if err != nil {
-		return err
-	}
-	token, err := secret(c.BootstrapAdmin.TokenFile)
-	if err != nil {
-		return err
-	}
-	auth, err := server.NewBootstrapAdmin(token)
 	if err != nil {
 		return err
 	}
@@ -162,7 +196,11 @@ func run(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	h, err := server.NewHandler(ctx, &server.API{Store: st}, auth, st.Ping)
+	auth, routes, err := logins(c, st)
+	if err != nil {
+		return err
+	}
+	h, err := server.NewHandler(ctx, &server.API{Store: st}, auth, st.Ping, routes...)
 	if err != nil {
 		return err
 	}

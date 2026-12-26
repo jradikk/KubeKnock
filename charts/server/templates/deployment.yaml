@@ -12,7 +12,7 @@ spec:
     metadata:
       labels: {{- include "server.labels" . | nindent 8 }}
       annotations:
-        checksum/config: {{ list .Values.trustDomain .Values.agents.names .Values.api.tlsSecret .Values.metrics | toJson | sha256sum }}
+        checksum/config: {{ list .Values.trustDomain .Values.agents.names .Values.api.tlsSecret .Values.metrics .Values.oidc .Values.bootstrapAdmin | toJson | sha256sum }}
     spec:
       # The server never talks to the Kubernetes API.
       automountServiceAccountToken: false
@@ -82,7 +82,15 @@ spec:
             - {name: config, mountPath: /etc/server, readOnly: true}
             - {name: database, mountPath: /etc/database, readOnly: true}
             - {name: ca, mountPath: /etc/ca, readOnly: true}
+            {{- if .Values.bootstrapAdmin.enabled }}
             - {name: admin, mountPath: /etc/admin, readOnly: true}
+            {{- end }}
+            {{- if and .Values.oidc.issuer .Values.oidc.existingSecret }}
+            - {name: oidc, mountPath: /etc/oidc, readOnly: true}
+            {{- end }}
+            {{- if and .Values.oidc.issuer .Values.oidc.caConfigMap }}
+            - {name: oidc-ca, mountPath: /etc/oidc-ca, readOnly: true}
+            {{- end }}
             {{- if .Values.api.tlsSecret }}
             - {name: api, mountPath: /etc/api, readOnly: true}
             {{- end }}
@@ -98,10 +106,23 @@ spec:
           secret:
             secretName: {{ include "server.caSecret" . }}
             defaultMode: 0440
+        {{- if .Values.bootstrapAdmin.enabled }}
         - name: admin
           secret:
             secretName: {{ include "server.adminSecret" . }}
             defaultMode: 0440
+        {{- end }}
+        {{- if and .Values.oidc.issuer .Values.oidc.existingSecret }}
+        - name: oidc
+          secret:
+            secretName: {{ .Values.oidc.existingSecret }}
+            defaultMode: 0440
+        {{- end }}
+        {{- if and .Values.oidc.issuer .Values.oidc.caConfigMap }}
+        - name: oidc-ca
+          configMap:
+            name: {{ .Values.oidc.caConfigMap }}
+        {{- end }}
         {{- if .Values.api.tlsSecret }}
         - name: api
           secret:

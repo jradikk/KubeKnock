@@ -71,3 +71,11 @@ Choices made while building KubeKnock that the specification left open, and smal
 **33. "Both sides" works for Services with one port per protocol.** With several ports it is not known which port of the pods belongs to which, so the server refuses instead of guessing. The other side then gets its own request.
 
 **34. The first administrator logs in with a token from a Secret.** Roles and OIDC come with M4.
+
+**35. The browser keeps the ID token itself, in a cookie that scripts cannot read.** Replicas then need no shared sessions. A login lasts as long as the provider's ID token. Changes made with the cookie need the header `X-Requested-With`, which other sites cannot set.
+
+**36. The API accepts ID tokens of the identity provider as bearer tokens**, for the UI's own client and for the clients in `oidc.audiences`. Integrations therefore act with the rights of their user.
+
+**37. Access is denied by default.** A user who can log in but has no grant sees nothing. Grants are for a user or a group, and for everything, one cluster or one namespace.
+
+**38. The bootstrap administrator can be switched off** with `bootstrapAdmin.enabled=false`. Nobody from the identity provider can use its name.

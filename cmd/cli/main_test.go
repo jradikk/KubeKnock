@@ -55,6 +55,17 @@ func TestClient(t *testing.T) {
 	if !strings.HasPrefix(last(), "POST /api/v1/requests/aaaa1111-0000-0000-0000-000000000000/decide ") || !strings.Contains(last(), `"period":"7200s"`) || !strings.Contains(last(), "ACTION_ALLOW") {
 		t.Error(last())
 	}
+	if _, err = do("grant", "-role", "approver", "-group", "ops", "-cluster", "c", "-namespace", "shop"); err != nil || last() != `PUT /api/v1/grants {"grant":{"group":"ops","cluster":"c","namespace":"shop","role":"ROLE_APPROVER"}}` {
+		t.Error(last(), err)
+	}
+	if _, err = do("revoke", "-user", "ann"); err != nil || last() != `PUT /api/v1/grants {"grant":{"user":"ann"},"remove":true}` {
+		t.Error(last(), err)
+	}
+	for _, bad := range [][]string{{"grant", "-role", "approver"}, {"grant", "-role", "boss", "-user", "ann"}, {"grant", "-user", "ann"}, {"revoke", "-user", "a", "-group", "b"}} {
+		if _, err = do(bad...); err == nil || len(got) != 0 {
+			t.Errorf("%v: %v %v", bad, err, got)
+		}
+	}
 	if _, err = do("deny", "-always", "bbbb1111-0000-0000-0000-000000000000"); err != nil || !strings.Contains(last(), "ACTION_DENY") || !strings.Contains(last(), `"always":true`) {
 		t.Error(last(), err)
 	}

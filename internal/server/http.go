@@ -55,7 +55,7 @@ func (b *BootstrapAdmin) Authenticate(_ context.Context, token string) (*access.
 
 // NewHandler serves the public API. Every path below /api/ needs a login, except
 // the OpenAPI document. ready reports whether the server can work.
-func NewHandler(ctx context.Context, a *API, auth Authenticator, ready func(context.Context) error) (http.Handler, error) {
+func NewHandler(ctx context.Context, a *API, auth Authenticator, ready func(context.Context) error, more ...func(*http.ServeMux)) (http.Handler, error) {
 	gw := runtime.NewServeMux()
 	if err := errors.Join(apiv1.RegisterRuleServiceHandlerServer(ctx, gw, a), apiv1.RegisterClusterServiceHandlerServer(ctx, gw, a), apiv1.RegisterAuditServiceHandlerServer(ctx, gw, a), apiv1.RegisterApprovalServiceHandlerServer(ctx, gw, a), apiv1.RegisterAccessServiceHandlerServer(ctx, gw, a)); err != nil {
 		return nil, err
@@ -72,6 +72,9 @@ func NewHandler(ctx context.Context, a *API, auth Authenticator, ready func(cont
 		_, _ = w.Write(api.OpenAPI)
 	})
 	m.Handle("/api/", login(auth, gw))
+	for _, add := range more {
+		add(m)
+	}
 	return headers(m), nil
 }
 
@@ -89,6 +92,17 @@ func headers(next http.Handler) http.Handler {
 func login(auth Authenticator, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if c, err := r.Cookie(sessionCookie); !ok && err == nil {
+			// The browser adds the cookie by itself, also to requests that another site
+			// caused. Those can neither set this header nor read the answer.
+			if r.Method != http.MethodGet && r.Header.Get(csrfHeader) == "" {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"code":7,"message":"the header ` + csrfHeader + ` is missing"}`))
+				return
+			}
+			t, ok = c.Value, true
+		}
 		var p *access.Principal
 		if ok {
 			p, _ = auth.Authenticate(r.Context(), t)

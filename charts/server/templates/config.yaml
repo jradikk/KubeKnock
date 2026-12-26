@@ -30,7 +30,29 @@ data:
       certFile: /etc/api/tls.crt
       keyFile: /etc/api/tls.key
       {{- end }}
+    {{- if .Values.bootstrapAdmin.enabled }}
     bootstrapAdmin:
       tokenFile: /etc/admin/token
+    {{- end }}
+    {{- with .Values.oidc }}
+    {{- if .issuer }}
+    oidc:
+      issuer: {{ .issuer | quote }}
+      clientID: {{ required "oidc.clientID is required with oidc.issuer" .clientID | quote }}
+      {{- if .existingSecret }}
+      clientSecretFile: /etc/oidc/clientSecret
+      {{- end }}
+      {{- if .caConfigMap }}
+      caFile: /etc/oidc-ca/ca.crt
+      {{- end }}
+      url: {{ required "oidc.url is required with oidc.issuer" .url | quote }}
+      scopes: {{ toJson .scopes }}
+      usernameClaim: {{ .usernameClaim | quote }}
+      groupsClaim: {{ .groupsClaim | quote }}
+      audiences: {{ toJson .audiences }}
+    {{- else if not $.Values.bootstrapAdmin.enabled }}
+    {{- fail "nobody could log in: set oidc.issuer or bootstrapAdmin.enabled" }}
+    {{- end }}
+    {{- end }}
     metrics:
       address: ":{{ .Values.metrics.port }}"

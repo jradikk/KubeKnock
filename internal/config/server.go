@@ -34,9 +34,21 @@ type Server struct {
 		CertFile string `json:"certFile"`
 		KeyFile  string `json:"keyFile"`
 	} `json:"api"`
+	// BootstrapAdmin is optional once single sign-on works.
 	BootstrapAdmin struct {
 		TokenFile string `json:"tokenFile"`
 	} `json:"bootstrapAdmin"`
+	OIDC struct {
+		Issuer           string   `json:"issuer"`
+		ClientID         string   `json:"clientID"`
+		ClientSecretFile string   `json:"clientSecretFile"` // empty for a public client
+		CAFile           string   `json:"caFile"`
+		Audiences        []string `json:"audiences"`
+		Scopes           []string `json:"scopes"`
+		UsernameClaim    string   `json:"usernameClaim"`
+		GroupsClaim      string   `json:"groupsClaim"`
+		URL              string   `json:"url"` // of the UI
+	} `json:"oidc"`
 	Metrics struct {
 		Address string `json:"address"`
 	} `json:"metrics"`
@@ -58,6 +70,7 @@ func LoadServer(path string) (*Server, error) {
 func parseServer(b []byte) (*Server, error) {
 	c := &Server{}
 	c.Agents.Address, c.API.Address, c.Metrics.Address = ":8443", ":8080", ":9465"
+	c.OIDC.Scopes, c.OIDC.UsernameClaim, c.OIDC.GroupsClaim = []string{"profile", "email"}, "preferred_username", "groups"
 	if err := yaml.UnmarshalStrict(b, c); err != nil {
 		return nil, err
 	}
@@ -65,13 +78,19 @@ func parseServer(b []byte) (*Server, error) {
 	if c.APIVersion != product.APIVersion || c.Kind != "ServerConfig" {
 		errs = append(errs, fmt.Errorf("expected apiVersion %s and kind ServerConfig", product.APIVersion))
 	}
-	for name, v := range map[string]string{"trustDomain": c.TrustDomain, "database.urlFile": c.Database.URLFile, "ca.certFile": c.CA.CertFile, "ca.keyFile": c.CA.KeyFile, "bootstrapAdmin.tokenFile": c.BootstrapAdmin.TokenFile} {
+	for name, v := range map[string]string{"trustDomain": c.TrustDomain, "database.urlFile": c.Database.URLFile, "ca.certFile": c.CA.CertFile, "ca.keyFile": c.CA.KeyFile} {
 		if v == "" {
 			errs = append(errs, fmt.Errorf("%s is required", name))
 		}
 	}
 	if len(c.Agents.Names) == 0 {
 		errs = append(errs, errors.New("agents.names needs at least one DNS name or address"))
+	}
+	if c.OIDC.Issuer == "" && c.BootstrapAdmin.TokenFile == "" {
+		errs = append(errs, errors.New("nobody could log in: set oidc.issuer or bootstrapAdmin.tokenFile"))
+	}
+	if o := c.OIDC; o.Issuer != "" && (o.ClientID == "" || o.URL == "") {
+		errs = append(errs, errors.New("oidc.clientID and oidc.url are required with oidc.issuer"))
 	}
 	if (c.API.CertFile == "") != (c.API.KeyFile == "") {
 		errs = append(errs, errors.New("api.certFile and api.keyFile belong together"))

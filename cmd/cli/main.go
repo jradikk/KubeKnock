@@ -39,6 +39,10 @@ const usage = `usage: %[1]s <command> [flags]
   clusters
   register -name C -issuer URL -jwks FILE [-namespace N] [-agent SA] [-controller SA]
   agents   -cluster C
+  whoami
+  grants
+  grant    -role viewer|approver|editor|admin (-user U | -group G) [-cluster C [-namespace N]]
+  revoke   (-user U | -group G) [-cluster C [-namespace N]]
   version
 
 Settings come from the environment:
@@ -58,7 +62,9 @@ func env(name string) string { return os.Getenv(strings.ToUpper(product.Slug()) 
 func newClient(out io.Writer) (*client, error) {
 	c := &client{base: strings.TrimSuffix(env("SERVER"), "/"), token: env("TOKEN"), out: out, http: &http.Client{Timeout: 30 * time.Second,
 		// A redirect could take the token to another server.
-		CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("the server redirects; use its final address") }}}
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return errors.New("the server redirects; use its final address")
+		}}}
 	if u, err := url.Parse(c.base); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
 		return nil, fmt.Errorf("set %s_SERVER to the address of the API, for example https://kubeknock.example.com", strings.ToUpper(product.Slug()))
 	}
@@ -144,6 +150,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, out io.Writer) err
 		always, both, dry                  bool
 		period                             time.Duration
 		cname, issuer, jwks, ns, agent, cs string
+		role, user, group                  string
 	)
 	add := func(names ...string) {
 		for _, n := range names {
@@ -183,7 +190,15 @@ func run(ctx context.Context, args []string, stdin io.Reader, out io.Writer) err
 		fs.StringVar(&ns, "namespace", product.Slug(), "namespace of the agents")
 		fs.StringVar(&agent, "agent", product.Slug()+"-agent", "ServiceAccount of the agents")
 		fs.StringVar(&cs, "controller", product.Slug()+"-agent-controller", "ServiceAccount of the controller")
-	case "clusters":
+	case "grant", "revoke":
+		add("cluster", "comment")
+		fs.StringVar(&user, "user", "", "name of the user")
+		fs.StringVar(&group, "group", "", "name of the group")
+		fs.StringVar(&ns, "namespace", "", "only this namespace of the cluster")
+		if name == "grant" {
+			fs.StringVar(&role, "role", "", "viewer, approver, editor or admin")
+		}
+	case "clusters", "whoami", "grants":
 	case "version":
 		fmt.Fprintln(out, product.Name, product.Version)
 		return nil
@@ -260,6 +275,35 @@ func run(ctx context.Context, args []string, stdin io.Reader, out io.Writer) err
 				row(a.Identity, a.Version, a.PodsProtected, a.PodsFailed, ago(a.LastSeen.AsTime()))
 			}
 		})
+	case "whoami":
+		r := &apiv1.WhoAmIResponse{}
+		if err := c.call(ctx, "GET", "whoami", nil, nil, r); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, clean(r.Name))
+		return c.grants(r.Grants)
+	case "grants":
+		r := &apiv1.ListGrantsResponse{}
+		if err := c.call(ctx, "GET", "grants", nil, nil, r); err != nil {
+			return err
+		}
+		return c.grants(r.Grants)
+	case "grant", "revoke":
+		if (user == "") == (group == "") {
+			return errors.New("set either -user or -group")
+		}
+		g := &apiv1.Grant{User: user, Group: group, Cluster: cluster, Namespace: ns}
+		if name == "grant" {
+			v, ok := apiv1.Role_value["ROLE_"+strings.ToUpper(role)]
+			if !ok || v == 0 {
+				return errors.New("-role must be viewer, approver, editor or admin")
+			}
+			g.Role = apiv1.Role(v)
+		}
+		if err := c.call(ctx, "PUT", "grants", nil, &apiv1.PutGrantRequest{Grant: g, Comment: comment, Remove: name == "revoke"}, &apiv1.PutGrantResponse{}); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "done")
 	case "register":
 		if cname == "" || issuer == "" || jwks == "" {
 			return errors.New("-name, -issuer and -jwks are required")
@@ -275,6 +319,26 @@ func run(ctx context.Context, args []string, stdin io.Reader, out io.Writer) err
 		fmt.Fprintln(out, "registered", cname)
 	}
 	return nil
+}
+
+func (c *client) grants(gs []*apiv1.Grant) error {
+	all := func(s string) string {
+		if s == "" {
+			return "all"
+		}
+		return s
+	}
+	return c.table("WHO\tROLE\tCLUSTER\tNAMESPACE", func(row func(...any)) {
+		for _, g := range gs {
+			who := "you"
+			if g.User != "" {
+				who = "user " + g.User
+			} else if g.Group != "" {
+				who = "group " + g.Group
+			}
+			row(who, lower(g.Role, "ROLE_"), all(g.Cluster), all(g.Namespace))
+		}
+	})
 }
 
 func (c *client) table(head string, fill func(row func(...any))) error {
