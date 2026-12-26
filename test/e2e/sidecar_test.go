@@ -311,10 +311,7 @@ func sidecarNamespace(t *testing.T) {
 	helm(t, "agentMode.default=daemonset", "agentMode.namespaces.strict=sidecar", "defaults.onUnmatched=deny")
 	rollout(t, "deploy/kubeknock-agent-controller")
 	rollout(t, "daemonset/"+agentDS)
-	kubectl(t, "-n", "gated", "delete", "pod", "--all")
-	b, _ := os.ReadFile("testdata/workloads.yaml")
-	apply(t, string(b))
-	kubectl(t, "-n", "gated", "wait", "pod", "--all", "--for=condition=Ready", "--timeout=110s")
+	recreate(t) // the pods of "strict" too, because their sidecars still have the old settings
 	if s := kubectl(t, "-n", "gated", "get", "pod", "-o", "jsonpath={.items[*].spec.initContainers[*].name}"); s != "" {
 		t.Error("a sidecar in a namespace of the DaemonSet: ", s)
 	}

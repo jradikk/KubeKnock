@@ -33,7 +33,7 @@ func agentDown(t *testing.T) {
 	t.Helper()
 	helm(t, `nodeSelector.kubernetes\.io/os=none`)
 	eventually(t, time.Minute, "agent is gone", func() bool {
-		return kubectl(t, "-n", agentNS, "get", "pod", "-o", "name") == ""
+		return kubectl(t, "-n", agentNS, "get", "pod", "-l", "app.kubernetes.io/name="+agentDS, "-o", "name") == ""
 	})
 }
 
