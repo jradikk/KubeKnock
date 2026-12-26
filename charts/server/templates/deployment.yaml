@@ -12,7 +12,7 @@ spec:
     metadata:
       labels: {{- include "server.labels" . | nindent 8 }}
       annotations:
-        checksum/config: {{ list .Values.trustDomain .Values.agents.names .Values.api.tlsSecret .Values.metrics .Values.oidc .Values.bootstrapAdmin .Values.webhooks | toJson | sha256sum }}
+        checksum/config: {{ list .Values.trustDomain .Values.agents.names .Values.api.tlsSecret .Values.metrics .Values.oidc .Values.bootstrapAdmin .Values.webhooks .Values.ui | toJson | sha256sum }}
     spec:
       # The server never talks to the Kubernetes API.
       automountServiceAccountToken: false

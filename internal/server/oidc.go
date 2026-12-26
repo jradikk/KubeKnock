@@ -180,14 +180,6 @@ func (o *OIDC) Routes(m *http.ServeMux) {
 		http.SetCookie(w, cookie(sessionCookie, token, until))
 		http.Redirect(w, r, to, http.StatusFound)
 	})
-	m.HandleFunc("POST /auth/logout", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get(csrfHeader) == "" {
-			http.Error(w, "missing header", http.StatusForbidden)
-			return
-		}
-		http.SetCookie(w, cookie(sessionCookie, "", time.Time{}))
-		w.WriteHeader(http.StatusNoContent)
-	})
 }
 
 func (o *OIDC) callback(r *http.Request) (to, token string, until time.Time, err error) {

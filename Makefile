@@ -5,7 +5,7 @@ export PATH := $(CURDIR)/.tools/bin:$(CURDIR)/.tools/go/bin:$(PATH)
 
 VERSION ?= dev
 
-.PHONY: help setup-host tools check-host cluster-up cluster-down test lint generate images deploy e2e spike
+.PHONY: help setup-host tools check-host cluster-up cluster-down test lint generate ui images deploy e2e spike
 help: ## List the targets
 	@grep -hE '^[a-z0-9-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/' | expand -t 18
 setup-host: ## Install OS packages and add swap
@@ -29,6 +29,8 @@ lint: tools ## Check scripts, chart and test code
 	go vet -tags e2e ./test/e2e
 generate: tools ## Regenerate the code from proto/
 	@hack/generate.sh
+ui: ## Build the web interface, which the server embeds
+	@cd ui && npm ci --ignore-scripts --no-audit --no-fund && npm run build
 images: tools ## Build the images for arm64 and amd64 into .state/images
 	@VERSION=$(VERSION) hack/images.sh
 deploy: images ## Build the images and install the product into the cluster for PROFILE

@@ -32,6 +32,7 @@ import (
 	"kubeknock/internal/product"
 	"kubeknock/internal/server"
 	"kubeknock/internal/store"
+	"kubeknock/internal/ui"
 )
 
 const (
@@ -121,6 +122,7 @@ func ownCertificate(ca *identity.CA, names []string) func(*tls.ClientHelloInfo) 
 
 // logins returns the ways to log in, and the pages that they need.
 func logins(c *config.Server, st *store.Store) (auth server.Authenticators, routes []func(*http.ServeMux), err error) {
+	var bootstrap *server.BootstrapAdmin
 	if f := c.BootstrapAdmin.TokenFile; f != "" {
 		token, err := secret(f)
 		if err != nil {
@@ -130,11 +132,11 @@ func logins(c *config.Server, st *store.Store) (auth server.Authenticators, rout
 		if err != nil {
 			return nil, nil, err
 		}
-		auth = append(auth, b)
+		auth, bootstrap = append(auth, b), b
 	}
 	o := c.OIDC
 	if o.Issuer == "" {
-		return auth, nil, nil
+		return auth, []func(*http.ServeMux){server.LoginRoutes(false, bootstrap)}, nil
 	}
 	oc := server.OIDCConfig{Issuer: o.Issuer, ClientID: o.ClientID, Audiences: o.Audiences, Scopes: o.Scopes, UsernameClaim: o.UsernameClaim, GroupsClaim: o.GroupsClaim, URL: o.URL}
 	if o.ClientSecretFile != "" {
@@ -157,7 +159,7 @@ func logins(c *config.Server, st *store.Store) (auth server.Authenticators, rout
 	if err != nil {
 		return nil, nil, err
 	}
-	return append(auth, x), []func(*http.ServeMux){x.Routes}, nil
+	return append(auth, x), []func(*http.ServeMux){x.Routes, server.LoginRoutes(true, bootstrap)}, nil
 }
 
 func webhooks(c *config.Server, st *store.Store) (*server.Webhooks, error) {
@@ -221,6 +223,9 @@ func run(ctx context.Context, path string) error {
 	auth, routes, err := logins(c, st)
 	if err != nil {
 		return err
+	}
+	if c.UI.Enabled {
+		routes = append(routes, ui.Routes)
 	}
 	h, err := server.NewHandler(ctx, &server.API{Store: st}, auth, st.Ping, routes...)
 	if err != nil {

@@ -7,6 +7,7 @@ cd "$ROOT" || exit 1
 sudo systemctl is-active -q docker || trap '"$ROOT/hack/docker.sh" down' EXIT
 "$ROOT/hack/docker.sh" up
 export CGO_ENABLED=0 GOFLAGS=-p=2
+make ui
 mkdir -p "$STATE/images"
 for arch in arm64 amd64; do
   mkdir -p "bin/linux-$arch"

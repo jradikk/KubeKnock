@@ -35,6 +35,10 @@ type Server struct {
 		CertFile string `json:"certFile"`
 		KeyFile  string `json:"keyFile"`
 	} `json:"api"`
+	// UI is on by default. The API is the same without it.
+	UI struct {
+		Enabled bool `json:"enabled"`
+	} `json:"ui"`
 	// BootstrapAdmin is optional once single sign-on works.
 	BootstrapAdmin struct {
 		TokenFile string `json:"tokenFile"`
@@ -80,6 +84,7 @@ func LoadServer(path string) (*Server, error) {
 func parseServer(b []byte) (*Server, error) {
 	c := &Server{}
 	c.Agents.Address, c.API.Address, c.Metrics.Address = ":8443", ":8080", ":9465"
+	c.UI.Enabled = true
 	c.OIDC.Scopes, c.OIDC.UsernameClaim, c.OIDC.GroupsClaim = []string{"profile", "email"}, "preferred_username", "groups"
 	if err := yaml.UnmarshalStrict(b, c); err != nil {
 		return nil, err

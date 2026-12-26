@@ -62,5 +62,7 @@ data:
         secretFile: /etc/webhooks/{{ .name }}/secret
       {{- end }}
     {{- end }}
+    ui:
+      enabled: {{ .Values.ui.enabled }}
     metrics:
       address: ":{{ .Values.metrics.port }}"

@@ -27,6 +27,10 @@ ca:
   # because every rendering would make a new one.
   existingSecret: ""
 
+ui:
+  # The API is the same without the UI.
+  enabled: true
+
 bootstrapAdmin:
   # A Secret with the key "token", of at least 32 characters. Empty: the chart
   # makes one, with the same restriction as above.

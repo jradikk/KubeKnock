@@ -102,7 +102,7 @@ func TestOIDC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if h, err = NewHandler(t.Context(), &API{}, Authenticators{&BootstrapAdmin{}, o}, func(context.Context) error { return nil }, o.Routes); err != nil {
+	if h, err = NewHandler(t.Context(), &API{}, Authenticators{&BootstrapAdmin{}, o}, func(context.Context) error { return nil }, o.Routes, LoginRoutes(true, &BootstrapAdmin{})); err != nil {
 		t.Fatal(err)
 	}
 
@@ -208,6 +208,12 @@ func TestOIDC(t *testing.T) {
 	}
 	if r, _ := step(b, "GET", ui.URL+"/api/v1/whoami"); r.StatusCode != 401 {
 		t.Error("still logged in: ", r.Status)
+	}
+	// The administrator's token never becomes a session if it is wrong.
+	for _, head := range [][]string{nil, {csrfHeader}} {
+		if r, _ := step(b, "POST", ui.URL+"/auth/token", head...); r.StatusCode < 400 || len(r.Cookies()) != 0 {
+			t.Error("logged in with an empty token: ", r.Status)
+		}
 	}
 	for in, want := range map[string]string{"/rules?a=b": "/rules?a=b", "//evil.example": "/", "https://evil.example": "/", "/\\evil.example": "/", "": "/", "javascript:x": "/", "/\t/evil.example": "/"} {
 		if got := localPath(in); got != want {
