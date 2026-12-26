@@ -123,3 +123,6 @@ Choices made while building KubeKnock that the specification left open, and smal
 **59. The path of a program is believed only if the process still runs the file that the kernel saw** when the connection was opened. Otherwise a process could connect and then start an allowed program while its packet waits. If anything does not fit, the program counts as unknown and rules that name one do not match, also rules that deny. So use allow rules with programs, not deny rules.
 
 **60. Several processes that send UDP from the same local port of a pod cannot always be told apart.** Such a port can be shared only by processes of the same user in the same container network.
+
+
+**61. A server accepts a database that a newer server has upgraded**, unless a schema file begins with `-- breaking`. The first version refused every newer schema, so `helm rollback` would have left the server down. New schema files should only add things; one that does not must carry the mark, and an upgrade across it cannot be taken back without a backup.

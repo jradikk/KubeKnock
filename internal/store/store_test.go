@@ -69,11 +69,19 @@ func TestStore(t *testing.T) {
 	t.Run("rule and request together", func(t *testing.T) { testRuleAndRequestTogether(t, s, stores[1]) })
 	t.Run("connections", func(t *testing.T) { testConnections(t, s, stores[1]) })
 	t.Run("newer schema", func(t *testing.T) {
-		if _, err := s.db.Exec(ctx, "INSERT INTO schema_version VALUES (999)"); err != nil {
+		if _, err := s.db.Exec(ctx, "INSERT INTO schema_version VALUES (998, 1)"); err != nil {
+			t.Fatal(err)
+		}
+		old, err := Open(ctx, url)
+		if err != nil {
+			t.Fatal("an upgrade cannot be taken back: ", err)
+		}
+		old.Close()
+		if _, err := s.db.Exec(ctx, "INSERT INTO schema_version VALUES (999, 999)"); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := Open(ctx, url); err == nil {
-			t.Error("an old server used the database of a newer one")
+			t.Error("an old server used a schema that it cannot use")
 		}
 	})
 }
