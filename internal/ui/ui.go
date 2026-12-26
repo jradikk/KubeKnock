@@ -25,11 +25,15 @@ func Routes(m *http.ServeMux) {
 	if err != nil {
 		panic(err) // the directory is part of the program
 	}
-	m.Handle("GET /", handler(dist))
+	m.Handle("/", handler(dist)) // "GET /" would conflict with "/api/"
 }
 
 func handler(dist fs.FS) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/auth/") {
 			http.NotFound(w, r)
 			return

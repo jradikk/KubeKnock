@@ -129,6 +129,8 @@ func TestValidate(t *testing.T) {
 		"relative process":     func(r *Rule) { r.Process = "sh" },
 		"inner wildcard":       func(r *Rule) { r.Peer = PeerSpec{Hostname: "a.*.com"} },
 		"partial wildcard":     func(r *Rule) { r.Peer = PeerSpec{Hostname: "*a.com"} },
+		"markup":               func(r *Rule) { r.Peer = PeerSpec{Hostname: "<b>.com"} },
+		"not ASCII":            func(r *Rule) { r.Peer = PeerSpec{Hostname: "b\u00fccher.example"} },
 		"bare wildcard":        func(r *Rule) { r.Peer = PeerSpec{Hostname: "*"} },
 		"protocol":             func(r *Rule) { r.Ports = []Port{{1, 0}} },
 		"workload, no ns":      func(r *Rule) { r.Scope.Workload = &Workload{"Pod", "x"} },

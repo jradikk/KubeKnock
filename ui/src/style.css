@@ -33,7 +33,7 @@ button, .button { cursor: pointer; text-decoration: none; text-align: center; fo
 table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--line); border-radius: 8px }
 th { text-align: left; font-weight: 600; font-size: 12.5px; color: var(--soft) } th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere } .num { text-align: right; font-variant-numeric: tabular-nums }
 tr.chosen { background: var(--tint) } tr.ended { color: var(--soft) }
-.tag { display: inline-flex; align-items: center; gap: 6px; margin-right: 8px } .warn { color: light-dark(#8a5a00, #fbb315) } .good { color: light-dark(#006c10, #3fc552) }
+.tag { display: inline-flex; align-items: center; gap: 6px; margin-right: 8px } td small .tag { margin-left: 8px } .warn { color: light-dark(#8a5a00, #fbb315) } .good { color: light-dark(#006c10, #3fc552) }
 .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex: none } .dot.allowed { background: var(--allowed) } .dot.held { background: var(--held) } .dot.observed { background: var(--observed) } .dot.denied { background: var(--denied) }
 .decide { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 10px }
 .problem { border: 1px solid var(--danger); color: var(--danger); border-radius: 6px; padding: 8px 12px; margin: 10px 0; overflow-wrap: anywhere } .problem ul { margin: 0; padding-left: 18px }

@@ -89,3 +89,11 @@ Choices made while building KubeKnock that the specification left open, and smal
 **42. "Narrowing" a built-in exemption means switching it off in a place** (cluster, namespace or workload). The same traffic then needs a rule, and that rule can be as narrow as wanted. This keeps one rule language. KubeKnock's own connections cannot be switched off. This is a setting of the server, next to modes, and has its own kind `ExemptionSetting` in rule files.
 
 **43. Webhooks follow the Standard Webhooks specification** (`webhook-id`, `webhook-timestamp`, `webhook-signature`), so receivers can use existing libraries. Events are stored in the same transaction as the change and repeated for three days. A receiver can get one twice, with the same ID.
+
+**44. Names that come from the network are never used as patterns.** A workload can look up the literal name `*.com`. A request now names the peer by its address if no name is a plain host name. Rules accept only letters, digits, `-` and `_` in host names.
+
+**45. The UI has a seventh screen, Settings**, for clusters, access, built-in rules and the audit log. The spec lists six screens but also wants M4 to be usable without the command line, which needs these.
+
+**46. The approval queue is live by asking every 2 s.** This works through every proxy and needs no second protocol. The release of a held connection does not depend on it.
+
+**47. The bootstrap administrator can log in to the UI with the token**, which is then kept in the same protected cookie, for 8 hours at most.

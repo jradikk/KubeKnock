@@ -55,14 +55,20 @@ type Backend struct {
 // PeerSpecOf returns the most stable description of a peer: a Service or workload
 // before a host name, and an address only if nothing else is known.
 func PeerSpecOf(p *rules.Peer) rules.PeerSpec {
+	name := ""
+	for _, h := range p.Hostnames {
+		if h = rules.NormalizeHostname(h); rules.PlainHostname(h) && (name == "" || h < name) {
+			name = h
+		}
+	}
 	switch {
 	case len(p.Services) > 0:
 		s := p.Services[0]
 		return rules.PeerSpec{Service: &rules.ObjectRef{Namespace: s.Namespace, Name: s.Name}}
 	case p.Namespace != "":
 		return rules.PeerSpec{Workload: &rules.ObjectRef{Namespace: p.Namespace, Kind: p.Workload.Kind, Name: p.Workload.Name}}
-	case len(p.Hostnames) > 0:
-		return rules.PeerSpec{Hostname: rules.NormalizeHostname(slices.Min(p.Hostnames))}
+	case name != "":
+		return rules.PeerSpec{Hostname: name}
 	}
 	a := p.Addr.Unmap()
 	return rules.PeerSpec{CIDR: netip.PrefixFrom(a, a.BitLen())}

@@ -173,6 +173,8 @@ func TestPeerSpec(t *testing.T) {
 	for want, p := range map[string]rules.Peer{
 		"service/shop/db":      {Addr: ip, Namespace: "shop", Workload: rules.Workload{Kind: "StatefulSet", Name: "db"}, Services: []rules.ObjectRef{{Namespace: "shop", Name: "db"}}},
 		"workload/shop/Pod/x":  {Addr: ip, Namespace: "shop", Workload: rules.Workload{Kind: "Pod", Name: "x"}},
+		"host/a_b.example.com": {Addr: ip, Hostnames: []string{"*.com", "a<b.com", "a_b.example.com"}},
+		"cidr/198.51.100.7/32": {Addr: netip.MustParseAddr("198.51.100.7"), Hostnames: []string{"*.com", "<img>.example"}}, // never a pattern
 		"host/api.example.com": {Addr: ip, Hostnames: []string{"cdn.example.net", "API.example.com."}},
 		"cidr/192.0.2.7/32":    {Addr: ip},
 		"cidr/2001:db8::1/128": {Addr: netip.MustParseAddr("2001:db8::1")},

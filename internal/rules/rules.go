@@ -174,12 +174,16 @@ func validHostname(h string) error {
 		return fmt.Errorf("invalid hostname %q: a wildcard may only be the whole first label", h)
 	}
 	for _, l := range strings.Split(name, ".") {
-		if l == "" || len(l) > 63 || strings.ContainsAny(l, " /:@") {
-			return fmt.Errorf("invalid hostname %q", h)
+		if l == "" || len(l) > 63 || strings.Trim(l, "abcdefghijklmnopqrstuvwxyz0123456789-_") != "" {
+			return fmt.Errorf("invalid hostname %q: only letters, digits, - and _ are possible; write other names in their xn-- form", h)
 		}
 	}
 	return nil
 }
+
+// PlainHostname reports whether a name from the network can be used in a rule. It is
+// never a pattern: a workload can ask for the address of "*.com" too.
+func PlainHostname(h string) bool { return !strings.Contains(h, "*") && validHostname(h) == nil }
 
 // NormalizeHostname gives the form in which names are compared.
 func NormalizeHostname(h string) string { return strings.ToLower(strings.TrimSuffix(h, ".")) }

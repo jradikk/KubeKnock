@@ -22,6 +22,7 @@ import (
 	"github.com/go-jose/go-jose/v4/jwt"
 
 	"kubeknock/internal/access"
+	webui "kubeknock/internal/ui"
 )
 
 // idp is a small identity provider that logs everybody in at once.
@@ -102,7 +103,7 @@ func TestOIDC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if h, err = NewHandler(t.Context(), &API{}, Authenticators{&BootstrapAdmin{}, o}, func(context.Context) error { return nil }, o.Routes, LoginRoutes(true, &BootstrapAdmin{})); err != nil {
+	if h, err = NewHandler(t.Context(), &API{}, Authenticators{&BootstrapAdmin{}, o}, func(context.Context) error { return nil }, o.Routes, LoginRoutes(true, &BootstrapAdmin{}), webui.Routes); err != nil {
 		t.Fatal(err)
 	}
 
