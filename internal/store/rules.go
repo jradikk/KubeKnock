@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"time"
@@ -72,6 +73,7 @@ func getRule(ctx context.Context, q querier, id, lock string) (*apiv1.Rule, erro
 }
 
 type ruleDetail struct {
+	ID       string `json:"id"`
 	Name     string `json:"name"`
 	Revision int64  `json:"revision"`
 	Reason   string `json:"reason,omitempty"`
@@ -79,25 +81,35 @@ type ruleDetail struct {
 }
 
 // CreateRule adds a rule and returns it with its ID.
-func (s *Store) CreateRule(ctx context.Context, by Actor, r *apiv1.Rule) (*apiv1.Rule, error) {
+func (s *Store) CreateRule(ctx context.Context, by Actor, r *apiv1.Rule) (out *apiv1.Rule, err error) {
+	return out, s.change(ctx, Change{RulesChanged, r.GetScope().GetCluster()}, func(tx pgx.Tx) error {
+		out, err = create(ctx, tx, by, r)
+		return err
+	})
+}
+
+func ruleTarget(r *apiv1.Rule) string {
+	return r.GetScope().GetCluster() + "/" + r.GetScope().GetNamespace() + "/" + r.Name
+}
+
+func create(ctx context.Context, tx pgx.Tx, by Actor, r *apiv1.Rule) (*apiv1.Rule, error) {
 	body, err := encode(r)
 	if err != nil {
 		return nil, err
 	}
-	cl, ns := r.GetScope().GetCluster(), r.GetScope().GetNamespace()
-	var out *apiv1.Rule
-	err = s.change(ctx, by, "rule.create", cl+"/"+ns+"/"+r.Name, ruleDetail{r.Name, 1, by.Reason, by.Source}, Change{RulesChanged, cl}, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, "INSERT INTO rules (name, cluster, namespace, body, author, source, revision) VALUES ($1, $2, $3, $4, $5, $6, 1) RETURNING "+ruleColumns,
-			r.Name, cl, ns, body, by.Name, by.Source)
-		if err != nil {
-			return err
-		}
-		if out, err = pgx.CollectExactlyOneRow(rows, scanRule); err != nil {
-			return err
-		}
-		return addRevision(ctx, tx, out.Id, 1, by, nil, body)
-	})
-	return out, err
+	rows, err := tx.Query(ctx, "INSERT INTO rules (name, cluster, namespace, body, author, source, revision) VALUES ($1, $2, $3, $4, $5, $6, 1) RETURNING "+ruleColumns,
+		r.Name, r.GetScope().GetCluster(), r.GetScope().GetNamespace(), body, by.Name, by.Source)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectExactlyOneRow(rows, scanRule)
+	if err != nil {
+		return nil, err
+	}
+	if err := addRevision(ctx, tx, out.Id, 1, by, nil, body); err != nil {
+		return nil, err
+	}
+	return out, audit(ctx, tx, by, "rule.create", ruleTarget(r), ruleDetail{out.Id, r.Name, 1, by.Reason, by.Source})
 }
 
 func addRevision(ctx context.Context, tx pgx.Tx, id string, rev int64, by Actor, before, after []byte) error {
@@ -107,46 +119,114 @@ func addRevision(ctx context.Context, tx pgx.Tx, id string, rev int64, by Actor,
 
 // UpdateRule replaces a rule. r.Revision must be the revision that the author saw,
 // so that nobody overwrites a change without knowing about it.
-func (s *Store) UpdateRule(ctx context.Context, by Actor, r *apiv1.Rule) (*apiv1.Rule, error) {
+func (s *Store) UpdateRule(ctx context.Context, by Actor, r *apiv1.Rule) (out *apiv1.Rule, err error) {
+	// The rule may move from one cluster to another, so all of them must look.
+	return out, s.change(ctx, Change{Topic: RulesChanged}, func(tx pgx.Tx) error {
+		out, err = update(ctx, tx, by, r)
+		return err
+	})
+}
+
+func update(ctx context.Context, tx pgx.Tx, by Actor, r *apiv1.Rule) (*apiv1.Rule, error) {
 	body, err := encode(r)
 	if err != nil {
 		return nil, err
 	}
-	cl, ns := r.GetScope().GetCluster(), r.GetScope().GetNamespace()
-	var out *apiv1.Rule
-	err = s.change(ctx, by, "rule.update", cl+"/"+ns+"/"+r.Name, ruleDetail{r.Name, r.Revision + 1, by.Reason, by.Source}, Change{Topic: RulesChanged}, func(tx pgx.Tx) error {
-		old, err := getRule(ctx, tx, r.Id, "FOR UPDATE")
-		if err != nil {
-			return err
+	old, err := getRule(ctx, tx, r.Id, "FOR UPDATE")
+	if err != nil {
+		return nil, err
+	}
+	if old.Revision != r.Revision {
+		return nil, ErrConflict
+	}
+	before, err := encode(old)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, "UPDATE rules SET name = $2, cluster = $3, namespace = $4, body = $5, author = $6, source = $7, revision = revision + 1, updated_at = now() WHERE id::text = $1 RETURNING "+ruleColumns,
+		r.Id, r.Name, r.GetScope().GetCluster(), r.GetScope().GetNamespace(), body, by.Name, by.Source)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectExactlyOneRow(rows, scanRule)
+	if err != nil {
+		return nil, err
+	}
+	if err := addRevision(ctx, tx, r.Id, out.Revision, by, before, body); err != nil {
+		return nil, err
+	}
+	return out, audit(ctx, tx, by, "rule.update", ruleTarget(r), ruleDetail{r.Id, r.Name, out.Revision, by.Reason, by.Source})
+}
+
+// Imported is the result of an import.
+type Imported struct {
+	Created, Updated []string
+	Unchanged        int
+}
+
+var errDryRun = errors.New("dry run")
+
+// Import creates or updates rules by cluster, namespace and name, and sets modes.
+// Everything happens in one transaction. A dry run goes the same way and is then
+// undone, so it finds the same errors.
+func (s *Store) Import(ctx context.Context, by Actor, rs []*apiv1.Rule, ms []*apiv1.ModeSetting, dry bool) (*Imported, error) {
+	out := &Imported{}
+	err := s.change(ctx, Change{Topic: RulesChanged}, func(tx pgx.Tx) error {
+		for _, r := range rs {
+			var id string
+			err := tx.QueryRow(ctx, "SELECT id::text FROM rules WHERE cluster = $1 AND namespace = $2 AND name = $3 FOR UPDATE", r.GetScope().GetCluster(), r.GetScope().GetNamespace(), r.Name).Scan(&id)
+			if errors.Is(err, pgx.ErrNoRows) {
+				if _, err := create(ctx, tx, by, r); err != nil {
+					return err
+				}
+				out.Created = append(out.Created, ruleTarget(r))
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			old, err := getRule(ctx, tx, id, "")
+			if err != nil {
+				return err
+			}
+			a, err := encode(old)
+			if err != nil {
+				return err
+			}
+			b, err := encode(r)
+			if err != nil {
+				return err
+			}
+			if bytes.Equal(a, b) {
+				out.Unchanged++
+				continue
+			}
+			n := proto.Clone(r).(*apiv1.Rule)
+			n.Id, n.Revision = id, old.Revision
+			if _, err := update(ctx, tx, by, n); err != nil {
+				return err
+			}
+			out.Updated = append(out.Updated, ruleTarget(r))
 		}
-		if old.Revision != r.Revision {
-			return ErrConflict
+		for _, m := range ms {
+			if err := setMode(ctx, tx, by, m); err != nil {
+				return err
+			}
 		}
-		before, err := encode(old)
-		if err != nil {
-			return err
+		if dry {
+			return errDryRun
 		}
-		rows, err := tx.Query(ctx, "UPDATE rules SET name = $2, cluster = $3, namespace = $4, body = $5, author = $6, source = $7, revision = revision + 1, updated_at = now() WHERE id::text = $1 RETURNING "+ruleColumns,
-			r.Id, r.Name, cl, ns, body, by.Name, by.Source)
-		if err != nil {
-			return err
-		}
-		if out, err = pgx.CollectExactlyOneRow(rows, scanRule); err != nil {
-			return err
-		}
-		return addRevision(ctx, tx, r.Id, out.Revision, by, before, body)
+		return nil
 	})
+	if errors.Is(err, errDryRun) {
+		err = nil
+	}
 	return out, err
 }
 
 // DeleteRule removes a rule. Its history stays.
 func (s *Store) DeleteRule(ctx context.Context, by Actor, id string, revision int64) error {
-	old, err := s.Rule(ctx, id)
-	if err != nil {
-		return err
-	}
-	sc := old.GetScope()
-	return s.change(ctx, by, "rule.delete", sc.GetCluster()+"/"+sc.GetNamespace()+"/"+old.Name, ruleDetail{old.Name, revision + 1, by.Reason, by.Source}, Change{RulesChanged, sc.GetCluster()}, func(tx pgx.Tx) error {
+	return s.change(ctx, Change{Topic: RulesChanged}, func(tx pgx.Tx) error {
 		old, err := getRule(ctx, tx, id, "FOR UPDATE")
 		if err != nil {
 			return err
@@ -161,7 +241,10 @@ func (s *Store) DeleteRule(ctx context.Context, by Actor, id string, revision in
 		if _, err := tx.Exec(ctx, "DELETE FROM rules WHERE id::text = $1", id); err != nil {
 			return err
 		}
-		return addRevision(ctx, tx, id, revision+1, by, before, nil)
+		if err := addRevision(ctx, tx, id, revision+1, by, before, nil); err != nil {
+			return err
+		}
+		return audit(ctx, tx, by, "rule.delete", ruleTarget(old), ruleDetail{id, old.Name, revision + 1, by.Reason, by.Source})
 	})
 }
 
@@ -223,21 +306,24 @@ func (s *Store) Modes(ctx context.Context, cluster string) ([]*apiv1.ModeSetting
 
 // SetMode sets a mode, or removes the setting if the mode is unspecified.
 func (s *Store) SetMode(ctx context.Context, by Actor, m *apiv1.ModeSetting) error {
-	remove := m.Mode == apiv1.Mode_MODE_UNSPECIFIED
-	if !remove {
+	return s.change(ctx, Change{RulesChanged, m.Cluster}, func(tx pgx.Tx) error { return setMode(ctx, tx, by, m) })
+}
+
+func setMode(ctx context.Context, tx pgx.Tx, by Actor, m *apiv1.ModeSetting) error {
+	w := m.GetWorkload()
+	target := m.Cluster + "/" + m.Namespace + "/" + w.GetKind() + "/" + w.GetName()
+	var err error
+	if m.Mode == apiv1.Mode_MODE_UNSPECIFIED {
+		_, err = tx.Exec(ctx, "DELETE FROM modes WHERE cluster = $1 AND namespace = $2 AND workload_kind = $3 AND workload_name = $4", m.Cluster, m.Namespace, w.GetKind(), w.GetName())
+	} else {
 		if _, err := convert.Mode(m); err != nil {
 			return err
 		}
-	}
-	w := m.GetWorkload()
-	target := m.Cluster + "/" + m.Namespace + "/" + w.GetKind() + "/" + w.GetName()
-	return s.change(ctx, by, "mode.set", target, map[string]string{"mode": m.Mode.String(), "reason": by.Reason}, Change{RulesChanged, m.Cluster}, func(tx pgx.Tx) error {
-		if remove {
-			_, err := tx.Exec(ctx, "DELETE FROM modes WHERE cluster = $1 AND namespace = $2 AND workload_kind = $3 AND workload_name = $4", m.Cluster, m.Namespace, w.GetKind(), w.GetName())
-			return err
-		}
-		_, err := tx.Exec(ctx, "INSERT INTO modes VALUES ($1, $2, $3, $4, $5) ON CONFLICT (cluster, namespace, workload_kind, workload_name) DO UPDATE SET mode = excluded.mode",
+		_, err = tx.Exec(ctx, "INSERT INTO modes VALUES ($1, $2, $3, $4, $5) ON CONFLICT (cluster, namespace, workload_kind, workload_name) DO UPDATE SET mode = excluded.mode",
 			m.Cluster, m.Namespace, w.GetKind(), w.GetName(), int16(m.Mode))
+	}
+	if err != nil {
 		return err
-	})
+	}
+	return audit(ctx, tx, by, "mode.set", target, map[string]string{"mode": m.Mode.String(), "reason": by.Reason})
 }

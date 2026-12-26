@@ -1,0 +1,105 @@
+package server
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
+
+	"kubeknock/api"
+	apiv1 "kubeknock/internal/gen/api/v1"
+)
+
+const maxBody = 8 << 20
+
+// Principal is a person or program that uses the API.
+type Principal struct{ Name string }
+
+type principalKey struct{}
+
+func principalFrom(ctx context.Context) *Principal {
+	p, _ := ctx.Value(principalKey{}).(*Principal)
+	return p
+}
+
+// Authenticator finds out who sent a request.
+type Authenticator interface {
+	// Authenticate returns an error if the token is not valid.
+	Authenticate(ctx context.Context, token string) (*Principal, error)
+}
+
+// BootstrapAdmin accepts one fixed token, for the time before single sign-on works.
+type BootstrapAdmin struct{ hash [32]byte }
+
+// NewBootstrapAdmin returns an error for a token that could be guessed.
+func NewBootstrapAdmin(token string) (*BootstrapAdmin, error) {
+	if len(token) < 32 {
+		return nil, errors.New("the token of the bootstrap admin must have at least 32 characters")
+	}
+	return &BootstrapAdmin{sha256.Sum256([]byte(token))}, nil
+}
+
+// Authenticate implements Authenticator.
+func (b *BootstrapAdmin) Authenticate(_ context.Context, token string) (*Principal, error) {
+	h := sha256.Sum256([]byte(token))
+	if subtle.ConstantTimeCompare(h[:], b.hash[:]) != 1 {
+		return nil, errors.New("unknown token")
+	}
+	return &Principal{Name: "bootstrap-admin"}, nil
+}
+
+// NewHandler serves the public API. Every path below /api/ needs a login, except
+// the OpenAPI document. ready reports whether the server can work.
+func NewHandler(ctx context.Context, a *API, auth Authenticator, ready func(context.Context) error) (http.Handler, error) {
+	gw := runtime.NewServeMux()
+	if err := errors.Join(apiv1.RegisterRuleServiceHandlerServer(ctx, gw, a), apiv1.RegisterClusterServiceHandlerServer(ctx, gw, a), apiv1.RegisterAuditServiceHandlerServer(ctx, gw, a)); err != nil {
+		return nil, err
+	}
+	m := http.NewServeMux()
+	m.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
+	m.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		if err := ready(r.Context()); err != nil {
+			http.Error(w, "not ready", http.StatusServiceUnavailable)
+		}
+	})
+	m.HandleFunc("GET /api/openapi.json", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(api.OpenAPI)
+	})
+	m.Handle("/api/", login(auth, gw))
+	return headers(m), nil
+}
+
+func headers(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func login(auth Authenticator, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		var p *Principal
+		if ok {
+			p, _ = auth.Authenticate(r.Context(), t)
+		}
+		if p == nil {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"code":16,"message":"not logged in"}`))
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
+	})
+}

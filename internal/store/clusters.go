@@ -37,7 +37,10 @@ func (s *Store) PutCluster(ctx context.Context, by Actor, c *Cluster) error {
 	if _, err := (identity.ID{TrustDomain: "x", Cluster: c.Name, Kind: identity.Controller}).URI(); err != nil {
 		return err // the name must fit into certificates
 	}
-	return s.change(ctx, by, "cluster.put", c.Name, map[string]string{"issuer": c.Issuer, "reason": by.Reason}, Change{AccessChanged, c.Name}, func(tx pgx.Tx) error {
+	return s.change(ctx, Change{AccessChanged, c.Name}, func(tx pgx.Tx) error {
+		if err := audit(ctx, tx, by, "cluster.put", c.Name, map[string]string{"issuer": c.Issuer, "reason": by.Reason}); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, `INSERT INTO clusters (name, issuer, jwks, agent_namespace, agent_account, controller_account) VALUES ($1, $2, $3, $4, $5, $6)
 			ON CONFLICT (name) DO UPDATE SET issuer = excluded.issuer, jwks = excluded.jwks, agent_namespace = excluded.agent_namespace,
 			agent_account = excluded.agent_account, controller_account = excluded.controller_account, updated_at = now()`,
@@ -49,7 +52,10 @@ func (s *Store) PutCluster(ctx context.Context, by Actor, c *Cluster) error {
 // DeleteCluster removes a cluster and its inventory. Its agents are refused from
 // now on. Rules stay, because deleting them could widen access elsewhere.
 func (s *Store) DeleteCluster(ctx context.Context, by Actor, name string) error {
-	return s.change(ctx, by, "cluster.delete", name, map[string]string{"reason": by.Reason}, Change{AccessChanged, name}, func(tx pgx.Tx) error {
+	return s.change(ctx, Change{AccessChanged, name}, func(tx pgx.Tx) error {
+		if err := audit(ctx, tx, by, "cluster.delete", name, map[string]string{"reason": by.Reason}); err != nil {
+			return err
+		}
 		t, err := tx.Exec(ctx, "DELETE FROM clusters WHERE name = $1", name)
 		if err == nil && t.RowsAffected() == 0 {
 			err = ErrNotFound
@@ -60,7 +66,10 @@ func (s *Store) DeleteCluster(ctx context.Context, by Actor, name string) error 
 
 // Revoke refuses every certificate that the identity has now.
 func (s *Store) Revoke(ctx context.Context, by Actor, id identity.ID) error {
-	return s.change(ctx, by, "identity.revoke", id.String(), map[string]string{"reason": by.Reason}, Change{AccessChanged, id.Cluster}, func(tx pgx.Tx) error {
+	return s.change(ctx, Change{AccessChanged, id.Cluster}, func(tx pgx.Tx) error {
+		if err := audit(ctx, tx, by, "identity.revoke", id.String(), map[string]string{"reason": by.Reason}); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, "INSERT INTO revocations VALUES ($1, now()) ON CONFLICT (identity) DO UPDATE SET issued_before = now()", id.String())
 		return err
 	})

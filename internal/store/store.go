@@ -110,14 +110,11 @@ func (s *Store) migrate(ctx context.Context) error {
 	})
 }
 
-// change runs fn in a transaction that also writes the audit log and notifies all
-// replicas. PostgreSQL delivers the notification only if the transaction commits.
-func (s *Store) change(ctx context.Context, by Actor, action, target string, detail any, c Change, fn func(pgx.Tx) error) error {
+// change runs fn in a transaction and then notifies all replicas. PostgreSQL
+// delivers the notification only if the transaction commits.
+func (s *Store) change(ctx context.Context, c Change, fn func(pgx.Tx) error) error {
 	return translate(pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if err := fn(tx); err != nil {
-			return err
-		}
-		if err := audit(ctx, tx, by, action, target, detail); err != nil {
 			return err
 		}
 		return notify(ctx, tx, c)

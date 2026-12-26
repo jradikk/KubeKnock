@@ -1,0 +1,1476 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "KubeKnock API",
+    "version": "v1",
+    "description": "Everything the UI can do. Send an access token as \"Authorization: Bearer ...\"."
+  },
+  "paths": {
+    "/api/v1/rules": {
+      "get": {
+        "tags": [
+          "RuleService"
+        ],
+        "operationId": "RuleService_ListRules",
+        "parameters": [
+          {
+            "name": "cluster",
+            "in": "query",
+            "description": "Only rules that can apply to this cluster.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.ListRulesResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "RuleService"
+        ],
+        "operationId": "RuleService_CreateRule",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "comment": {
+                    "type": "string",
+                    "description": "Why, for the history."
+                  },
+                  "rule": {
+                    "$ref": "#/components/schemas/api.v1.Rule"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.Rule"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rules/{id}": {
+      "get": {
+        "tags": [
+          "RuleService"
+        ],
+        "operationId": "RuleService_GetRule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.Rule"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "RuleService"
+        ],
+        "operationId": "RuleService_DeleteRule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "comment",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.DeleteRuleResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rules/{rule.id}": {
+      "put": {
+        "tags": [
+          "RuleService"
+        ],
+        "summary": "The rule must carry the revision that was read before. If somebody else changed\nthe rule meanwhile, the answer is 409.",
+        "operationId": "RuleService_UpdateRule",
+        "parameters": [
+          {
+            "name": "rule.id",
+            "in": "path",
+            "description": "Set by the server.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "comment": {
+                    "type": "string"
+                  },
+                  "rule": {
+                    "$ref": "#/components/schemas/api.v1.Rule"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.Rule"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rules/{id}/revisions": {
+      "get": {
+        "tags": [
+          "RuleService"
+        ],
+        "operationId": "RuleService_ListRuleRevisions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.ListRuleRevisionsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rules/{id}/rollback": {
+      "post": {
+        "tags": [
+          "RuleService"
+        ],
+        "summary": "Restores an earlier content as a new revision. This also works for a rule that\nwas deleted; it then gets a new ID.",
+        "operationId": "RuleService_RollbackRule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "comment": {
+                    "type": "string"
+                  },
+                  "revision": {
+                    "type": "string",
+                    "format": "int64",
+                    "description": "The current revision, as for an update."
+                  },
+                  "toRevision": {
+                    "type": "string",
+                    "format": "int64",
+                    "description": "Restore the content that the rule had after this revision."
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.Rule"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/import": {
+      "post": {
+        "tags": [
+          "RuleService"
+        ],
+        "summary": "Creates or changes rules and modes from the file format. Rules are matched by\ncluster, namespace and name. Rules that are not in the file stay as they are.\nEither everything is imported or nothing.",
+        "operationId": "RuleService_ImportRules",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "comment": {
+                    "type": "string"
+                  },
+                  "content": {
+                    "type": "string",
+                    "description": "YAML documents."
+                  },
+                  "dryRun": {
+                    "type": "boolean",
+                    "description": "Only report what would happen."
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.ImportRulesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/export": {
+      "get": {
+        "tags": [
+          "RuleService"
+        ],
+        "operationId": "RuleService_ExportRules",
+        "parameters": [
+          {
+            "name": "cluster",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.ExportRulesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/modes": {
+      "get": {
+        "tags": [
+          "RuleService"
+        ],
+        "operationId": "RuleService_ListModes",
+        "parameters": [
+          {
+            "name": "cluster",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.ListModesResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "RuleService"
+        ],
+        "summary": "MODE_UNSPECIFIED removes the setting, so that the next wider one applies.",
+        "operationId": "RuleService_SetMode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "comment": {
+                    "type": "string"
+                  },
+                  "mode": {
+                    "$ref": "#/components/schemas/api.v1.ModeSetting"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.SetModeResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/clusters": {
+      "get": {
+        "tags": [
+          "ClusterService"
+        ],
+        "operationId": "ClusterService_ListClusters",
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.ListClustersResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/clusters/{cluster.name}": {
+      "put": {
+        "tags": [
+          "ClusterService"
+        ],
+        "summary": "Registers a cluster, or replaces its issuer and keys.",
+        "operationId": "ClusterService_PutCluster",
+        "parameters": [
+          {
+            "name": "cluster.name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "cluster": {
+                    "$ref": "#/components/schemas/api.v1.Cluster"
+                  },
+                  "comment": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.Cluster"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/clusters/{name}": {
+      "delete": {
+        "tags": [
+          "ClusterService"
+        ],
+        "operationId": "ClusterService_DeleteCluster",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "comment",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.DeleteClusterResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/clusters/{cluster}/agents": {
+      "get": {
+        "tags": [
+          "ClusterService"
+        ],
+        "operationId": "ClusterService_ListAgents",
+        "parameters": [
+          {
+            "name": "cluster",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.ListAgentsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/clusters/{cluster}/revoke": {
+      "post": {
+        "tags": [
+          "ClusterService"
+        ],
+        "summary": "Refuses every certificate that the agent has now.",
+        "operationId": "ClusterService_RevokeAgent",
+        "parameters": [
+          {
+            "name": "cluster",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "comment": {
+                    "type": "string"
+                  },
+                  "identity": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.RevokeAgentResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/clusters/{cluster}/workloads": {
+      "get": {
+        "tags": [
+          "ClusterService"
+        ],
+        "operationId": "ClusterService_ListWorkloads",
+        "parameters": [
+          {
+            "name": "cluster",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.ListWorkloadsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/audit": {
+      "get": {
+        "tags": [
+          "AuditService"
+        ],
+        "operationId": "AuditService_ListAuditEntries",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Only entries older than this ID; 0 starts with the newest.",
+            "schema": {
+              "type": "string",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 500; 0 means 100.",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.ListAuditEntriesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "api.v1.Action": {
+        "type": "string",
+        "enum": [
+          "ACTION_UNSPECIFIED",
+          "ACTION_ALLOW",
+          "ACTION_DENY"
+        ]
+      },
+      "api.v1.Agent": {
+        "type": "object",
+        "properties": {
+          "identity": {
+            "type": "string"
+          },
+          "lastSeen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "podsFailed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "podsProtected": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "rulesRestored": {
+            "type": "string",
+            "format": "uint64"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "api.v1.AuditEntry": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "actor": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "detail": {
+            "type": "object"
+          },
+          "id": {
+            "type": "string",
+            "format": "int64"
+          },
+          "target": {
+            "type": "string"
+          }
+        }
+      },
+      "api.v1.Cluster": {
+        "type": "object",
+        "properties": {
+          "agentNamespace": {
+            "type": "string",
+            "description": "Where the agents and the controller are installed."
+          },
+          "agentServiceAccount": {
+            "type": "string"
+          },
+          "controllerServiceAccount": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string",
+            "description": "The issuer of the cluster's ServiceAccount tokens."
+          },
+          "jwks": {
+            "type": "string",
+            "description": "The public keys, as the cluster serves them at /openid/v1/jwks."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "api.v1.DeleteClusterResponse": {
+        "type": "object"
+      },
+      "api.v1.DeleteRuleResponse": {
+        "type": "object"
+      },
+      "api.v1.Direction": {
+        "type": "string",
+        "enum": [
+          "DIRECTION_UNSPECIFIED",
+          "DIRECTION_EGRESS",
+          "DIRECTION_INGRESS"
+        ]
+      },
+      "api.v1.ExportRulesResponse": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string"
+          }
+        }
+      },
+      "api.v1.ImportRulesResponse": {
+        "type": "object",
+        "properties": {
+          "created": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "modes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unchanged": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "updated": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "api.v1.ListAgentsResponse": {
+        "type": "object",
+        "properties": {
+          "agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.Agent"
+            }
+          }
+        }
+      },
+      "api.v1.ListAuditEntriesResponse": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.AuditEntry"
+            }
+          }
+        }
+      },
+      "api.v1.ListClustersResponse": {
+        "type": "object",
+        "properties": {
+          "clusters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.Cluster"
+            }
+          }
+        }
+      },
+      "api.v1.ListModesResponse": {
+        "type": "object",
+        "properties": {
+          "modes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.ModeSetting"
+            }
+          }
+        }
+      },
+      "api.v1.ListRuleRevisionsResponse": {
+        "type": "object",
+        "properties": {
+          "revisions": {
+            "type": "array",
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.RuleRevision"
+            }
+          }
+        }
+      },
+      "api.v1.ListRulesResponse": {
+        "type": "object",
+        "properties": {
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.Rule"
+            }
+          }
+        }
+      },
+      "api.v1.ListWorkloadsResponse": {
+        "type": "object",
+        "properties": {
+          "workloads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.WorkloadInfo"
+            }
+          }
+        }
+      },
+      "api.v1.Mode": {
+        "type": "string",
+        "enum": [
+          "MODE_UNSPECIFIED",
+          "MODE_PERMISSIVE",
+          "MODE_RESTRICTIVE"
+        ]
+      },
+      "api.v1.ModeSetting": {
+        "type": "object",
+        "description": "ModeSetting applies to a cluster, a namespace or a workload, whichever is the\nmost specific field that is set.",
+        "properties": {
+          "cluster": {
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/api.v1.Mode"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "workload": {
+            "$ref": "#/components/schemas/api.v1.Workload"
+          }
+        }
+      },
+      "api.v1.ObjectRef": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          }
+        }
+      },
+      "api.v1.Peer": {
+        "type": "object",
+        "description": "Peer is the other side of the connection.",
+        "properties": {
+          "any": {
+            "type": "boolean"
+          },
+          "cidr": {
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "service": {
+            "$ref": "#/components/schemas/api.v1.ObjectRef"
+          },
+          "workload": {
+            "$ref": "#/components/schemas/api.v1.WorkloadRef"
+          }
+        },
+        "oneOf": [
+          {
+            "type": "object",
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "any"
+                  ]
+                },
+                {
+                  "required": [
+                    "workload"
+                  ]
+                },
+                {
+                  "required": [
+                    "service"
+                  ]
+                },
+                {
+                  "required": [
+                    "namespace"
+                  ]
+                },
+                {
+                  "required": [
+                    "hostname"
+                  ]
+                },
+                {
+                  "required": [
+                    "cidr"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "type": "object",
+            "properties": {
+              "any": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "any"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "workload": {
+                "$ref": "#/components/schemas/api.v1.WorkloadRef"
+              }
+            },
+            "required": [
+              "workload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "service": {
+                "$ref": "#/components/schemas/api.v1.ObjectRef"
+              }
+            },
+            "required": [
+              "service"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "namespace": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "namespace"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "hostname": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "hostname"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "cidr": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "cidr"
+            ]
+          }
+        ]
+      },
+      "api.v1.Port": {
+        "type": "object",
+        "properties": {
+          "port": {
+            "type": "integer",
+            "format": "int64",
+            "description": "0 means every port."
+          },
+          "protocol": {
+            "$ref": "#/components/schemas/api.v1.Protocol"
+          }
+        }
+      },
+      "api.v1.Protocol": {
+        "type": "string",
+        "enum": [
+          "PROTOCOL_UNSPECIFIED",
+          "PROTOCOL_TCP",
+          "PROTOCOL_UDP"
+        ]
+      },
+      "api.v1.RevokeAgentResponse": {
+        "type": "object"
+      },
+      "api.v1.Rule": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/api.v1.Action"
+          },
+          "author": {
+            "type": "string",
+            "description": "The fields below are set by the server."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/api.v1.Direction"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "description": "Set by the server."
+          },
+          "name": {
+            "type": "string"
+          },
+          "peer": {
+            "$ref": "#/components/schemas/api.v1.Peer"
+          },
+          "ports": {
+            "type": "array",
+            "description": "Empty means every port of TCP and UDP.",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.Port"
+            }
+          },
+          "process": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string",
+            "format": "int64",
+            "description": "Grows with every change of this rule."
+          },
+          "scope": {
+            "$ref": "#/components/schemas/api.v1.Scope"
+          },
+          "source": {
+            "type": "string",
+            "description": "ui, api, import or approval."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "api.v1.RuleRevision": {
+        "type": "object",
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/api.v1.Rule",
+            "description": "Missing if the rule was deleted."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "author": {
+            "type": "string"
+          },
+          "before": {
+            "$ref": "#/components/schemas/api.v1.Rule",
+            "description": "Missing if the rule was created."
+          },
+          "comment": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string",
+            "format": "int64"
+          }
+        }
+      },
+      "api.v1.Scope": {
+        "type": "object",
+        "description": "Scope selects the pods that a rule applies to. Empty fields match everything.",
+        "properties": {
+          "cluster": {
+            "type": "string"
+          },
+          "matchLabels": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "serviceAccount": {
+            "type": "string"
+          },
+          "workload": {
+            "$ref": "#/components/schemas/api.v1.Workload"
+          }
+        }
+      },
+      "api.v1.SetModeResponse": {
+        "type": "object"
+      },
+      "api.v1.Workload": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "api.v1.WorkloadInfo": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/api.v1.Mode",
+            "description": "What applies, after all mode settings."
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "pods": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unenforceable": {
+            "type": "string",
+            "description": "Set if the workload cannot be protected, for example with hostNetwork."
+          },
+          "workload": {
+            "$ref": "#/components/schemas/api.v1.Workload"
+          }
+        }
+      },
+      "api.v1.WorkloadRef": {
+        "type": "object",
+        "properties": {
+          "namespace": {
+            "type": "string"
+          },
+          "workload": {
+            "$ref": "#/components/schemas/api.v1.Workload"
+          }
+        }
+      },
+      "google.rpc.Status": {
+        "type": "object",
+        "description": "The Status type defines a logical error model suitable for different programming environments.",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The status code, which should be an enum value of google.rpc.Code."
+          },
+          "details": {
+            "type": "array",
+            "description": "A list of messages that carry the error details.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "@type": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "message": {
+            "type": "string",
+            "description": "A developer-facing error message."
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "RuleService"
+    },
+    {
+      "name": "ClusterService"
+    },
+    {
+      "name": "AuditService"
+    }
+  ],
+  "security": [
+    {
+      "bearer": []
+    }
+  ]
+}

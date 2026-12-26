@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -133,4 +134,31 @@ func FuzzParse(f *testing.F) {
 			}
 		}
 	})
+}
+
+func TestFormatRoundTrip(t *testing.T) {
+	b, err := os.ReadFile("../../test/e2e/testdata/rules.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Two namespaces may use the same name.
+	in := string(b) + "\n---\n" + example + "\n---\n" + strings.Replace(example, "namespace: billing", "namespace: other", 1)
+	want, err := Parse(strings.NewReader(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := Format(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Parse(strings.NewReader(string(out)))
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("changed on the way:\n%s", out)
+	}
+	if _, err := Parse(strings.NewReader(example + "---\n" + example)); err == nil {
+		t.Error("the same rule twice")
+	}
 }

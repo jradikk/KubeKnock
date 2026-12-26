@@ -84,6 +84,7 @@ type Rule struct {
 	Process   string // executable path; empty matches every process
 	Action    Action
 	ExpiresAt time.Time // zero means never
+	Reason    string    // for people; it has no effect
 }
 
 // Peer is what is known about the other side of one connection.

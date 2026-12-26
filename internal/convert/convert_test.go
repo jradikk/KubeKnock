@@ -25,7 +25,7 @@ func TestRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	full := rules.Rule{ID: "7", Name: "full", Direction: rules.Egress, Action: rules.Deny, Process: "/bin/x", ExpiresAt: time.Date(2030, 1, 2, 3, 4, 5, 6000, time.UTC),
+	full := rules.Rule{ID: "7", Name: "full", Direction: rules.Egress, Action: rules.Deny, Process: "/bin/x", Reason: "why", ExpiresAt: time.Date(2030, 1, 2, 3, 4, 5, 6000, time.UTC),
 		Scope: rules.Scope{Cluster: "c", Namespace: "n", ServiceAccount: "s", Workload: &rules.Workload{Kind: "Deployment", Name: "w"}, MatchLabels: map[string]string{"a": "b"}},
 		Peer:  rules.PeerSpec{CIDR: netip.MustParsePrefix("fd00::/8")}, Ports: []rules.Port{{Protocol: rules.UDP}, {Protocol: rules.TCP, Port: 443}}}
 	for _, r := range append(p.Rules, full) {
@@ -69,6 +69,7 @@ func TestRefuses(t *testing.T) {
 		"no peer":              func(r *apiv1.Rule) { r.Peer = nil },
 		"any is false":         func(r *apiv1.Rule) { r.Peer = &apiv1.Peer{Kind: &apiv1.Peer_Any{}} },
 		"bad cidr":             func(r *apiv1.Rule) { r.Peer = &apiv1.Peer{Kind: &apiv1.Peer_Cidr{Cidr: "x"}} },
+		"cidr with host bits":  func(r *apiv1.Rule) { r.Peer = &apiv1.Peer{Kind: &apiv1.Peer_Cidr{Cidr: "10.0.0.1/8"}} },
 		"port":                 func(r *apiv1.Rule) { r.Ports[0].Port = 65536 + 443 },
 		"protocol":             func(r *apiv1.Rule) { r.Ports[0].Protocol = 0 },
 		"unknown field":        func(r *apiv1.Rule) { r.ProtoReflect().SetUnknown(future) },

@@ -196,7 +196,7 @@ func (p *Policy) add(b []byte) error {
 		}
 		for i := range p.Rules {
 			if p.Rules[i].ID == r.ID {
-				return fmt.Errorf("the rule name %q is used twice", r.ID)
+				return fmt.Errorf("the rule %q is there twice", r.ID)
 			}
 		}
 		p.Rules = append(p.Rules, r)
@@ -224,7 +224,7 @@ func (p *Policy) add(b []byte) error {
 
 func (d *ruleDoc) rule() (rules.Rule, error) {
 	s := d.Spec
-	r := rules.Rule{ID: d.Metadata.Name, Name: d.Metadata.Name, Direction: rules.Direction(s.Direction), Process: s.Process, Action: rules.Action(s.Action),
+	r := rules.Rule{ID: s.Scope.Cluster + "/" + s.Scope.Namespace + "/" + d.Metadata.Name, Name: d.Metadata.Name, Reason: s.Reason, Direction: rules.Direction(s.Direction), Process: s.Process, Action: rules.Action(s.Action),
 		Scope: rules.Scope{Cluster: s.Scope.Cluster, Namespace: s.Scope.Namespace, ServiceAccount: s.Scope.ServiceAccount, MatchLabels: s.Scope.MatchLabels},
 		Peer:  rules.PeerSpec{Any: s.Peer.Any, Namespace: s.Peer.Namespace, Hostname: s.Peer.Hostname}}
 	if w := s.Scope.Workload; w != nil {
@@ -260,6 +260,77 @@ func (d *ruleDoc) rule() (rules.Rule, error) {
 		r.ExpiresAt = *s.ExpiresAt
 	}
 	return r, r.Validate()
+}
+
+// Format writes a policy in the form that Parse reads.
+func Format(p *Policy) ([]byte, error) {
+	var out bytes.Buffer
+	write := func(doc any) error {
+		b, err := yaml.Marshal(doc)
+		if err != nil {
+			return err
+		}
+		if out.Len() > 0 {
+			out.WriteString("---\n")
+		}
+		out.Write(b)
+		return nil
+	}
+	toWorkload := func(w *rules.Workload) *workload {
+		if w == nil {
+			return nil
+		}
+		return &workload{w.Kind, w.Name}
+	}
+	for i := range p.Modes {
+		m := &p.Modes[i]
+		d := modeDoc{header: header{product.APIVersion, KindMode, meta{modeName(m)}}}
+		d.Spec.Cluster, d.Spec.Namespace, d.Spec.Workload, d.Spec.Mode = m.Cluster, m.Namespace, toWorkload(m.Workload), string(m.Mode)
+		if err := write(d); err != nil {
+			return nil, err
+		}
+	}
+	for i := range p.Rules {
+		r := &p.Rules[i]
+		d := ruleDoc{header: header{product.APIVersion, KindRule, meta{r.Name}}}
+		s := &d.Spec
+		s.Scope = scope{Cluster: r.Scope.Cluster, Namespace: r.Scope.Namespace, Workload: toWorkload(r.Scope.Workload), ServiceAccount: r.Scope.ServiceAccount, MatchLabels: r.Scope.MatchLabels}
+		s.Direction, s.Process, s.Action, s.Reason = string(r.Direction), r.Process, string(r.Action), r.Reason
+		s.Peer = peer{Any: r.Peer.Any, Namespace: r.Peer.Namespace, Hostname: r.Peer.Hostname}
+		if w := r.Peer.Workload; w != nil {
+			s.Peer.Workload = &ref{Namespace: w.Namespace, Kind: w.Kind, Name: w.Name}
+		}
+		if v := r.Peer.Service; v != nil {
+			s.Peer.Service = &ref{Namespace: v.Namespace, Name: v.Name}
+		}
+		if r.Peer.CIDR.IsValid() {
+			s.Peer.CIDR = r.Peer.CIDR.String()
+		}
+		for _, x := range r.Ports {
+			s.Ports = append(s.Ports, port{map[rules.Protocol]string{rules.TCP: "TCP", rules.UDP: "UDP"}[x.Protocol], x.Port})
+		}
+		if !r.ExpiresAt.IsZero() {
+			s.ExpiresAt = &r.ExpiresAt
+		}
+		if err := write(d); err != nil {
+			return nil, err
+		}
+	}
+	return out.Bytes(), nil
+}
+
+func modeName(m *ModeSetting) string {
+	n := []string{"mode"}
+	if m.Cluster != "" {
+		n = append(n, m.Cluster)
+	}
+	if m.Namespace != "" {
+		n = append(n, m.Namespace)
+	}
+	if m.Workload != nil {
+		n = append(n, strings.ToLower(m.Workload.Kind), m.Workload.Name)
+	}
+	return strings.Join(n, "-")
 }
 
 // LoadDir reads every .yaml and .yml file of a directory. A missing directory is

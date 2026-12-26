@@ -61,6 +61,7 @@ func TestStore(t *testing.T) {
 	}
 	s := stores[0]
 	t.Run("rules", func(t *testing.T) { testRules(t, s) })
+	t.Run("import", func(t *testing.T) { testImport(t, s) })
 	t.Run("modes", func(t *testing.T) { testModes(t, s) })
 	t.Run("clusters", func(t *testing.T) { testClusters(t, s) })
 	t.Run("notifications", func(t *testing.T) { testNotifications(t, s, stores[1]) })
@@ -146,6 +147,33 @@ func testRules(t *testing.T, s *Store) {
 		t.Errorf("audit %+v %v", a, err)
 	} else if b, err := s.Audit(ctx, a[1].ID, 2); err != nil || len(b) != 2 || b[0].ID != a[2].ID {
 		t.Errorf("second page %+v %v", b, err)
+	}
+}
+
+func testImport(t *testing.T, s *Store) {
+	ctx := t.Context()
+	set := []*apiv1.Rule{rule("i1", "c5"), rule("i2", "c5")}
+	mode := []*apiv1.ModeSetting{{Cluster: "c5", Mode: apiv1.Mode_MODE_RESTRICTIVE}}
+	do := func(dry bool, created, updated, same int) {
+		t.Helper()
+		r, err := s.Import(ctx, alice, set, mode, dry)
+		if err != nil || len(r.Created) != created || len(r.Updated) != updated || r.Unchanged != same {
+			t.Errorf("import: %+v %v", r, err)
+		}
+	}
+	count := func() int { l, _ := s.Rules(ctx, "c5"); m, _ := s.Modes(ctx, "c5"); return len(l) + 100*len(m) }
+	empty := count()
+	do(true, 2, 0, 0)
+	if count() != empty {
+		t.Error("a dry run changed something")
+	}
+	do(false, 2, 0, 0)
+	full := count()
+	set[1].Action = apiv1.Action_ACTION_DENY
+	do(false, 0, 1, 1)
+	do(false, 0, 0, 2)
+	if _, err := s.Import(ctx, alice, []*apiv1.Rule{rule("i3", "c5"), {Name: "bad"}}, nil, false); err == nil || count() != full {
+		t.Error("half of a bad import was stored", err)
 	}
 }
 

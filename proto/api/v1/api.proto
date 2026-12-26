@@ -1,0 +1,243 @@
+syntax = "proto3";
+
+// The public API. The UI, the CLI and every integration use only this. It is served
+// as HTTP with JSON; the OpenAPI document is generated from this file.
+package api.v1;
+
+import "api/v1/types.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "kubeknock/internal/gen/api/v1;apiv1";
+
+service RuleService {
+  rpc ListRules(ListRulesRequest) returns (ListRulesResponse) {
+    option (google.api.http) = {get: "/api/v1/rules"};
+  }
+  rpc GetRule(GetRuleRequest) returns (Rule) {
+    option (google.api.http) = {get: "/api/v1/rules/{id}"};
+  }
+  rpc CreateRule(CreateRuleRequest) returns (Rule) {
+    option (google.api.http) = {post: "/api/v1/rules" body: "*"};
+  }
+  // The rule must carry the revision that was read before. If somebody else changed
+  // the rule meanwhile, the answer is 409.
+  rpc UpdateRule(UpdateRuleRequest) returns (Rule) {
+    option (google.api.http) = {put: "/api/v1/rules/{rule.id}" body: "*"};
+  }
+  rpc DeleteRule(DeleteRuleRequest) returns (DeleteRuleResponse) {
+    option (google.api.http) = {delete: "/api/v1/rules/{id}"};
+  }
+  rpc ListRuleRevisions(ListRuleRevisionsRequest) returns (ListRuleRevisionsResponse) {
+    option (google.api.http) = {get: "/api/v1/rules/{id}/revisions"};
+  }
+  // Restores an earlier content as a new revision. This also works for a rule that
+  // was deleted; it then gets a new ID.
+  rpc RollbackRule(RollbackRuleRequest) returns (Rule) {
+    option (google.api.http) = {post: "/api/v1/rules/{id}/rollback" body: "*"};
+  }
+  // Creates or changes rules and modes from the file format. Rules are matched by
+  // cluster, namespace and name. Rules that are not in the file stay as they are.
+  // Either everything is imported or nothing.
+  rpc ImportRules(ImportRulesRequest) returns (ImportRulesResponse) {
+    option (google.api.http) = {post: "/api/v1/import" body: "*"};
+  }
+  rpc ExportRules(ExportRulesRequest) returns (ExportRulesResponse) {
+    option (google.api.http) = {get: "/api/v1/export"};
+  }
+  rpc ListModes(ListModesRequest) returns (ListModesResponse) {
+    option (google.api.http) = {get: "/api/v1/modes"};
+  }
+  // MODE_UNSPECIFIED removes the setting, so that the next wider one applies.
+  rpc SetMode(SetModeRequest) returns (SetModeResponse) {
+    option (google.api.http) = {put: "/api/v1/modes" body: "*"};
+  }
+}
+
+service ClusterService {
+  rpc ListClusters(ListClustersRequest) returns (ListClustersResponse) {
+    option (google.api.http) = {get: "/api/v1/clusters"};
+  }
+  // Registers a cluster, or replaces its issuer and keys.
+  rpc PutCluster(PutClusterRequest) returns (Cluster) {
+    option (google.api.http) = {put: "/api/v1/clusters/{cluster.name}" body: "*"};
+  }
+  rpc DeleteCluster(DeleteClusterRequest) returns (DeleteClusterResponse) {
+    option (google.api.http) = {delete: "/api/v1/clusters/{name}"};
+  }
+  rpc ListAgents(ListAgentsRequest) returns (ListAgentsResponse) {
+    option (google.api.http) = {get: "/api/v1/clusters/{cluster}/agents"};
+  }
+  // Refuses every certificate that the agent has now.
+  rpc RevokeAgent(RevokeAgentRequest) returns (RevokeAgentResponse) {
+    option (google.api.http) = {post: "/api/v1/clusters/{cluster}/revoke" body: "*"};
+  }
+  rpc ListWorkloads(ListWorkloadsRequest) returns (ListWorkloadsResponse) {
+    option (google.api.http) = {get: "/api/v1/clusters/{cluster}/workloads"};
+  }
+}
+
+service AuditService {
+  rpc ListAuditEntries(ListAuditEntriesRequest) returns (ListAuditEntriesResponse) {
+    option (google.api.http) = {get: "/api/v1/audit"};
+  }
+}
+
+message ListRulesRequest {
+  // Only rules that can apply to this cluster.
+  string cluster = 1;
+}
+message ListRulesResponse {
+  repeated Rule rules = 1;
+}
+message GetRuleRequest {
+  string id = 1;
+}
+message CreateRuleRequest {
+  Rule rule = 1;
+  // Why, for the history.
+  string comment = 2;
+}
+message UpdateRuleRequest {
+  Rule rule = 1;
+  string comment = 2;
+}
+message DeleteRuleRequest {
+  string id = 1;
+  int64 revision = 2;
+  string comment = 3;
+}
+message DeleteRuleResponse {}
+message ListRuleRevisionsRequest {
+  string id = 1;
+}
+message ListRuleRevisionsResponse {
+  // Newest first.
+  repeated RuleRevision revisions = 1;
+}
+message RuleRevision {
+  int64 revision = 1;
+  string author = 2;
+  string comment = 3;
+  google.protobuf.Timestamp at = 4;
+  // Missing if the rule was created.
+  Rule before = 5;
+  // Missing if the rule was deleted.
+  Rule after = 6;
+}
+message RollbackRuleRequest {
+  string id = 1;
+  // The current revision, as for an update.
+  int64 revision = 2;
+  // Restore the content that the rule had after this revision.
+  int64 to_revision = 3;
+  string comment = 4;
+}
+message ImportRulesRequest {
+  // YAML documents.
+  string content = 1;
+  // Only report what would happen.
+  bool dry_run = 2;
+  string comment = 3;
+}
+message ImportRulesResponse {
+  repeated string created = 1;
+  repeated string updated = 2;
+  uint32 unchanged = 3;
+  uint32 modes = 4;
+}
+message ExportRulesRequest {
+  string cluster = 1;
+}
+message ExportRulesResponse {
+  string content = 1;
+}
+message ListModesRequest {
+  string cluster = 1;
+}
+message ListModesResponse {
+  repeated ModeSetting modes = 1;
+}
+message SetModeRequest {
+  ModeSetting mode = 1;
+  string comment = 2;
+}
+message SetModeResponse {}
+
+message Cluster {
+  string name = 1;
+  // The issuer of the cluster's ServiceAccount tokens.
+  string issuer = 2;
+  // The public keys, as the cluster serves them at /openid/v1/jwks.
+  string jwks = 3;
+  // Where the agents and the controller are installed.
+  string agent_namespace = 4;
+  string agent_service_account = 5;
+  string controller_service_account = 6;
+}
+message ListClustersRequest {}
+message ListClustersResponse {
+  repeated Cluster clusters = 1;
+}
+message PutClusterRequest {
+  Cluster cluster = 1;
+  string comment = 2;
+}
+message DeleteClusterRequest {
+  string name = 1;
+  string comment = 2;
+}
+message DeleteClusterResponse {}
+message ListAgentsRequest {
+  string cluster = 1;
+}
+message ListAgentsResponse {
+  repeated Agent agents = 1;
+}
+message Agent {
+  string identity = 1;
+  string version = 2;
+  google.protobuf.Timestamp last_seen = 3;
+  uint32 pods_protected = 4;
+  uint32 pods_failed = 5;
+  uint64 rules_restored = 6;
+}
+message RevokeAgentRequest {
+  string cluster = 1;
+  string identity = 2;
+  string comment = 3;
+}
+message RevokeAgentResponse {}
+message ListWorkloadsRequest {
+  string cluster = 1;
+}
+message ListWorkloadsResponse {
+  repeated WorkloadInfo workloads = 1;
+}
+message WorkloadInfo {
+  string namespace = 1;
+  Workload workload = 2;
+  uint32 pods = 3;
+  // What applies, after all mode settings.
+  Mode mode = 4;
+  // Set if the workload cannot be protected, for example with hostNetwork.
+  string unenforceable = 5;
+}
+message ListAuditEntriesRequest {
+  // Only entries older than this ID; 0 starts with the newest.
+  int64 before = 1;
+  // At most 500; 0 means 100.
+  uint32 limit = 2;
+}
+message ListAuditEntriesResponse {
+  repeated AuditEntry entries = 1;
+}
+message AuditEntry {
+  int64 id = 1;
+  google.protobuf.Timestamp at = 2;
+  string actor = 3;
+  string action = 4;
+  string target = 5;
+  google.protobuf.Struct detail = 6;
+}

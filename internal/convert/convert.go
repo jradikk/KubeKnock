@@ -54,7 +54,7 @@ func Rule(p *apiv1.Rule) (rules.Rule, error) {
 	if err := known(p.ProtoReflect()); err != nil {
 		return fail(err.Error())
 	}
-	r := rules.Rule{ID: p.GetId(), Name: p.GetName(), Process: p.GetProcess()}
+	r := rules.Rule{ID: p.GetId(), Name: p.GetName(), Process: p.GetProcess(), Reason: p.GetReason()}
 	var ok bool
 	if r.Action, ok = actions[p.GetAction()]; !ok {
 		return fail("the action must be allow or deny")
@@ -79,6 +79,9 @@ func Rule(p *apiv1.Rule) (rules.Rule, error) {
 		c, err := netip.ParsePrefix(k.Cidr)
 		if err != nil {
 			return fail(err.Error())
+		}
+		if c != c.Masked() {
+			return fail(fmt.Sprintf("the CIDR %s has bits set after its prefix; did you mean %s?", c, c.Masked()))
 		}
 		r.Peer.CIDR = c
 	}
@@ -106,7 +109,7 @@ func Rule(p *apiv1.Rule) (rules.Rule, error) {
 
 // FromRule writes a rule.
 func FromRule(r *rules.Rule) *apiv1.Rule {
-	p := &apiv1.Rule{Id: r.ID, Name: r.Name, Process: r.Process, Action: reverse(actions, r.Action), Direction: reverse(directions, r.Direction),
+	p := &apiv1.Rule{Id: r.ID, Name: r.Name, Process: r.Process, Reason: r.Reason, Action: reverse(actions, r.Action), Direction: reverse(directions, r.Direction),
 		Scope: &apiv1.Scope{Cluster: r.Scope.Cluster, Namespace: r.Scope.Namespace, ServiceAccount: r.Scope.ServiceAccount, Workload: fromWorkload(r.Scope.Workload), MatchLabels: maps.Clone(r.Scope.MatchLabels)}}
 	switch q := &r.Peer; {
 	case q.Any:
