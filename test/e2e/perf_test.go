@@ -148,6 +148,8 @@ func TestPerformance(t *testing.T) {
 		}
 	}()
 
+	kubectl(t, "delete", "namespace", "kubeknock-db", "kubeknock-idp", agentNS, "--ignore-not-found", "--timeout=110s") // of earlier tests
+	sidecars = false
 	script(t, "deploy.sh", profile, "server")
 	helm(t, "logging.level=aggregated", "logging.aggregationInterval=60s") // as installed by default
 	ready(t)

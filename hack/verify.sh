@@ -3,10 +3,13 @@
 # the installation, all end-to-end tests and the removal.
 #   verify.sh [rounds] [profile...]
 # With REPORT=<directory>, the result of every test is appended to results.tsv there.
+# With PERF=1, the first round also measures the performance of each profile.
+# Without a list of profiles, it also follows the installation guide on a new cluster.
 # It stops at the first failure and leaves that cluster running, to look into it.
 source "$(dirname "$0")/lib.sh"
 cd "$ROOT" || exit 1
 ROUNDS=${1:-1}; shift || true
+GUIDE=; [ $# -gt 0 ] || GUIDE=1
 read -r -a LIST <<<"${*:-flannel ambient cilium multinode multi airgap}"
 for p in "${LIST[@]}"; do require_profile "$p"; done
 [ -z "$(sudo cat "$OWNER_FILE" 2>/dev/null)" ] || die "a test cluster already exists; run make cluster-down first"
@@ -30,7 +33,16 @@ for r in $(seq "$ROUNDS"); do
     fi
     log "round $r, $p: $pass passed, $fail failed, $skip skipped, exit code $rc"
     [ $rc = 0 ] && [ "$skip" = 0 ] && [ "$pass" -gt 0 ] || { grep -E '^\s*--- FAIL|_test.go:' "$out" | tail -n 20 >&2; die "round $r, $p failed; see $out"; }
+    if [ -n "${PERF:-}" ] && [ "$r" = 1 ] && [ "$p" != multi ]; then
+      hack/perf.sh "$p" >"$STATE/perf-$p.log" 2>&1 || { tail -n 20 "$STATE/perf-$p.log" >&2; die "performance of $p; see $STATE/perf-$p.log"; }
+      [ -z "${REPORT:-}" ] || cp "$STATE/$p/performance.md" "$REPORT/performance-$p.md"
+      log "performance of $p measured"
+    fi
     hack/cluster.sh down "$p" >>"$out" 2>&1 || { tail -n 20 "$out" >&2; die "round $r, $p: not removed"; }
   done
 done
+if [ $GUIDE ]; then
+  { hack/cluster.sh up flannel && hack/guide-check.sh flannel && hack/cluster.sh down flannel; } >"$STATE/verify-guide.log" 2>&1 || { tail -n 40 "$STATE/verify-guide.log" >&2; die "the installation guide does not work"; }
+  log "every command of docs/install.md works"
+fi
 log "all of ${LIST[*]} passed, $ROUNDS time(s)"

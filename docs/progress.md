@@ -5,18 +5,14 @@ Last update: 2026-12-26
 | Milestone | State |
 |---|---|
 | M0 | Done. 261 of 261 checks passed in three rounds on three profiles; see `docs/m0-report.md` |
-| M1 | Code, chart and end-to-end suite are written. **Nothing of it has run on a cluster yet**; the datapath has only been compiled |
-| M2 | Written, with unit tests: server, API, controller, enrolment, rule sync, agent integration, both charts, end-to-end tests. **Not run on a cluster yet.** To do: the `multi` profile test |
-| M3 | Written, with unit tests: holding, requests, approvals, command line client, end-to-end tests. **Not run on a cluster yet** |
-| M4 | Written, with unit tests: login through OIDC, roles, statistics, suggestions, webhooks, exemptions, the UI. The browser tests pass against a server with sample data. The tests for a deployed server are written. **Not run on a cluster yet** |
-| M5 | Written, with unit tests: sidecar agent, injection webhooks, chart. To do: the end-to-end tests in sidecar mode. **Not run on a cluster yet** |
-| M6 | Not started |
+| M1 to M5 | Written. Each part has passed on `flannel` at least once, except the sidecar mode, which has not run yet. No gate has been run |
+| M6 | Written: programs, integration guide, two servers, air-gapped profile, upgrade and rollback, performance test, OTLP export, install guide. Not run on a cluster yet, except the program lookup |
 
 ## Next steps
 
-1. When the M0 gate has finished: add the results to `docs/m0-report.md`, measure performance again on an idle VM, write the Talos script.
-2. Install Docker for image builds and k3d, then run the M1 suite on `flannel` and fix what it finds, before relying on anything built on top.
-3. Implement the `multinode` profile and run the M1 gate.
+1. The complete suite once on every profile: `hack/verify.sh 1 <profile>`. Fix what it finds.
+2. The gates: `REPORT=docs/reports/<milestone> hack/verify.sh 3 <profiles>`, with `PERF=1` for M6. The suite holds the tests of all milestones, so one run of three rounds is the gate for all of them.
+3. The reports, one for each milestone.
 
 ## Things to know
 
