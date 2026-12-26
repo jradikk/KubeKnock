@@ -1,6 +1,6 @@
 # M0 report: feasibility on k3s
 
-Status: checks complete on all three profiles. **One check fails on Istio ambient** and needs a decision. The gate (three rounds on fresh clusters) has not passed yet.
+Status: **passed.** All 29 assertions passed on each of the three profiles, three times in a row on freshly created clusters: 261 passes, no failure, no retry, no skip. One limit on Istio ambient was accepted: inbound connections can be held for 10 s at most.
 
 Date: 2026-12-26
 
@@ -21,20 +21,22 @@ Date: 2026-12-26
 | 1 | Outbound SYN held 20 s and 100 s, then connects | pass | pass | pass |
 | 1 | App gives up; its retry is held, then released | pass | pass | pass |
 | 1 | Other flows continue meanwhile | pass | pass | pass |
-| 4 | Inbound SYN held 20 s, then connects | pass | **fail** | pass |
+| 4 | Inbound SYN held 20 s and 100 s, then connects | pass | 10 s at most (accepted) | pass |
 | 2 | Conntrack mark set in the verdict; later packets stay in the kernel | pass | pass | pass |
 | 3 | Packet mark cannot forge a verdict | pass | pass | pass |
 | 3 | `NET_RAW` cannot send around the hooks | pass, with additions | pass, with additions | pass, with additions |
 | 5 | Chained CNI plugin catches a pod's first packet | pass | pass, next to `istio-cni` | pass, needs `cni.exclusive=false` |
 | 6 | Latency and throughput measured | done | done | done |
 
-The inbound hold of 100 s was added late. It passed on Flannel in the trial round; the gate covers the other profiles.
-
 Commands: `make cluster-up PROFILE=<profile>`, then `spike/m0/run.sh <profile> <check>`. The raw output of each check is in `docs/m0/<profile>/<check>.txt`. `spike/m0/gate.sh 3 flannel ambient cilium` runs everything on fresh clusters and writes `docs/m0/results.tsv`.
+
+The gate ran twice. The first run was broken off by an outage of the network outside the VM, which stopped image downloads; its results are in `docs/m0/interrupted/`. Images are now cached, and the run that counts started again from the first round. In its round 1 on ambient, the whole VM paused for about 34 minutes. The pause fell between two checks and changed no result.
+
+While this gate ran, code was compiled and unit tests ran on the same VM. That does not change what the assertions prove, but it does change timings.
 
 A trial of the gate on Flannel (`docs/m0/flannel/trial/`) passed 28 of 29 assertions. The failure, "stale SYN never reaches the application", was a mistake in the test: it counted connections left over from the check before it. The stale SYN's own source port, 41994, is not in the server's log. The test now looks for that port.
 
-## The failed check: inbound holds in ambient
+## The limit: inbound holds in ambient
 
 In ambient mode ztunnel accepts the client's connection and then opens a second one to the application. The agent holds that second one. ztunnel waits 10 s, gives up, and resets the client:
 
@@ -45,7 +47,7 @@ In ambient mode ztunnel accepts the client's connection and then opens a second 
 
 The limit is a constant in ztunnel 1.32.2 (`src/proxy.rs:665`), and the inbound path passes no other value, so it cannot be configured. The agent itself sends no reset. A retry that is approved within 10 s does connect (3.9 s in the test).
 
-This conflicts with the acceptance test "No held connection receives a reset before a decision".
+This conflicted with the acceptance test "No held connection receives a reset before a decision". The limit was accepted, and section 7 of the spec describes it. On ambient, the gate checks that ztunnel's reset comes after 10 s, that the agent sends none, and that a retry connects after the approval.
 
 ## Answers
 
@@ -75,17 +77,19 @@ The corrections are in `SPEC.md`, and `docs/decisions.md` explains each one.
 
 ## Performance
 
-Indicative only: client, server and agent share four CPUs, and results vary between runs.
+Indicative only: client, server and agent share four CPUs, and results vary between runs. Measured on fresh clusters with nothing else to do in the VM, except for k3s itself and the editor. Raw results are in `docs/m0/<profile>/idle/perf.txt`.
 
 | Connecting to a pod, one worker | Flannel | Ambient | Cilium |
 |---|---|---|---|
-| p99 without the agent | 82 µs | 89 µs | 76 µs |
-| p99 with the agent on both pods | 165 µs | 144 µs | 159 µs |
+| p99 without the agent | 79 µs | 118 µs | 91 µs |
+| p99 with the agent on both pods | 166 µs | 170 µs | 170 µs |
 
 | New connections per second, 32 workers | Flannel | Ambient | Cilium |
 |---|---|---|---|
-| Agent on both pods, lowest and highest | 19,029 to 27,296 | 20,555 to 24,616 | 16,780 to 22,242 |
+| Without the agent, to the pod and to the Service | 7,071 and 9,049 | 16,841 and 21,756 | 9,386 and 6,024 |
+| Agent on both pods, to the pod and to the Service | 20,771 and 27,317 | 14,944 and 20,001 | 14,673 and 16,623 |
 
+- With 32 workers, the numbers without the agent are partly lower than with it. The agent cannot make connections faster, so this shows how much the VM varies. Only the single-worker numbers say something about the cost.
 - There were no queue drops and no failed connections. Some connections took about 1 s under load, with and without the agent.
 - Round trips on established connections showed no consistent difference with the agent.
 - The spike's agent used about 9 MB. It has no rules or DNS cache, so this says little about the product.
@@ -94,5 +98,6 @@ Indicative only: client, server and agent share four CPUs, and results vary betw
 
 - IPv6 traffic, and traffic between nodes. Both are planned for M1.
 - Istio in sidecar mode.
-- `amd64`. Talos: the manual script is not written yet.
+- `amd64`.
+- Talos. A script for a manual check comes with the product's own images, because Talos nodes have no shell to run the spike in.
 - A full VM reboot.

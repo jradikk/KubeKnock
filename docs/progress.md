@@ -4,7 +4,7 @@ Last update: 2026-12-26
 
 | Milestone | State |
 |---|---|
-| M0 | Checks done. The three-round gate was restarted after an outage outside the VM broke the first run; the results of that run are in `docs/m0/interrupted/` |
+| M0 | Done. 261 of 261 checks passed in three rounds on three profiles; see `docs/m0-report.md` |
 | M1 | Code, chart and end-to-end suite are written. **Nothing of it has run on a cluster yet**; the datapath has only been compiled |
 | M2 | Written, with unit tests: server, API, controller, enrolment, rule sync, agent integration, both charts, end-to-end tests. **Not run on a cluster yet.** To do: the `multi` profile test |
 | M3 | Written, with unit tests: holding, requests, approvals, command line client, end-to-end tests. **Not run on a cluster yet** |
