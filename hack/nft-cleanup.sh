@@ -2,7 +2,7 @@
 # Remove only the chains and rules that kube-proxy, the CNI, Cilium or Istio created
 # through iptables-nft. A table is deleted only once it holds no other rule.
 source "$(dirname "$0")/lib.sh"
-OURS='KUBE-|CNI-|FLANNEL|CILIUM|ISTIO|istio'
+OURS=${NFT_MATCH:-'KUBE-|CNI-|FLANNEL|CILIUM|ISTIO|istio'}
 for fam in ip ip6; do
   for t in mangle nat filter raw; do
     sudo nft list table $fam $t >/dev/null 2>&1 || continue

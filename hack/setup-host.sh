@@ -11,6 +11,20 @@ if [ -n "$missing" ]; then
   # shellcheck disable=SC2086
   sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y -qq --no-install-recommends $missing
 fi
+# Docker builds the images and runs the k3d nodes. hack/docker.sh starts it on demand.
+# It must not set the policy of the FORWARD chain to drop, which would cut other
+# networks of this machine. Masked units keep the package from starting it now.
+if ! dpkg -s docker.io docker-buildx >/dev/null 2>&1; then
+  [ -e /etc/docker/daemon.json ] && die "/etc/docker/daemon.json exists, but docker.io is not installed: check it first"
+  sudo mkdir -p /etc/docker
+  echo '{"ip-forward-no-drop": true, "log-opts": {"max-size": "5m"}}' | sudo tee /etc/docker/daemon.json >/dev/null
+  units="docker.service docker.socket containerd.service"
+  # shellcheck disable=SC2086
+  sudo systemctl mask -q $units
+  sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y -qq --no-install-recommends docker.io docker-buildx
+  # shellcheck disable=SC2086
+  { sudo systemctl unmask -q $units; sudo systemctl disable -q $units; }
+fi
 if [ -z "$(swapon --show --noheadings)" ]; then
   free=$(df -BG --output=avail / | tail -1 | tr -dc 0-9); size=8; [ "$free" -ge 40 ] || size=4
   if [ ! -e /swapfile ]; then sudo fallocate -l ${size}G /swapfile; sudo chmod 600 /swapfile; sudo mkswap /swapfile >/dev/null; fi

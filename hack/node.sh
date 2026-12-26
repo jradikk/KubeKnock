@@ -1,35 +1,61 @@
 #!/usr/bin/env bash
-# What the tests need from the node itself. Works only on our own test cluster.
+# What the tests need from the nodes themselves. Works only on our own test cluster.
 source "$(dirname "$0")/lib.sh"
 ACTION=${1:-}; NAME=kubeknock
 PROFILE="$(sudo sed -n 's/^PROFILE=//p' "$OWNER_FILE")"; require_profile "$PROFILE"
-cni_dir() { sudo k3s crictl info 2>/dev/null | jq -r '.config.cni.confDir // .cniconfig.PluginConfDir'; }
-bin_dirs() { sudo k3s crictl info 2>/dev/null | jq -r '.cniconfig.PluginDirs[]'; }
-rules() { # our tables in any network namespace, the host's included
-  sudo nft list tables | grep -w "$NAME" | sed 's/^/host: /' || true
-  for n in $(sudo ls /run/netns 2>/dev/null); do sudo ip netns exec "$n" nft list tables 2>/dev/null | grep -w "$NAME" | sed "s/^/$n: /" || true; done
+case $PROFILE in multinode|multi) K3D=1;; *) K3D=;; esac
+# A node is this machine, or a container of k3d. "on" runs a command on it, "root"
+# is its file system, and "innet" runs a program of this machine in its network.
+nodes() { if [ $K3D ]; then sudo docker ps --filter label=app=k3d --format '{{.Names}}' | sort; else echo host; fi; }
+pid_of() { sudo docker inspect -f '{{.State.Pid}}' "$1"; }
+on() { local n=$1; shift; if [ $K3D ]; then sudo docker exec "$n" "$@"; elif [ "$1" = crictl ]; then sudo k3s "$@"; else sudo "$@"; fi; }
+root() { [ -z "$K3D" ] || echo "/proc/$(pid_of "$1")/root"; }
+innet() { local n=$1; shift; if [ $K3D ]; then sudo nsenter -t "$(pid_of "$n")" -n "$@"; else sudo "$@"; fi; }
+cni_dir() { on "$1" crictl info 2>/dev/null | jq -r '.config.cni.confDir // .cniconfig.PluginConfDir'; }
+bin_dirs() { on "$1" crictl info 2>/dev/null | jq -r '.cniconfig.PluginDirs[]'; }
+rules() { # our tables in any network namespace, that of the node included
+  local n r p
+  for n in $(nodes); do
+    r="$(root "$n")"
+    innet "$n" nft list tables | grep -w "$NAME" | sed "s/^/$n: /" || true
+    for p in $(sudo ls "$r/run/netns" 2>/dev/null); do sudo nsenter --net="$r/run/netns/$p" nft list tables 2>/dev/null | grep -w "$NAME" | sed "s/^/$n $p: /" || true; done
+  done
+  [ -z "$K3D" ] || sudo nft list tables | grep -w "$NAME" | sed 's/^/machine: /' || true
 }
 wait_api() { for _ in $(seq 90); do kubectl --kubeconfig "$(kubeconfig_for "$PROFILE")" get --raw /readyz >/dev/null 2>&1 && return; sleep 2; done; die "the API did not come back"; }
 case $ACTION in
 rules) rules;;
 leftovers)
   rules
-  sudo grep -l "\"$NAME\"" -r "$(cni_dir)" 2>/dev/null || true
-  for d in $(bin_dirs); do sudo test -e "$d/$NAME" && echo "$d/$NAME"; done
-  for f in /run/$NAME /var/lib/$NAME; do sudo test -e "$f" && echo "$f"; done
+  for n in $(nodes); do
+    r="$(root "$n")"
+    sudo grep -l "\"$NAME\"" -r "$r$(cni_dir "$n")" 2>/dev/null || true
+    for d in $(bin_dirs "$n"); do sudo test -e "$r$d/$NAME" && echo "$n: $d/$NAME"; done
+    for f in /run/$NAME /var/lib/$NAME; do sudo test -e "$r$f" && echo "$n: $f"; done
+  done
   sudo bpftool -j prog 2>/dev/null | jq -r '.[].name // empty' | grep '^kk_' || true;;
-wait-cni)
-  for _ in $(seq 60); do sudo grep -qrF -- "$2" "$(cni_dir)" 2>/dev/null && exit 0; sleep 1; done; die "not in the CNI configuration: $2";;
-kill-agent)
+wait-cni) # on every node
+  for n in $(nodes); do
+    d="$(root "$n")$(cni_dir "$n")"; ok=
+    for _ in $(seq 60); do sudo grep -qrF -- "$2" "$d" 2>/dev/null && { ok=1; break; }; sleep 1; done
+    [ $ok ] || die "not in the CNI configuration of $n: $2"
+  done;;
+kill-agent) # on every node; the processes of k3d nodes are visible here too
   assert_owned "$PROFILE"
   for p in $(pgrep -f '^/agent run '); do grep -q kubepods "/proc/$p/cgroup" && sudo kill -KILL "$p"; done;;
 restart-k3s)
-  assert_owned "$PROFILE"; "$ROOT/hack/netguard.sh" start
+  assert_owned "$PROFILE"; [ -z "$K3D" ] || die "in k3d, k3s is the node itself: use restart-node"
+  "$ROOT/hack/netguard.sh" start
   sudo systemctl restart k3s; "$ROOT/hack/netguard.sh" cancel; wait_api;;
 restart-node) # stops every container and clears the runtime state, as a reboot would
   assert_owned "$PROFILE"; "$ROOT/hack/netguard.sh" start
-  sudo /usr/local/bin/k3s-killall.sh >"$STATE/$PROFILE/killall.log" 2>&1
-  sudo rm -rf /run/k3s /run/$NAME
-  sudo systemctl start k3s; "$ROOT/hack/netguard.sh" cancel; wait_api;;
+  if [ $K3D ]; then # /run is in memory and empty after this
+    for n in $(nodes); do sudo docker restart -t 20 "$n" >/dev/null; done
+  else
+    sudo /usr/local/bin/k3s-killall.sh >"$STATE/$PROFILE/killall.log" 2>&1
+    sudo rm -rf /run/k3s /run/$NAME
+    sudo systemctl start k3s
+  fi
+  "$ROOT/hack/netguard.sh" cancel; wait_api;;
 *) die "usage: node.sh rules|leftovers|wait-cni TEXT|kill-agent|restart-k3s|restart-node";;
 esac
