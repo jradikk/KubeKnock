@@ -40,7 +40,7 @@ k3s_up() {
   local cni_args=()
   [ "$PROFILE" = cilium ] && cni_args=(--flannel-backend=none --disable-network-policy --disable-kube-proxy)
   write_owner
-  load_images
+  [ "$PROFILE" = airgap ] || load_images
   "$ROOT/hack/netguard.sh" start
   # k3s turns forwarding on and never turns it off again.
   sysctl net.ipv4.ip_forward net.ipv6.conf.all.forwarding | tr -d ' ' | sudo tee "$(dirname "$OWNER_FILE")/sysctl" >/dev/null
@@ -50,6 +50,7 @@ k3s_up() {
     --disable=traefik,servicelb,metrics-server,local-storage \
     --node-ip="$NODE_IP,$NODE_IP6" --cluster-cidr=10.42.0.0/16,fd6b:6e6f:42::/56 --service-cidr=10.43.0.0/16,fd6b:6e6f:43::/112 \
     --flannel-ipv6-masq --write-kubeconfig-mode=600 "${cni_args[@]}" >"$STATE/$PROFILE/install.log" 2>&1
+  [ "$PROFILE" != airgap ] || { gap_up; sudo systemctl daemon-reload; }
   sudo systemctl start k3s
   "$ROOT/hack/netguard.sh" cancel
   sudo install -m600 -o "$(id -u)" -g "$(id -g)" /etc/rancher/k3s/k3s.yaml "$KC"
@@ -74,6 +75,8 @@ istio_install() {
 
 # shellcheck source=hack/k3d.sh
 source "$ROOT/hack/k3d.sh"
+# shellcheck source=hack/airgap.sh
+source "$ROOT/hack/airgap.sh"
 
 cluster_up() {
   "$ROOT/hack/check-host.sh" >/dev/null || die "host check failed; run make check-host"
@@ -81,6 +84,7 @@ cluster_up() {
   mkdir -p "$STATE/$PROFILE"
   case $PROFILE in
     flannel|ambient|cilium) k3s_up ;;
+    airgap) registry_up; k3s_up ;;
     multinode|multi) k3d_up; log "cluster $PROFILE is ready: $KC"; return 0 ;;
     *) die "profile $PROFILE is not implemented yet" ;;
   esac
@@ -88,13 +92,14 @@ cluster_up() {
   wait_for 300 "a Ready node" sh -c "$K get nodes --no-headers | grep -qw Ready"
   wait_for 300 "CoreDNS" $K -n kube-system rollout status deploy/coredns --timeout=5s
   [ "$PROFILE" = ambient ] && istio_install
+  [ "$PROFILE" = airgap ] && gap_check
   log "cluster $PROFILE is ready: $KC"
 }
 
 leftovers() {
   { ip -br link | awk '{print $1}' | grep -E '^(cni0|flannel|cilium|lxc|veth|istio)' || true
     for d in /var/lib/rancher /etc/rancher /var/lib/kubelet /var/lib/cni /etc/cni /opt/cni /run/k3s /run/flannel /run/cilium /var/run/istio-cni /var/run/ztunnel /sys/fs/bpf/cilium /sys/fs/bpf/tc/globals; do [ -e "$d" ] && echo "$d"; done
-    sudo nft list ruleset 2>/dev/null | grep -E 'KUBE-|CNI-|FLANNEL|CILIUM|ISTIO|kubeknock' | head -5 || true
+    sudo nft list ruleset 2>/dev/null | grep -E 'KUBE-|CNI-|FLANNEL|CILIUM|ISTIO|kubeknock|kk_airgap' | head -5 || true
     ip rule | grep -vE '^(0|32766|32767):' || true
     sudo bpftool -j prog 2>/dev/null | jq -r '.[].name // empty' | grep -E '^(cil_|tail_|sock[46]_|kk_)' || true
     pgrep -af 'containerd-shim|k3s |bin/m0 agent|^/agent run|^/sidecar run' || true
@@ -115,9 +120,10 @@ cluster_down() {
     sudo rm -f "$OWNER_FILE"; rm -f "$KC"
     log "cluster $PROFILE removed, nothing left behind"; return 0 ;;
   esac
-  if sudo test -S /run/k3s/containerd/containerd.sock; then save_images; fi
+  if [ "$PROFILE" != airgap ] && sudo test -S /run/k3s/containerd/containerd.sock; then save_images; fi
   "$ROOT/hack/netguard.sh" start
   [ -x /usr/local/bin/k3s-uninstall.sh ] && sudo /usr/local/bin/k3s-uninstall.sh >"$STATE/$PROFILE/uninstall.log" 2>&1
+  [ "$PROFILE" != airgap ] || { gap_down; registry_down; }
   # What the k3s script leaves behind. Each item belongs to Cilium, Istio, Flannel or the CNI.
   for l in cilium_host cilium_net cilium_vxlan flannel.1 flannel-v6.1 cni0; do sudo ip link del $l 2>/dev/null || true; done
   ip -br link | awk '{print $1}' | sed 's/@.*//' | grep -E '^(lxc|veth)' | xargs -r -n1 sudo ip link del 2>/dev/null || true

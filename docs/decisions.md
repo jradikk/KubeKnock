@@ -117,3 +117,9 @@ Choices made while building KubeKnock that the specification left open, and smal
 **56. Containers with `NET_ADMIN`, `SYS_ADMIN` or `privileged` in a pod with a sidecar are reported, not refused.** They can remove the rules. Debug containers count too. Refusing them is the job of an admission policy.
 
 **57. A sidecar keeps the last rules in its own volume in memory.** The spec said "in memory only". A sidecar that restarts while the server is away would then fall back to the default mode, which can be permissive, under a running application.
+
+**58. Programs are found with three eBPF tracing programs per node**, on `tcp_connect`, `udp_sendmsg` and `udpv6_sendmsg`. They are the only part of KubeKnock outside the pods. They only observe, and they disappear with the agent. Their source has the licence "MIT or GPL-2.0", because the kernel gives the needed helpers only to GPL-compatible programs.
+
+**59. The path of a program is believed only if the process still runs the file that the kernel saw** when the connection was opened. Otherwise a process could connect and then start an allowed program while its packet waits. If anything does not fit, the program counts as unknown and rules that name one do not match, also rules that deny. So use allow rules with programs, not deny rules.
+
+**60. Several processes that send UDP from the same local port of a pod cannot always be told apart.** Such a port can be shared only by processes of the same user in the same container network.

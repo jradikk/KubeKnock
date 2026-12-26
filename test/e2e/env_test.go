@@ -266,7 +266,8 @@ func setRules(t testing.TB, yaml, wantMessage string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := run(time.Minute, cm, "kubectl", "replace", "-f", "-"); err != nil {
+	// In the name of Helm, or the next upgrade would refuse to change it back.
+	if _, err := run(time.Minute, cm, "kubectl", "apply", "--server-side", "--force-conflicts", "--field-manager=helm", "-f", "-"); err != nil {
 		t.Fatal(err)
 	}
 	// The kubelet refreshes the volume when it handles its pod, which this triggers.

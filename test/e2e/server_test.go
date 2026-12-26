@@ -48,6 +48,11 @@ func call(t testing.TB, method, path string, body any, token string) (int, map[s
 	fmt.Sscan(out[i+1:], &code)
 	m := map[string]any{}
 	_ = json.Unmarshal([]byte(out[:i]), &m)
+	for k, v := range m { // the API writes empty lists; nil is easier to test
+		if l, ok := v.([]any); ok && len(l) == 0 {
+			delete(m, k)
+		}
+	}
 	return code, m
 }
 
@@ -94,7 +99,7 @@ func TestServer(t *testing.T) {
 				t.Run(s.name, s.fn)
 			}
 		}},
-		{"Uninstall", serverUninstall},
+		{"SampleClient", sampleClient}, {"HighAvailability", highAvailability}, {"Uninstall", serverUninstall},
 	} {
 		if !t.Run(s.name, s.fn) {
 			t.Fatal("stopped: the next steps need this one")

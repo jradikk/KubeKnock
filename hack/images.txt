@@ -1,0 +1,7 @@
+# Every image that the profile airgap needs besides our own.
+docker.io/rancher/klipper-helm:v0.14.2-build20261207
+docker.io/rancher/mirrored-coredns-coredns:1.15.0
+docker.io/rancher/mirrored-pause:3.10.2
+docker.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
+docker.io/library/busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+docker.io/library/postgres:18.7-alpine3.24@sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df

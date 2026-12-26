@@ -11,7 +11,13 @@ load() { # name of the image, node ("" for this machine)
   else sudo k3s ctr -n k8s.io images import "$STATE/images/$1.tar" >/dev/null; fi
 }
 case $PROFILE in multinode|multi) nodes="$(sudo docker ps --filter label=app=k3d --format '{{.Names}}')";; *) nodes="";; esac
-for i in agent server controller tool; do
+ours="agent server controller tool"
+if [ "$PROFILE" = airgap ]; then # all but the test tool come from the registry, as in a real installation
+  ours=tool
+  # shellcheck source=hack/airgap.sh
+  (source "$ROOT/hack/airgap.sh"; push_ours)
+fi
+for i in $ours; do
   # The digest tells whether the cluster already has this build.
   id="$(sudo sed -n 's/^ID=//p' "$OWNER_FILE") $(sha256sum "$STATE/images/$i.tar" | cut -d' ' -f1)"
   [ "$(cat "$STATE/$PROFILE/image-$i" 2>/dev/null)" = "$id" ] && continue
@@ -20,12 +26,17 @@ for i in agent server controller tool; do
 done
 MODE=${2:-files}; [ "$PROFILE" = multi ] && MODE=server
 K="kubectl --kubeconfig $KC"; H="helm --kubeconfig $KC"; T="$ROOT/test/e2e/testdata"
+AGENT=() SERVER=()
+if [ "$PROFILE" = airgap ]; then
+  AGENT=(--set image.repository=docker.io/kubeknock/kubeknock-agent --set image.pullPolicy=Always --set controller.image.repository=docker.io/kubeknock/kubeknock-controller)
+  SERVER=(--set image.repository=docker.io/kubeknock/kubeknock-server --set image.pullPolicy=Always)
+fi
 namespace() { $K create namespace "$1" --dry-run=client -o yaml | $K apply -f - >/dev/null; }
 field() { $K -n kubeknock get secret "$1" -o jsonpath="{.data.$2}" | base64 -d; }
 namespace kubeknock
 if [ "$MODE" = files ]; then
   $H upgrade --install kubeknock-agent "$ROOT/charts/agent" -n kubeknock --reset-values \
-    -f "$T/values.yaml" --set-file "rules.rules\.yaml=$T/rules.yaml" --wait --timeout 4m >/dev/null
+    -f "$T/values.yaml" "${AGENT[@]}" --set-file "rules.rules\.yaml=$T/rules.yaml" --wait --timeout 4m >/dev/null
   log "agents installed on $PROFILE"; exit 0
 fi
 
@@ -60,7 +71,7 @@ $K -n kubeknock get configmap idp-ca -o jsonpath='{.data.ca\.crt}' >"$STATE/$PRO
 sed "s/NODE_ADDRESS/$node/g" "$T/idp.yaml" | $K apply -f - >/dev/null
 $K -n kubeknock-idp rollout status deployment/dex --timeout=180s >/dev/null
 # 3. The server.
-$H upgrade --install kubeknock-server "$ROOT/charts/server" -n kubeknock --reset-values -f "$T/values-server.yaml" \
+$H upgrade --install kubeknock-server "$ROOT/charts/server" -n kubeknock --reset-values -f "$T/values-server.yaml" "${SERVER[@]}" \
   --set "oidc.issuer=https://$node:30556/dex" --set "oidc.url=https://$node:30080" --set "agents.names={$node}" --wait --timeout 6m >/dev/null
 mode=daemonset; [ "$MODE" = sidecar ] && mode=sidecar
 connect() { # kubeconfig, name of the cluster, address of the server
@@ -69,7 +80,7 @@ connect() { # kubeconfig, name of the cluster, address of the server
     '{cluster: {issuer: $iss, jwks: ., agentNamespace: "kubeknock", agentServiceAccount: "kubeknock-agent", controllerServiceAccount: "kubeknock-agent-controller"}, comment: "test"}' |
     curl -fsS -m 20 --cacert "$STATE/$PROFILE/ca.crt" -X PUT -H "Authorization: Bearer $(field kubeknock-server-admin token)" -H 'Content-Type: application/json' -d @- "https://$node:30080/api/v1/clusters/$2" >/dev/null
   # 5. The agents and the controller, with the root certificate of the server.
-  helm --kubeconfig "$1" upgrade --install kubeknock-agent "$ROOT/charts/agent" -n kubeknock --create-namespace --reset-values -f "$T/values.yaml" \
+  helm --kubeconfig "$1" upgrade --install kubeknock-agent "$ROOT/charts/agent" -n kubeknock --create-namespace --reset-values -f "$T/values.yaml" "${AGENT[@]}" \
     --set cluster.name="$2" --set agentMode.default=$mode --set server.address="$3" --set-file server.caCert=<(field kubeknock-server-ca 'tls\.crt') --wait --timeout 4m >/dev/null
 }
 connect "$KC" e2e kubeknock-server-agents.kubeknock.svc:8443

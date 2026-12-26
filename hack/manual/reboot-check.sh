@@ -23,6 +23,7 @@ before)
   assert_owned "$PROFILE"; "$ROOT/hack/external.sh" up
   $K apply -f "$ROOT/test/e2e/testdata/workloads.yaml" >/dev/null
   for ns in peers strict gated; do $K -n $ns wait pod --all --for=condition=Ready --timeout=180s >/dev/null; done
+  sudo systemctl enable -q k3s # the test clusters do not start by themselves otherwise
   checks; cat /proc/sys/kernel/random/boot_id >"$STATE/$PROFILE/boot-id"
   [ $bad = 0 ] && echo "Now reboot, and then run: $0 after $PROFILE";;
 after)

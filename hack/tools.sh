@@ -26,4 +26,6 @@ tar -xzf "$C/istioctl.tgz" -C "$TOOLS/bin" istioctl
 install -m755 "$C/k3d" "$TOOLS/bin/k3d"
 # The k3s binary acts as kubectl when it is called by that name.
 install -m755 "$C/k3s" "$TOOLS/bin/k3s"; ln -sf k3s "$TOOLS/bin/kubectl"
+# A registry for the profile airgap, and the tool that fills it.
+[ "$(cat "$TOOLS/bin/.crane" 2>/dev/null)" = "$CRANE_VERSION" ] || { GOBIN="$TOOLS/bin" go install "github.com/google/go-containerregistry/cmd/crane@$CRANE_VERSION"; echo "$CRANE_VERSION" >"$TOOLS/bin/.crane"; }
 log "tools ready"
