@@ -58,6 +58,9 @@ func Open(ctx context.Context, url string) (*Store, error) {
 	if err != nil {
 		return nil, errors.New("invalid database URL") // the original error could show the password
 	}
+	// Without this, only connections that were idle for a second are checked, and after a
+	// quick restart of the database the first requests would get dead ones and fail.
+	c.ShouldPing = func(context.Context, pgxpool.ShouldPingParams) bool { return true }
 	db, err := pgxpool.NewWithConfig(ctx, c)
 	if err != nil {
 		return nil, err
