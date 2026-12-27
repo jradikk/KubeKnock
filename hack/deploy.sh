@@ -86,6 +86,8 @@ $K -n kubeknock-idp rollout status deployment/dex --timeout=180s >/dev/null
 # 3. The server.
 $H upgrade --install kubeknock-server "$CHARTS/server" -n kubeknock --reset-values -f "$T/values-server.yaml" "${SERVER[@]}" \
   --set "oidc.issuer=https://$node:30556/dex" --set "oidc.url=https://$node:30080" --set "agents.names={$node}" --wait --timeout 6m >/dev/null
+# After an upgrade: servers before M6 stop at once, and a connection to one that is about to go hangs.
+for _ in $(seq 60); do [ -n "$($K -n kubeknock get pod -l app.kubernetes.io/name=kubeknock-server -o jsonpath='{.items[*].metadata.deletionTimestamp}')" ] || break; sleep 1; done
 # The Pod is ready a moment before the node port leads to it. Until then, kube-proxy refuses
 # the connection and Cilium answers "no route to host".
 curl -sS -o /dev/null -m 60 --retry 30 --retry-delay 1 --retry-all-errors --cacert "$STATE/$PROFILE/ca.crt" "https://$node:30080/" || die "the API does not answer"

@@ -118,7 +118,7 @@ func TestServer(t *testing.T) {
 				t.Run(s.name, s.fn)
 			}
 		}},
-		{"SampleClient", sampleClient}, {"HighAvailability", highAvailability}, {"Uninstall", serverUninstall},
+		{"SampleClient", sampleClient}, {"RollingRestart", rollingRestart}, {"HighAvailability", highAvailability}, {"Uninstall", serverUninstall},
 	} {
 		if !t.Run(s.name, s.fn) {
 			t.Fatal("stopped: the next steps need this one")

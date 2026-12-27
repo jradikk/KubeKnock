@@ -61,6 +61,39 @@ func sampleClient(t *testing.T) {
 
 // highAvailability runs two servers. Every change is made through a chosen one, so
 // that one of the two is never the one that the agent talks to.
+// rollingRestart replaces the only server while a client connects again and again, as an
+// upgrade does. Not one of its requests may fail or hang.
+func rollingRestart(t *testing.T) {
+	token := admin(t)
+	stop, done := make(chan struct{}), make(chan struct{})
+	var n int
+	var failed []string
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(20 * time.Millisecond):
+			}
+			out, err := run(20*time.Second, "", "curl", "-sS", "-m", "5", "--cacert", caFile(), "-o", "/dev/null", "-w", "%{http_code}", "-H", "Authorization: Bearer "+token, "https://"+nodeIP(t)+":30080/api/v1/rules?limit=1")
+			if n++; err != nil || out != "200" {
+				failed = append(failed, fmt.Sprint(time.Now().Format(time.TimeOnly), " ", out, " ", err))
+			}
+		}
+	}()
+	kubectl(t, "-n", agentNS, "rollout", "restart", serverDeploy)
+	kubectl(t, "-n", agentNS, "rollout", "status", serverDeploy, "--timeout=115s")
+	time.Sleep(10 * time.Second) // until the old one is gone
+	close(stop)
+	<-done
+	t.Logf("%d requests, %d failed", n, len(failed))
+	if len(failed) > 0 || n < 50 {
+		t.Errorf("failed: %v", failed)
+	}
+	serverPush2(t, "after-rolling")
+}
+
 func highAvailability(t *testing.T) {
 	scale(t, agentNS, serverDeploy, 2)
 	defer scale(t, agentNS, serverDeploy, 1)

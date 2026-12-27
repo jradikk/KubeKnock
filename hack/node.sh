@@ -22,13 +22,18 @@ rules() { # our tables in any network namespace, that of the node included
   done
   [ -z "$K3D" ] || sudo nft list tables | grep -w "$NAME" | sed 's/^/machine: /' || true
 }
-wait_api() { # until the API answers and every kubelet knows its pods again
+wait_api() { # time of the restart; until the API answers and every kubelet knows its pods again
   local k n
   k="kubectl --kubeconfig $(kubeconfig_for "$PROFILE")"
   for _ in $(seq 180); do
     if $k get --raw /readyz >/dev/null 2>&1; then
       for n in $($k get node -o name 2>/dev/null || echo none); do
         n=${n#node/}
+        # k3s starts by writing the settings of CoreDNS, at times without the names of the
+        # nodes, and adds them when a node changes. Until then, no new CoreDNS pod can start.
+        [[ "$($k -n kube-system get events --field-selector reason=AppliedManifest,involvedObject.name=coredns -o jsonpath='{.items[*].lastTimestamp}' 2>/dev/null | tr ' ' '\n' | sort | tail -1)" < "$1" ]] && { sleep 1; continue 2; }
+        $k -n kube-system get configmap coredns -o jsonpath='{.data.NodeHosts}' 2>/dev/null | grep -q . ||
+          { $k annotate node "$n" --overwrite "kubeknock-test/touched=$(date +%s)" >/dev/null 2>&1; sleep 1; continue 2; }
         [ "$($k get --raw "/api/v1/nodes/$n/proxy/pods" 2>/dev/null | jq '.items | length')" -ge "$($k get pod -A --field-selector "spec.nodeName=$n,status.phase=Running" -o name 2>/dev/null | wc -l)" ] 2>/dev/null || { sleep 1; continue 2; }
       done
       return
@@ -78,18 +83,20 @@ pause-agent|resume-agent)
   assert_owned "$PROFILE"; sig=STOP; [ "$ACTION" = resume-agent ] && sig=CONT
   for p in $(pgrep -f '^/agent run '); do grep -q kubepods "/proc/$p/cgroup" && sudo kill -$sig "$p"; done;;
 restart-k3s)
-  assert_owned "$PROFILE"; [ -z "$K3D" ] || die "in k3d, k3s is the node itself: use restart-node"
+  assert_owned "$PROFILE"; since="$(date -u +%FT%TZ)"; [ -z "$K3D" ] || die "in k3d, k3s is the node itself: use restart-node"
   "$ROOT/hack/netguard.sh" start
-  sudo systemctl restart k3s; "$ROOT/hack/netguard.sh" cancel; wait_api;;
+  sudo systemctl restart k3s; "$ROOT/hack/netguard.sh" cancel; wait_api "$since";;
 restart-node) # stops every container and clears the runtime state, as a reboot would
-  assert_owned "$PROFILE"; "$ROOT/hack/netguard.sh" start
+  assert_owned "$PROFILE"; since="$(date -u +%FT%TZ)"; "$ROOT/hack/netguard.sh" start
   if [ $K3D ]; then # /run is in memory and empty after this
-    for n in $(nodes); do sudo docker restart -t 20 "$n" >/dev/null; done
+    # Not "docker restart": k3d would first drain the server node, which deletes pods
+    # without a controller. One after another, so that each gets its address back.
+    for n in $(nodes); do sudo docker kill "$n" >/dev/null; sudo docker start "$n" >/dev/null; done
   else
     sudo /usr/local/bin/k3s-killall.sh >"$STATE/$PROFILE/killall.log" 2>&1
     sudo rm -rf /run/k3s /run/$NAME
     sudo systemctl start k3s
   fi
-  "$ROOT/hack/netguard.sh" cancel; wait_api;;
+  "$ROOT/hack/netguard.sh" cancel; wait_api "$since";;
 *) die "usage: node.sh rules|leftovers|cut IP PORT|uncut IP|drops|cache-mode|wait-cni TEXT|kill-agent|pause-agent|resume-agent|restart-k3s|restart-node";;
 esac

@@ -23,7 +23,7 @@ MILESTONES = {
     "M3": ("Hold and approve", ["TestServer/Hold"]),
     "M4": ("User interface, login and roles", ["TestServer/Access"]),
     "M5": ("Sidecar mode", ["TestSidecar"]),
-    "M6": ("Production readiness", ["TestProgram", "TestTrackerInPod", S + "Program", S + "LogExport", S + "SampleClient", S + "HighAvailability", "TestUpgrade"]),
+    "M6": ("Production readiness", ["TestProgram", "TestTrackerInPod", S + "Program", S + "LogExport", S + "SampleClient", S + "RollingRestart", S + "HighAvailability", "TestUpgrade"]),
 }
 # The acceptance tests of section 15 of the specification, and what proves them.
 ACCEPTANCE = [

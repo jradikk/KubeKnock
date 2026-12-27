@@ -38,12 +38,21 @@ import (
 const (
 	startLimit = 2 * time.Minute // for the database to become reachable
 	stopLimit  = 10 * time.Second
+	// Kubernetes tells the nodes and this server at the same time that it ends. Until
+	// every node knows, new connections still arrive and would hang.
+	drain = 5 * time.Second
 )
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	term, done := signal.NotifyContext(context.Background(), syscall.SIGTERM)
+	defer done()
+	defer context.AfterFunc(term, func() {
+		slog.Info("stopping soon", "in", drain.String())
+		time.AfterFunc(drain, stop)
+	})()
 	path := flag.String("config", "/etc/"+product.Slug()+"/server.yaml", "configuration file")
 	version := flag.Bool("version", false, "print the version")
 	flag.Parse()
