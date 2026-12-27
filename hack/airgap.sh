@@ -56,16 +56,19 @@ gap_down() {
 }
 # Proves that the gap is real, and that this machine still has its network.
 gap_check() {
-  local out
+  local out net
   curl -fsS -o /dev/null --max-time 10 https://proxy.golang.org/ || log "WARNING: this machine has no internet either, so the next check proves nothing"
-  # Pods on the network of this machine do not pass the forward chain.
+  # Pods on the network of this machine do not pass the forward chain. The addresses of
+  # Services still look like external ones here: kube-proxy rewrites them later.
   for out in kubepods.slice kubepods; do
-    [ -d "/sys/fs/cgroup/$out" ] && sudo nft "add chain inet $GAP output { type filter hook output priority -200; policy accept; }; add rule inet $GAP output socket cgroupv2 level 1 \"$out\" oifname \"$NODE_DEV\" counter drop"
+    [ -d "/sys/fs/cgroup/$out" ] && sudo nft "add chain inet $GAP output { type filter hook output priority -200; policy accept; }; add rule inet $GAP output ip daddr { 10.42.0.0/16, 10.43.0.0/16 } accept; add rule inet $GAP output ip6 daddr fd6b:6e6f::/32 accept; add rule inet $GAP output socket cgroupv2 level 1 \"$out\" oifname \"$NODE_DEV\" counter drop"
   done
   ! sudo k3s crictl pull docker.io/library/hello-world:latest >/dev/null 2>&1 || die "containerd reached the internet"
-  $K run gap --image="$(grep -m1 busybox "$ROOT/hack/images.txt")" --restart=Never --command -- sh -c 'nc -w 3 1.1.1.1 443 </dev/null && echo OPEN || echo CLOSED' >/dev/null
-  wait_for 90 "the pod of the check" sh -c "$K get pod gap -o jsonpath='{.status.phase}' | grep -qE 'Succeeded|Failed'"
-  out="$($K logs gap)"; $K delete pod gap --wait=false >/dev/null
-  [ "$out" = CLOSED ] || die "a pod reached the internet: $out"
+  for net in false true; do # also with the network of this machine
+    $K run gap --image="$(grep -m1 busybox "$ROOT/hack/images.txt")" --restart=Never --overrides="{\"spec\":{\"hostNetwork\":$net}}" --command -- sh -c 'nc -w 3 1.1.1.1 443 </dev/null && echo OPEN || echo CLOSED' >/dev/null
+    wait_for 90 "the pod of the check" sh -c "$K get pod gap -o jsonpath='{.status.phase}' | grep -qE 'Succeeded|Failed'"
+    out="$($K logs gap)"; $K delete pod gap --timeout=60s >/dev/null
+    [ "$out" = CLOSED ] || die "a pod reached the internet (hostNetwork $net): $out"
+  done
   log "pods cannot reach the internet, and all images came from the local registry"
 }
