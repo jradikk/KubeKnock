@@ -20,10 +20,10 @@ func TestUpgrade(t *testing.T) {
 	t.Setenv("FROM", "")
 	version := func(want string) {
 		t.Helper()
-		images := strings.Fields(kubectl(t, "-n", agentNS, "get", "pod", "--field-selector=status.phase=Running", "-o", "jsonpath={.items[*].spec.containers[*].image}"))
-		if len(images) < 3 || slices.ContainsFunc(images, func(s string) bool { return !strings.HasSuffix(s, ":"+want) }) {
-			t.Fatalf("not all are %s: %v", want, images)
-		}
+		eventually(t, 30*time.Second, "all are "+want, func() bool { // the old server answers for some seconds before it ends
+			images := strings.Fields(kubectl(t, "-n", agentNS, "get", "pod", "--field-selector=status.phase=Running", "-o", "jsonpath={.items[*].spec.containers[*].image}"))
+			return len(images) >= 3 && !slices.ContainsFunc(images, func(s string) bool { return !strings.HasSuffix(s, ":"+want) })
+		})
 	}
 	version("previous")
 	connected := func() {

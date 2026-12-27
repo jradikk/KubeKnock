@@ -3,9 +3,12 @@
 package e2e
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -61,6 +64,31 @@ func sampleClient(t *testing.T) {
 
 // highAvailability runs two servers. Every change is made through a chosen one, so
 // that one of the two is never the one that the agent talks to.
+// forward makes a port of a pod reachable from here, until the test ends.
+func forward(t *testing.T, pod string, port int) string {
+	t.Helper()
+	ctx, stop := context.WithCancel(context.Background())
+	c := exec.CommandContext(ctx, "kubectl", "-n", agentNS, "port-forward", "pod/"+pod, fmt.Sprint(":", port))
+	out, err := c.StdoutPipe()
+	if err == nil {
+		err = c.Start()
+	}
+	if err != nil {
+		stop()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { stop(); _ = c.Wait() })
+	timer := time.AfterFunc(20*time.Second, stop) // ends the reading below
+	defer timer.Stop()
+	line, err := bufio.NewReader(out).ReadString('\n')
+	_, rest, ok := strings.Cut(line, "Forwarding from ")
+	if err != nil || !ok {
+		t.Fatalf("port-forward to %s: %q %v", pod, line, err)
+	}
+	addr, _, _ := strings.Cut(rest, " ->")
+	return addr
+}
+
 // rollingRestart replaces the only server while a client connects again and again, as an
 // upgrade does. Not one of its requests may fail or hang.
 func rollingRestart(t *testing.T) {
@@ -105,11 +133,14 @@ func highAvailability(t *testing.T) {
 		t.Fatal("servers: ", list)
 	}
 	node, token := nodeIP(t), admin(t)
+	forwards := map[string]string{} // this machine may have no route to the pods
+	for _, p := range list {
+		forwards[p] = forward(t, p, 8080)
+	}
 	via := func(pod, method, path string, body any) map[string]any {
 		t.Helper()
 		b, _ := json.Marshal(body)
-		ip := kubectl(t, "-n", agentNS, "get", "pod", pod, "-o", "jsonpath={.status.podIP}")
-		out, err := run(20*time.Second, string(b), "curl", "-sSf", "-m", "15", "--cacert", caFile(), "--connect-to", node+":30080:"+ip+":8080", "-X", method,
+		out, err := run(20*time.Second, string(b), "curl", "-sSf", "-m", "15", "--cacert", caFile(), "--connect-to", node+":30080:"+forwards[pod], "-X", method,
 			"-H", "Authorization: Bearer "+token, "-H", "Content-Type: application/json", "-d", "@-", "https://"+node+":30080/api/v1/"+path)
 		if err != nil {
 			t.Fatal(err)
