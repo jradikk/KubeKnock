@@ -39,7 +39,7 @@ func call(t testing.TB, method, path string, body any, token string) (int, map[s
 		}
 		in, args = string(b), append(args, "-d", "@-")
 	}
-	out, err := run(20*time.Second, in, "curl", append(args, "https://"+nodeIP(t)+":30080/api/v1/"+path)...)
+	out, err := run(20*time.Second, in, "curl", append(args, "https://"+serverIP(t)+":30080/api/v1/"+path)...)
 	if err != nil {
 		t.Fatal(method, path, err)
 	}
@@ -56,9 +56,18 @@ func call(t testing.TB, method, path string, body any, token string) (int, map[s
 	return code, m
 }
 
+// serverConfig is the kubeconfig of the cluster with the server, also within inB. It
+// changes nothing, because connections may be starting in the background.
+func serverConfig() string { return strings.TrimSuffix(os.Getenv("KUBECONFIG"), "-b") }
+
+func serverIP(t testing.TB) string {
+	t.Helper()
+	return kubectl(t, "--kubeconfig", serverConfig(), "get", "node", "-o", "jsonpath={.items[0].status.addresses[0].address}")
+}
+
 func admin(t testing.TB) string {
 	t.Helper()
-	b, err := base64.StdEncoding.DecodeString(kubectl(t, "-n", agentNS, "get", "secret", "kubeknock-server-admin", "-o", "jsonpath={.data.token}"))
+	b, err := base64.StdEncoding.DecodeString(kubectl(t, "--kubeconfig", serverConfig(), "-n", agentNS, "get", "secret", "kubeknock-server-admin", "-o", "jsonpath={.data.token}"))
 	if err != nil {
 		t.Fatal(err)
 	}
