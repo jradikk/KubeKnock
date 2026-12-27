@@ -13,14 +13,19 @@ root() { [ -z "$K3D" ] || echo "/proc/$(pid_of "$1")/root"; }
 innet() { local n=$1; shift; if [ $K3D ]; then sudo nsenter -t "$(pid_of "$n")" -n "$@"; else sudo "$@"; fi; }
 cni_dir() { on "$1" crictl info 2>/dev/null | jq -r '.config.cni.confDir // .cniconfig.PluginConfDir'; }
 bin_dirs() { on "$1" crictl info 2>/dev/null | jq -r '.cniconfig.PluginDirs[]'; }
+on_nodes() { # our tables in the network of a node itself, where they must never be
+  local n
+  for n in $(nodes); do innet "$n" nft list tables | grep -w "$NAME" | sed "s/^/$n: /" || true; done
+  [ -z "$K3D" ] || sudo nft list tables | grep -w "$NAME" | sed 's/^/machine: /' || true
+}
 rules() { # our tables in any network namespace, that of the node included
-  local n r p
+  local n r p found=
+  on_nodes
   for n in $(nodes); do
     r="$(root "$n")"
-    innet "$n" nft list tables | grep -w "$NAME" | sed "s/^/$n: /" || true
-    for p in $(sudo ls "$r/run/netns" 2>/dev/null); do sudo nsenter --net="$r/run/netns/$p" nft list tables 2>/dev/null | grep -w "$NAME" | sed "s/^/$n $p: /" || true; done
+    for p in $(sudo ls "$r/var/run/netns" 2>/dev/null); do sudo nsenter --net="$r/var/run/netns/$p" nft list tables 2>/dev/null | grep -w "$NAME" | sed "s/^/$n $p: /" || true; found=1; done
   done
-  [ -z "$K3D" ] || sudo nft list tables | grep -w "$NAME" | sed 's/^/machine: /' || true
+  [ $found ] || die "found no pod on any node, so this check proves nothing"
 }
 wait_api() { # time of the restart; until the API answers and every kubelet knows its pods again
   local k n
@@ -44,6 +49,7 @@ wait_api() { # time of the restart; until the API answers and every kubelet know
 }
 case $ACTION in
 rules) rules;;
+on-nodes) on_nodes;;
 leftovers)
   rules
   for n in $(nodes); do
@@ -56,8 +62,8 @@ leftovers)
 cut|uncut) # drop all packets of a port inside the pod with this address, without an answer
   assert_owned "$PROFILE"; ip=${2:?}; found=
   for n in $(nodes); do r="$(root "$n")"
-    for p in $(sudo ls "$r/run/netns" 2>/dev/null); do
-      in="sudo nsenter --net=$r/run/netns/$p"
+    for p in $(sudo ls "$r/var/run/netns" 2>/dev/null); do
+      in="sudo nsenter --net=$r/var/run/netns/$p"
       $in ip -o addr 2>/dev/null | grep -qF " $ip/" || continue
       found=1
       if [ "$ACTION" = uncut ]; then $in nft delete table inet test_cut; continue; fi
@@ -67,7 +73,7 @@ cut|uncut) # drop all packets of a port inside the pod with this address, withou
   [ $found ] || die "no pod has the address $ip";;
 drops) # packets that the queues of all pods lost since the pods started
   for n in $(nodes); do r="$(root "$n")"
-    for p in $(sudo ls "$r/run/netns" 2>/dev/null); do sudo nsenter --net="$r/run/netns/$p" cat /proc/net/netfilter/nfnetlink_queue 2>/dev/null || true; done
+    for p in $(sudo ls "$r/var/run/netns" 2>/dev/null); do sudo nsenter --net="$r/var/run/netns/$p" cat /proc/net/netfilter/nfnetlink_queue 2>/dev/null || true; done
   done | awk '{ n += $6 + $7 } END { print n + 0 }';;
 cache-mode) for n in $(nodes); do sudo stat -c %a "$(root "$n")/var/lib/$NAME/rules"; done | sort -u;;
 wait-cni) # on every node
@@ -98,5 +104,5 @@ restart-node) # stops every container and clears the runtime state, as a reboot 
     sudo systemctl start k3s
   fi
   "$ROOT/hack/netguard.sh" cancel; wait_api "$since";;
-*) die "usage: node.sh rules|leftovers|cut IP PORT|uncut IP|drops|cache-mode|wait-cni TEXT|kill-agent|pause-agent|resume-agent|restart-k3s|restart-node";;
+*) die "usage: node.sh rules|on-nodes|leftovers|cut IP PORT|uncut IP|drops|cache-mode|wait-cni TEXT|kill-agent|pause-agent|resume-agent|restart-k3s|restart-node";;
 esac

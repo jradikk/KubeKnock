@@ -116,6 +116,9 @@ func stillEnforced(t *testing.T) {
 	expect(t, "strict/c-none", "tcp4", join(ext1v4, 8080), closed)
 	expect(t, "strict/c-cidr", "tcp4", join(ext1v4, 8080), open)
 	expect(t, "peers/client", "tcp4", join(ext1v4, 8080), open)
+	if out := script(t, "node.sh", "on-nodes"); strings.TrimSpace(out) != "" {
+		t.Errorf("rules outside the pods:\n%s", out)
+	}
 }
 
 func TestLifecycle(t *testing.T) {

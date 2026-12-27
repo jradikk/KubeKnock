@@ -27,16 +27,51 @@ const (
 	hookInput   = 1
 )
 
+// Go cannot end the main thread of a process. If work in a pod's namespace ran on it,
+// the main thread would stay there, and "/proc/self" would describe that pod from then
+// on. So the main goroutine keeps this thread for itself: calling this from init locks it.
+func init() { runtime.LockOSThread() }
+
+// home is the network namespace that this process started in: that of the node for the
+// agent, and that of the pod for a sidecar.
+var home = func() (st unix.Stat_t) {
+	if err := unix.Stat("/proc/thread-self/ns/net", &st); err != nil {
+		panic("cannot tell our own network namespace: " + err.Error())
+	}
+	return st
+}()
+
 // NFTables attaches with nftables and NFQUEUE.
 type NFTables struct {
 	table string
 	marks marks
+	own   bool // attach only to our own namespace, and otherwise never to it
 }
 
-// New returns an attacher that uses this table name and conntrack mark mask.
+// New returns an attacher for pods that uses this table name and conntrack mark mask.
+// It refuses the namespace of this process, which is that of the node.
 func New(table string, mask uint32) (*NFTables, error) {
 	m, err := newMarks(mask)
-	return &NFTables{table, m}, err
+	return &NFTables{table, m, false}, err
+}
+
+// NewOwn is like New, for a sidecar: it attaches to nothing but its own namespace.
+func NewOwn(table string, mask uint32) (*NFTables, error) {
+	m, err := newMarks(mask)
+	return &NFTables{table, m, true}, err
+}
+
+// check keeps an agent away from the network of the node, whatever went wrong before.
+func (a *NFTables) check(nsFD int) error {
+	switch own, err := isOwn(nsFD); {
+	case err != nil:
+		return err
+	case own && !a.own:
+		return errors.New("refused: this is the network namespace of the node, not of a pod")
+	case !own && a.own:
+		return errors.New("refused: this is not the network namespace of this pod")
+	}
+	return nil
 }
 
 type pod struct {
@@ -61,7 +96,9 @@ type pod struct {
 // InNamespace runs fn on a thread that has entered the network namespace. The
 // thread ends with the call, so no other goroutine can run in that namespace.
 func InNamespace(nsFD int, fn func() error) error {
-	if isOwn(nsFD) { // a sidecar, which may not change namespaces
+	if own, err := isOwn(nsFD); err != nil {
+		return err
+	} else if own { // a sidecar, which may not change namespaces
 		return fn()
 	}
 	errc := make(chan error, 1)
@@ -77,13 +114,19 @@ func InNamespace(nsFD int, fn func() error) error {
 }
 
 // isOwn reports whether the descriptor is the network namespace of this process.
-func isOwn(nsFD int) bool {
-	var a, b unix.Stat_t
-	return unix.Fstat(nsFD, &a) == nil && unix.Stat("/proc/self/ns/net", &b) == nil && a.Ino == b.Ino && a.Dev == b.Dev
+func isOwn(nsFD int) (bool, error) {
+	var st unix.Stat_t
+	if err := unix.Fstat(nsFD, &st); err != nil {
+		return false, fmt.Errorf("network namespace: %w", err)
+	}
+	return st.Ino == home.Ino && st.Dev == home.Dev, nil
 }
 
 // Attach implements Attacher.
 func (a *NFTables) Attach(nsFD int, m Mode, h Handler) (Pod, error) {
+	if err := a.check(nsFD); err != nil {
+		return nil, err
+	}
 	ns, err := unix.FcntlInt(uintptr(nsFD), unix.F_DUPFD_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
@@ -114,7 +157,7 @@ func (a *NFTables) Attach(nsFD int, m Mode, h Handler) (Pod, error) {
 
 func (p *pod) open() (err error) {
 	opts := []nftables.ConnOption{nftables.AsLasting()}
-	if !isOwn(p.ns) {
+	if !p.a.own {
 		opts = append(opts, nftables.WithNetNSFd(p.ns))
 	}
 	if p.nl, err = nftables.New(opts...); err != nil {
@@ -479,6 +522,9 @@ func (p *pod) release() {
 
 // RemoveRules deletes our tables from a namespace that nobody is attached to.
 func (a *NFTables) RemoveRules(nsFD int) error {
+	if err := a.check(nsFD); err != nil {
+		return err
+	}
 	c, err := nftables.New(nftables.WithNetNSFd(nsFD))
 	if err != nil {
 		return err

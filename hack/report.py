@@ -17,7 +17,7 @@ S, H = "TestServer/", "TestServer/Hold/"
 # Milestone: title, and the tests that belong to it (as prefixes).
 MILESTONES = {
     "M1": ("Standalone agent", ["TestRules", "TestHostnames", "TestAcrossNodes", "TestDeniedNeverArrives", "TestPermissiveOnlyObserves", "TestProbesNeedNoRules", "TestFirstPacket",
-                                "TestRuleChanges", "TestMarksCannotForge", "TestRawSocketsCannotSmuggle", "TestRemovedRulesComeBack", "TestLifecycle"]),
+                                "TestRuleChanges", "TestNodeUntouchedInPod", "TestMarksCannotForge", "TestRawSocketsCannotSmuggle", "TestRemovedRulesComeBack", "TestLifecycle"]),
     "M2": ("Server and identity", [S + x for x in ("Install", "Import", "Rules", "Hostnames", "AcrossNodes", "DeniedNeverArrives", "FirstPacket", "Inventory", "PushAndHistory", "API",
                                                    "Impostors", "Revoke", "ServerDown", "NetworkCut", "Certificates", "ControllerRestart", "DatabaseDown", "ServerRestartKeepsCA", "Uninstall")] + ["TestMulti"]),
     "M3": ("Hold and approve", ["TestServer/Hold"]),

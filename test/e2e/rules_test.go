@@ -287,11 +287,17 @@ func TestProgram(t *testing.T) {
 }
 
 // TestTrackerInPod runs the unit test of the program lookup, which needs root.
-func TestTrackerInPod(t *testing.T) {
+func TestTrackerInPod(t *testing.T) { inPrivilegedPod(t, "process", "TestTracker") }
+
+// TestNodeUntouchedInPod runs the unit test that our rules never end up in the network
+// of the node. Here the pod of the test is the node, and it makes namespaces of its own.
+func TestNodeUntouchedInPod(t *testing.T) { inPrivilegedPod(t, "datapath", "TestNodeUntouched") }
+
+func inPrivilegedPod(t *testing.T, binary, test string) {
 	apply(t, `apiVersion: v1
 kind: Pod
 metadata:
-  name: tracker
+  name: `+binary+`
   namespace: peers
 spec:
   restartPolicy: Never
@@ -301,20 +307,20 @@ spec:
     - name: tool
       image: kubeknock-tool:dev
       imagePullPolicy: Never
-      command: ["/process.test", "-test.v", "-test.run", "^TestTracker$"]
+      command: ["/`+binary+`.test", "-test.v", "-test.run", "^`+test+`$"]
       env:
         - name: PRIVILEGED_TESTS
           value: "1"
       securityContext:
         privileged: true
 `)
-	defer kubectl(t, "-n", "peers", "delete", "pod", "tracker", "--wait=false")
+	defer kubectl(t, "-n", "peers", "delete", "pod", binary, "--wait=false")
 	phase := ""
 	eventually(t, time.Minute, "the test ends", func() bool {
-		phase = kubectl(t, "-n", "peers", "get", "pod", "tracker", "-o", "jsonpath={.status.phase}")
+		phase = kubectl(t, "-n", "peers", "get", "pod", binary, "-o", "jsonpath={.status.phase}")
 		return phase == "Succeeded" || phase == "Failed"
 	})
-	if log := kubectl(t, "-n", "peers", "logs", "tracker"); phase != "Succeeded" || !strings.Contains(log, "--- PASS: TestTracker") {
+	if log := kubectl(t, "-n", "peers", "logs", binary); phase != "Succeeded" || !strings.Contains(log, "--- PASS: "+test) {
 		t.Errorf("%s:\n%s", phase, log)
 	}
 }

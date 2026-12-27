@@ -129,7 +129,7 @@ func run(ctx context.Context) error {
 	inv := sidecar.NewInventory(self)
 	eng := agent.NewEngine(set, inv.Store, log, mesh, recorder{}, time.Now)
 	eng.SetNodeAddrs(sidecar.NodeAddrs(os.Getenv("HOST_IPS")))
-	att, err := datapath.New(product.Slug(), c.Mask)
+	att, err := datapath.NewOwn(product.Slug(), c.Mask)
 	if err != nil {
 		return err
 	}

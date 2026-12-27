@@ -21,5 +21,5 @@ ENTRYPOINT ["/controller"]
 FROM scratch AS tool
 ARG TARGETARCH
 COPY bin/linux-${TARGETARCH}/tool /tool
-COPY bin/linux-${TARGETARCH}/process.test /process.test
+COPY bin/linux-${TARGETARCH}/process.test bin/linux-${TARGETARCH}/datapath.test /
 ENTRYPOINT ["/tool"]
