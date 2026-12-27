@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"maps"
 	"net/http"
@@ -91,8 +92,15 @@ func (p *idp) token(change map[string]any) string {
 func TestOIDC(t *testing.T) {
 	p, other := newIDP(t), newIDP(t)
 	var asked []string
-	grants := func(_ context.Context, user string, groups []string) ([]access.Grant, error) {
+	var broken error
+	grants := func(ctx context.Context, user string, groups []string) ([]access.Grant, error) {
 		asked = append([]string{user}, groups...)
+		if broken != nil {
+			if end, ok := ctx.Deadline(); !ok || time.Until(end) > requestLimit {
+				t.Error("a request without a limit")
+			}
+			return nil, broken
+		}
 		return []access.Grant{{Role: access.Viewer}}, nil
 	}
 	var h http.Handler
@@ -143,6 +151,19 @@ func TestOIDC(t *testing.T) {
 			t.Errorf("email_verified %v: %v", v, err)
 		}
 	}
+
+	// Without the database, a good login is not refused, and a bad one still is.
+	broken = errors.New("secret detail")
+	for token, want := range map[string]int{p.token(nil): 503, p.token(map[string]any{"aud": "shop"}): 401, "a.b.c": 401} {
+		r := httptest.NewRequest("GET", "/api/v1/whoami", nil)
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want || strings.Contains(w.Body.String(), "secret") {
+			t.Errorf("without the database: %d %s, want %d", w.Code, w.Body, want)
+		}
+	}
+	broken = nil
 
 	// The browser.
 	browser := func() *http.Client {

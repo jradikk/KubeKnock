@@ -12,6 +12,7 @@ All are fixed. The commit of each is in the git log.
 | A server that was replaced let new connections hang for a moment. See decision 65 | First run on three nodes |
 | After a very quick restart of the database, the first requests to the server failed with "internal error". See decision 68 | Third try of the gate, on Cilium |
 | After a restart of the database, the server could hang for up to two minutes. See decision 69 | Fourth try of the gate, on three nodes |
+| While the database was away, a request could wait for as long as others were in the queue before it, and a user of single sign-on was logged out. See decision 70 | Fifth try of the gate, without internet, and reading the code after it |
 | `detach --all` failed as documented, and ended with an error when it worked. See decision 67 | Following the install guide |
 | A node that was detached stayed so after an uninstall and a new installation. See decision 67 | Reading the code for the fault above |
 | The agent used over 250 MB with 100 pods and 5,000 rules, because every pod had its own copy of the rules | Performance test |

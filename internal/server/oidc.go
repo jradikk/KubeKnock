@@ -122,7 +122,7 @@ func (o *OIDC) verify(ctx context.Context, raw string) (*oidc.IDToken, *access.P
 	}
 	gs, err := o.grants(ctx, name, groups)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("%w: %w", errNoGrants, err)
 	}
 	return t, &access.Principal{Name: name, Grants: gs}, nil
 }

@@ -395,7 +395,7 @@ func answers(t *testing.T, token string) bool {
 
 // databaseUnreachable drops all packets to the database for a while, without an answer.
 func databaseUnreachable(t *testing.T) {
-	token := admin(t)
+	token, ada := admin(t), idToken(t, "ada", "kubeknock") // the roles of ada are in the database
 	db := kubectl(t, "-n", "kubeknock-db", "get", "pod", "postgres-0", "-o", "jsonpath={.status.podIP}")
 	script(t, "node.sh", "cut", db, "5432")
 	cut := true
@@ -408,12 +408,13 @@ func databaseUnreachable(t *testing.T) {
 	defer uncut()
 	began := time.Now()
 	var wg sync.WaitGroup
-	for range 6 { // more than the server has connections
+	for i := range 8 { // more than the server has connections
 		wg.Go(func() {
-			at := time.Now()
+			at, token := time.Now(), []string{token, ada}[i%2]
 			out, err := run(40*time.Second, "", "curl", "-s", "-m", "30", "--cacert", caFile(), "-o", "/dev/null", "-w", "%{http_code}", "-H", "Authorization: Bearer "+token, "https://"+serverIP(t)+":30080/api/v1/rules")
-			if err != nil || out == "200" {
-				t.Errorf("without the database: %q after %s, want an error of the server", out, time.Since(at))
+			// An answer of 401 would log ada out.
+			if took := time.Since(at); err != nil || !strings.HasPrefix(out, "5") || took > 20*time.Second {
+				t.Errorf("without the database: %q after %s, want an error of the server", out, took)
 			}
 		})
 	}

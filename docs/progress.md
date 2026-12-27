@@ -5,7 +5,7 @@ Last update: 2026-12-27
 | Milestone | State |
 |---|---|
 | M0 | Done. 261 of 261 checks passed in three rounds on three profiles; see `docs/m0-report.md` |
-| M1 to M6 | Written. Every profile has passed the complete suite on a fresh cluster, some before the last fixes. The gate stopped four times in round 1, on a fault of a test script, on an automatic upgrade of the VM and on two faults of the server (decisions 68 and 69), and starts again from zero each time |
+| M1 to M6 | Written. Every profile has passed the complete suite on a fresh cluster, some before the last fixes. The gate stopped five times in round 1, on a fault of a test script, on an automatic upgrade of the VM and on three faults of the server without its database (decisions 68 to 70), and starts again from zero each time |
 
 ## Next steps
 

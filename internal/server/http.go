@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 
@@ -16,6 +18,13 @@ import (
 )
 
 const maxBody = 8 << 20
+
+// requestLimit is for a whole request to the API, with the time it waits for one of the
+// few connections to the database.
+const requestLimit = 15 * time.Second
+
+// errNoGrants means that the token is good, but the roles of its owner cannot be read.
+var errNoGrants = errors.New("cannot read the roles")
 
 type principalKey struct{}
 
@@ -91,6 +100,8 @@ func headers(next http.Handler) http.Handler {
 
 func login(auth Authenticator, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), requestLimit)
+		defer cancel()
 		t, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if c, err := r.Cookie(sessionCookie); !ok && err == nil {
 			// The browser adds the cookie by itself, also to requests that another site
@@ -105,7 +116,15 @@ func login(auth Authenticator, next http.Handler) http.Handler {
 		}
 		var p *access.Principal
 		if ok {
-			p, _ = auth.Authenticate(r.Context(), t)
+			var err error
+			if p, err = auth.Authenticate(ctx, t); errors.Is(err, errNoGrants) {
+				// Not "not logged in", because then the UI would log the user out.
+				slog.Error("login", "error", err)
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(`{"code":14,"message":"the database does not answer"}`))
+				return
+			}
 		}
 		if p == nil {
 			w.Header().Set("WWW-Authenticate", "Bearer")
@@ -115,6 +134,6 @@ func login(auth Authenticator, next http.Handler) http.Handler {
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
+		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, principalKey{}, p)))
 	})
 }
