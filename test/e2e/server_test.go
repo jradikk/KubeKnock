@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -116,7 +117,7 @@ func TestServer(t *testing.T) {
 		{"Install", serverInstall}, {"Import", serverImport},
 		{"Rules", TestRules}, {"Hostnames", TestHostnames}, {"AcrossNodes", TestAcrossNodes}, {"DeniedNeverArrives", TestDeniedNeverArrives}, {"Program", TestProgram}, {"FirstPacket", TestFirstPacket},
 		{"Inventory", serverInventory}, {"PushAndHistory", serverPush}, {"API", serverAPI}, {"Impostors", serverImpostors},
-		{"Revoke", serverRevoke}, {"ServerDown", serverDown}, {"NetworkCut", networkCut}, {"Certificates", certificates}, {"ControllerRestart", controllerRestart}, {"LogExport", logExport}, {"DatabaseDown", databaseDown}, {"ServerRestartKeepsCA", serverRestart},
+		{"Revoke", serverRevoke}, {"ServerDown", serverDown}, {"NetworkCut", networkCut}, {"Certificates", certificates}, {"ControllerRestart", controllerRestart}, {"LogExport", logExport}, {"DatabaseConnectionsLost", databaseConnectionsLost}, {"DatabaseDown", databaseDown}, {"ServerRestartKeepsCA", serverRestart},
 		{"Hold", func(t *testing.T) {
 			for _, s := range holdSteps {
 				t.Run(s.name, s.fn)
@@ -353,6 +354,30 @@ func serverPush2(t *testing.T, name string) {
 	eventually(t, 15*time.Second, "a new rule arrives", allowed(true))
 	api(t, "DELETE", "rules/"+url.PathEscape(fmt.Sprint(r["id"]))+"?revision="+fmt.Sprint(r["revision"]), nil)
 	eventually(t, 15*time.Second, "its removal arrives", allowed(false))
+}
+
+// databaseConnectionsLost ends the connections of the server just after it used them, as
+// a quick restart or a failover of the database does. No later request may fail.
+func databaseConnectionsLost(t *testing.T) {
+	token := admin(t)
+	for i := range 10 {
+		var wg sync.WaitGroup
+		for range 8 { // more than the server has connections
+			wg.Go(func() { call(t, "GET", "rules", nil, token) })
+		}
+		wg.Wait()
+		n := kubectl(t, "-n", "kubeknock-db", "exec", "postgres-0", "--", "psql", "-U", "postgres", "-d", "kubeknock", "-v", "ON_ERROR_STOP=1", "-Atc",
+			"SELECT count(pg_terminate_backend(pid, 5000)) FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND datname = 'kubeknock'")
+		if n == "0" {
+			t.Fatal("the server had no connection to end")
+		}
+		for j := range 8 {
+			if code, m := call(t, "GET", "rules", nil, token); code != 200 {
+				t.Errorf("round %d, request %d after losing %s connections: %d %v", i, j, n, code, m)
+			}
+		}
+	}
+	serverPush2(t, "after-lost-connections")
 }
 
 func databaseDown(t *testing.T) {
