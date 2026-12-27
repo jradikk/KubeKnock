@@ -34,6 +34,7 @@ No test was deleted, skipped, loosened or retried to make it pass. These were wr
 | Break-glass command | It passed the path of the settings and ignored errors, which hid the faults above | It runs the command of the guide, which must succeed |
 | Air gap | The filter also blocked pods with the network of the node from the Services of the cluster | It lets the addresses of the cluster pass, and proves that these pods cannot reach the internet either |
 | Performance with three nodes | It put 100 pods on each of three nodes, which all share the memory of this VM. Kubernetes stopped answering | 100 pods on the node that is measured |
+| Killing and freezing the agent | The script listed the processes and then looked at each. When a pod that was being deleted ended in between, the script failed, and with it the first try of the gate on `multinode` | A process that has ended is passed over. The script now fails if one that still runs cannot be reached, or if it finds none |
 | Images of the test servers | They were downloaded in the middle of the tests, so an outage of the internet looked like a failure | They are downloaded while the cluster is made |
 
 ## Not tested

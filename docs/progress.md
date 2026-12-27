@@ -5,7 +5,7 @@ Last update: 2026-12-27
 | Milestone | State |
 |---|---|
 | M0 | Done. 261 of 261 checks passed in three rounds on three profiles; see `docs/m0-report.md` |
-| M1 to M6 | Written. Every profile has passed the complete suite on a fresh cluster, some before the last fixes. The gate is running |
+| M1 to M6 | Written. Every profile has passed the complete suite on a fresh cluster, some before the last fixes. The first try of the gate ended in round 1 on `multinode`, through a fault of a test script; it starts again from zero |
 
 ## Next steps
 

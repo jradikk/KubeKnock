@@ -47,6 +47,15 @@ wait_api() { # time of the restart; until the API answers and every kubelet know
   done
   die "Kubernetes did not come back"
 }
+signal() { # signal, pattern: to our programs in the pods of every node, as those of k3d are visible here too
+  local p sent=
+  for p in $(pgrep -f "$2"); do
+    # A pod that is being deleted may end at any moment, and then there is nothing to signal.
+    grep -q kubepods "/proc/$p/cgroup" 2>/dev/null || continue
+    if sudo kill "-$1" "$p" 2>/dev/null; then sent=1; elif [ -e "/proc/$p" ]; then die "cannot send $1 to process $p"; fi
+  done
+  [ $sent ] || die "found no process to send $1 to, so this test proves nothing"
+}
 case $ACTION in
 rules) rules;;
 on-nodes) on_nodes;;
@@ -82,12 +91,9 @@ wait-cni) # on every node
     for _ in $(seq 60); do sudo grep -qrF -- "$2" "$d" 2>/dev/null && { ok=1; break; }; sleep 1; done
     [ $ok ] || die "not in the CNI configuration of $n: $2"
   done;;
-kill-agent) # on every node; the processes of k3d nodes are visible here too
-  assert_owned "$PROFILE"
-  for p in $(pgrep -f '^/(agent run |sidecar run$)'); do grep -q kubepods "/proc/$p/cgroup" && sudo kill -KILL "$p"; done;;
-pause-agent|resume-agent)
-  assert_owned "$PROFILE"; sig=STOP; [ "$ACTION" = resume-agent ] && sig=CONT
-  for p in $(pgrep -f '^/agent run '); do grep -q kubepods "/proc/$p/cgroup" && sudo kill -$sig "$p"; done;;
+kill-agent) assert_owned "$PROFILE"; signal KILL '^/(agent run |sidecar run$)';;
+pause-agent) assert_owned "$PROFILE"; signal STOP '^/agent run ';;
+resume-agent) assert_owned "$PROFILE"; signal CONT '^/agent run ';;
 restart-k3s)
   assert_owned "$PROFILE"; since="$(date -u +%FT%TZ)"; [ -z "$K3D" ] || die "in k3d, k3s is the node itself: use restart-node"
   "$ROOT/hack/netguard.sh" start
