@@ -3,7 +3,9 @@
 #   multinode  one server and two agents
 #   multi      two clusters of one node: "a", which also runs our server, and "b"
 K3D_NET=kk-k3d
-D="sudo docker"; K3D="sudo $TOOLS/bin/k3d"
+K3D_TOOLS=kubeknock-k3d-tools:$K3D_VERSION # made by tools.sh
+# k3d itself has no limit for a download that fails again and again.
+D="sudo docker"; K3D="sudo K3D_IMAGE_TOOLS=$K3D_TOOLS timeout 300 $TOOLS/bin/k3d"
 k3d_clusters() { case $PROFILE in multi) echo kk-a kk-b;; *) echo "kk-$PROFILE";; esac; }
 
 k3d_up() {
@@ -12,6 +14,8 @@ k3d_up() {
   write_owner
   "$ROOT/hack/docker.sh" up
   $D image inspect "$K3S_IMAGE" >/dev/null 2>&1 || $D pull -q "$K3S_IMAGE" >/dev/null
+  $D image inspect "$K3D_TOOLS" >/dev/null 2>&1 ||
+    tar -C "$TOOLS/bin" --transform 's,^,app/,' -c k3d-tools | $D import --change 'WORKDIR /app' --change 'ENTRYPOINT ["/app/k3d-tools"]' - "$K3D_TOOLS" >/dev/null
   local cache="$TOOLS/cache/images-flannel.tar" vol=()   # the same k3s, so the same images
   [ -s "$cache" ] && vol=(--volume "$cache:/var/lib/rancher/k3s/agent/images/cache.tar:ro@all")
   "$ROOT/hack/netguard.sh" start

@@ -28,4 +28,7 @@ install -m755 "$C/k3d" "$TOOLS/bin/k3d"
 install -m755 "$C/k3s" "$TOOLS/bin/k3s"; ln -sf k3s "$TOOLS/bin/kubectl"
 # A registry for the profile airgap, and the tool that fills it.
 [ "$(cat "$TOOLS/bin/.crane" 2>/dev/null)" = "$CRANE_VERSION" ] || { GOBIN="$TOOLS/bin" go install "github.com/google/go-containerregistry/cmd/crane@$CRANE_VERSION"; echo "$CRANE_VERSION" >"$TOOLS/bin/.crane"; }
+# k3d starts a helper container. Its image is only on ghcr.io, whose downloads come from
+# a host that at times refuses connections; so it is built from the same release instead.
+[ "$(cat "$TOOLS/bin/.k3d-tools" 2>/dev/null)" = "$K3D_COMMIT" ] || { d="$(mktemp -d)"; CGO_ENABLED=0 GOBIN="$d" go install -trimpath "github.com/k3d-io/k3d/tools@$K3D_COMMIT"; mv "$d/tools" "$TOOLS/bin/k3d-tools"; rmdir "$d"; echo "$K3D_COMMIT" >"$TOOLS/bin/.k3d-tools"; }
 log "tools ready"
