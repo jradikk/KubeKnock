@@ -1,7 +1,12 @@
 package store
 
 import (
+	"context"
+	"errors"
+	"net"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -43,5 +48,39 @@ func TestDatabaseRestart(t *testing.T) {
 				t.Errorf("request %d after the restart: %v", i, err)
 			}
 		}
+	}
+}
+
+// TestRedial checks that silence leads to another try, and an answer or the end of the
+// time does not.
+func TestRedial(t *testing.T) {
+	refused := errors.New("refused")
+	for _, c := range []struct {
+		name   string
+		silent int // tries without an answer
+		err    error
+		limit  time.Duration
+		tries  int
+	}{
+		{"answer", 0, nil, time.Minute, 1}, {"refusal", 0, refused, time.Minute, 1}, {"silence", 2, nil, time.Minute, 3},
+		{"silence, then refusal", 1, refused, time.Minute, 2}, {"only silence", 99, context.DeadlineExceeded, connectLimit, 4},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), c.limit)
+				defer cancel()
+				tries := 0
+				_, err := redial(func(ctx context.Context, _, _ string) (net.Conn, error) {
+					if tries++; tries <= c.silent {
+						<-ctx.Done()
+						return nil, ctx.Err()
+					}
+					return nil, c.err
+				})(ctx, "tcp", "db:5432")
+				if !errors.Is(err, c.err) || tries != c.tries {
+					t.Errorf("%d tries, %v", tries, err)
+				}
+			})
+		})
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -52,6 +53,30 @@ type Actor struct{ Name, Source, Reason string }
 // Store is safe for concurrent use.
 type Store struct{ db *pgxpool.Pool }
 
+const (
+	pingLimit    = 2 * time.Second  // for a connection that is used again
+	connectLimit = 10 * time.Second // for a new one, with the login. The default is 2 minutes
+	firstTry     = time.Second      // each further try waits twice as long
+)
+
+// redial tries again with a new connection when the database does not answer at all. While
+// a Service in Kubernetes gets its endpoint back, a node can send the first packet of a
+// connection to nowhere, and then all repetitions of that packet as well. The pool is
+// small, so a few such connections would stop the server. A refusal is an answer.
+func redial(dial pgconn.DialFunc) pgconn.DialFunc {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		for wait := firstTry; ; wait *= 2 {
+			tctx, cancel := context.WithTimeout(ctx, wait)
+			conn, err := dial(tctx, network, addr)
+			silent := err != nil && tctx.Err() != nil
+			cancel()
+			if !silent || ctx.Err() != nil {
+				return conn, err
+			}
+		}
+	}
+}
+
 // Open connects and brings the schema up to date.
 func Open(ctx context.Context, url string) (*Store, error) {
 	c, err := pgxpool.ParseConfig(url)
@@ -61,6 +86,11 @@ func Open(ctx context.Context, url string) (*Store, error) {
 	// Without this, only connections that were idle for a second are checked, and after a
 	// quick restart of the database the first requests would get dead ones and fail.
 	c.ShouldPing = func(context.Context, pgxpool.ShouldPingParams) bool { return true }
+	c.PingTimeout = pingLimit
+	if t := c.ConnConfig.ConnectTimeout; t == 0 || t > connectLimit { // 0: without a limit
+		c.ConnConfig.ConnectTimeout = connectLimit
+	}
+	c.ConnConfig.DialFunc = redial((&net.Dialer{}).DialContext)
 	db, err := pgxpool.NewWithConfig(ctx, c)
 	if err != nil {
 		return nil, err

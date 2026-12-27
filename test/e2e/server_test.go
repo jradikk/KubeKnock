@@ -5,9 +5,11 @@ package e2e
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -117,7 +119,7 @@ func TestServer(t *testing.T) {
 		{"Install", serverInstall}, {"Import", serverImport},
 		{"Rules", TestRules}, {"Hostnames", TestHostnames}, {"AcrossNodes", TestAcrossNodes}, {"DeniedNeverArrives", TestDeniedNeverArrives}, {"Program", TestProgram}, {"FirstPacket", TestFirstPacket},
 		{"Inventory", serverInventory}, {"PushAndHistory", serverPush}, {"API", serverAPI}, {"Impostors", serverImpostors},
-		{"Revoke", serverRevoke}, {"ServerDown", serverDown}, {"NetworkCut", networkCut}, {"Certificates", certificates}, {"ControllerRestart", controllerRestart}, {"LogExport", logExport}, {"DatabaseConnectionsLost", databaseConnectionsLost}, {"DatabaseDown", databaseDown}, {"ServerRestartKeepsCA", serverRestart},
+		{"Revoke", serverRevoke}, {"ServerDown", serverDown}, {"NetworkCut", networkCut}, {"Certificates", certificates}, {"ControllerRestart", controllerRestart}, {"LogExport", logExport}, {"DatabaseConnectionsLost", databaseConnectionsLost}, {"DatabaseUnreachable", databaseUnreachable}, {"DatabaseDown", databaseDown}, {"ServerRestartKeepsCA", serverRestart},
 		{"Hold", func(t *testing.T) {
 			for _, s := range holdSteps {
 				t.Run(s.name, s.fn)
@@ -380,13 +382,63 @@ func databaseConnectionsLost(t *testing.T) {
 	serverPush2(t, "after-lost-connections")
 }
 
+// answers reports whether the server works. While its database is away, the server is not
+// ready, and Kubernetes refuses connections to it. A request that hangs is a fault.
+func answers(t *testing.T, token string) bool {
+	t.Helper()
+	out, err := run(20*time.Second, "", "curl", "-s", "-m", "8", "--cacert", caFile(), "-o", "/dev/null", "-w", "%{http_code}", "-H", "Authorization: Bearer "+token, "https://"+serverIP(t)+":30080/api/v1/rules")
+	if exit := new(exec.ExitError); errors.As(err, &exit) && exit.ExitCode() == 28 {
+		t.Fatal("a request to the server hangs")
+	}
+	return err == nil && out == "200"
+}
+
+// databaseUnreachable drops all packets to the database for a while, without an answer.
+func databaseUnreachable(t *testing.T) {
+	token := admin(t)
+	db := kubectl(t, "-n", "kubeknock-db", "get", "pod", "postgres-0", "-o", "jsonpath={.status.podIP}")
+	script(t, "node.sh", "cut", db, "5432")
+	cut := true
+	uncut := func() {
+		if cut {
+			cut = false
+			script(t, "node.sh", "uncut", db)
+		}
+	}
+	defer uncut()
+	began := time.Now()
+	var wg sync.WaitGroup
+	for range 6 { // more than the server has connections
+		wg.Go(func() {
+			at := time.Now()
+			out, err := run(40*time.Second, "", "curl", "-s", "-m", "30", "--cacert", caFile(), "-o", "/dev/null", "-w", "%{http_code}", "-H", "Authorization: Bearer "+token, "https://"+serverIP(t)+":30080/api/v1/rules")
+			if err != nil || out == "200" {
+				t.Errorf("without the database: %q after %s, want an error of the server", out, time.Since(at))
+			}
+		})
+	}
+	stillEnforced(t)
+	time.Sleep(time.Until(began.Add(25 * time.Second)))
+	uncut()
+	back := time.Now()
+	eventually(t, 15*time.Second, "the server answers again", func() bool { return answers(t, token) })
+	t.Logf("answers %s after the database is back", time.Since(back).Round(100*time.Millisecond))
+	wg.Wait()
+	for range 20 {
+		if !answers(t, token) {
+			t.Error("a request failed after the server was back")
+		}
+	}
+	serverPush2(t, "after-unreachable")
+}
+
 func databaseDown(t *testing.T) {
 	// Restart the container, not the pod: the test database has no lasting volume.
 	run(20*time.Second, "", "kubectl", "-n", "kubeknock-db", "exec", "postgres-0", "--", "kill", "-INT", "1")
 	stillEnforced(t)
 	kubectl(t, "-n", "kubeknock-db", "wait", "pod", "postgres-0", "--for=condition=Ready=false", "--timeout=20s")
 	kubectl(t, "-n", "kubeknock-db", "wait", "pod", "postgres-0", "--for=condition=Ready", "--timeout=90s")
-	eventually(t, time.Minute, "the server answers again", func() bool { code, _ := call(t, "GET", "rules", nil, admin(t)); return code == 200 })
+	eventually(t, time.Minute, "the server answers again", func() bool { return answers(t, admin(t)) })
 	serverPush2(t, "after-database")
 }
 
