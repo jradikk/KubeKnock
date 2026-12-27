@@ -1,18 +1,17 @@
 # Progress
 
-Last update: 2026-12-26
+Last update: 2026-12-27
 
 | Milestone | State |
 |---|---|
 | M0 | Done. 261 of 261 checks passed in three rounds on three profiles; see `docs/m0-report.md` |
-| M1 to M5 | Written. The complete suite has passed once on fresh clusters of `flannel`, `ambient` and `cilium` (304 results each). `multinode`, `multi` and `airgap` still have to. No gate has been run |
-| M6 | Written: programs, integration guide, two servers, air-gapped profile, upgrade and rollback, performance test, OTLP export, install guide. Run once on `flannel`: programs, two servers, upgrade and rollback, OTLP export, performance (all targets met). Not run yet: air-gapped profile, install guide |
+| M1 to M6 | Written. Every profile has passed the complete suite on a fresh cluster, some before the last fixes. The gate is running |
 
 ## Next steps
 
-1. The complete suite once on every profile: `hack/verify.sh 1 <profile>`. Fix what it finds.
-2. The gates: `REPORT=docs/reports/<milestone> hack/verify.sh 3 <profiles>`, with `PERF=1` for M6. The suite holds the tests of all milestones, so one run of three rounds is the gate for all of them.
-3. The reports, one for each milestone.
+1. The gate: `PERF=1 REPORT=docs/reports/gate hack/verify.sh 3`. The suite holds the tests of all milestones, so its three rounds are the gate for all of them.
+2. `python3 -I hack/report.py docs/reports/gate` writes the reports. `docs/reports/notes.md` is written by hand.
+3. `make verify` from a clean clone.
 
 ## Things to know
 

@@ -1,0 +1,60 @@
+# Notes to the reports
+
+What the tables cannot say: the faults found on the way, the tests that were wrong, and what is not tested. The results are in `M1.md` to `M6.md`, [acceptance.md](acceptance.md) and [performance.md](performance.md).
+
+## Faults of the product that the tests on k3s found
+
+All are fixed. The commit of each is in the git log.
+
+| Fault | Found by |
+|---|---|
+| **The agent could load its rules in the network of the node.** See decision 66 | First run on three nodes |
+| A server that was replaced let new connections hang for a moment. See decision 65 | First run on three nodes |
+| `detach --all` failed as documented, and ended with an error when it worked. See decision 67 | Following the install guide |
+| A node that was detached stayed so after an uninstall and a new installation. See decision 67 | Reading the code for the fault above |
+| The agent used over 250 MB with 100 pods and 5,000 rules, because every pod had its own copy of the rules | Performance test |
+| The agent did not start when the node had no file watchers left | Performance test |
+| A rolled back server refused the database of the newer one. See decision 61 | Upgrade test |
+| A change of the certificate settings did not restart the server | Certificate test |
+| A sidecar that restarted without the server did not match rules for Services, workloads and namespaces | Sidecar test |
+
+## Tests that were wrong
+
+No test was deleted, skipped, loosened or retried to make it pass. These were wrong and were corrected:
+
+| Test or script | What was wrong | Now |
+|---|---|---|
+| Node restart in k3d | `docker restart` lets k3d drain the server node first, which deletes pods without a controller. That is maintenance and not a crash | The node is killed and started, which is harder |
+| Restart of k3s | k3s starts by writing the settings of CoreDNS, at times without the names of the nodes, and no CoreDNS pod can start until it adds them | The script waits until k3s has done both |
+| Check for leftovers in k3d | It looked for pods in `/run/netns`, but there they are in `/var/run/netns`, so it checked nothing | It looks in the right place, and fails when it finds no pod at all |
+| Two servers | It connected to the address of a pod from outside the cluster, which has no route in k3d | It goes through the port-forward of Kubernetes |
+| Rollback | It counted the old server, which now answers for some seconds after it is told to end | It waits up to 30 s for it to go. All pods must still have the expected version |
+| Installation script | On Cilium, a Service without a ready pod answers "no route to host", which `curl` did not try again. During an upgrade, its request could go to a server that was just ending | It waits until the old server is gone and ten connections in a row work. The first part was wrong in the install guide too |
+| Approval with two clusters | It looked for the server in the wrong cluster | It names the cluster |
+| Break-glass command | It passed the path of the settings and ignored errors, which hid the faults above | It runs the command of the guide, which must succeed |
+| Air gap | The filter also blocked pods with the network of the node from the Services of the cluster | It lets the addresses of the cluster pass, and proves that these pods cannot reach the internet either |
+| Performance with three nodes | It put 100 pods on each of three nodes, which all share the memory of this VM. Kubernetes stopped answering | 100 pods on the node that is measured |
+| Images of the test servers | They were downloaded in the middle of the tests, so an outage of the internet looked like a failure | They are downloaded while the cluster is made |
+
+## Not tested
+
+| What | Why |
+|---|---|
+| Reboot of the whole machine | Not allowed in this VM. A node restart is tested by stopping k3s and all containers and clearing the runtime state. `hack/manual/reboot-check.sh` tests a real reboot, and has not been run |
+| amd64 | The images are built for it, and were never started. The VM is arm64 |
+| Talos | `hack/manual/talos-check.sh` is for a check by hand, and has not been run |
+| Nodes with a kernel of their own | The nodes of `multinode` and `multi` are containers on one kernel |
+| Istio ambient and Cilium across nodes | Tested on one node only |
+| Two servers on different nodes, with a failure of the node itself | Two servers are tested, also across nodes, but a node fails only as a restart of all |
+| 100 pods on each of three nodes at once | Not enough memory: 4 GB in this VM. Kubernetes needed over 4 GB of swap. An estimate, not a measurement: 8 to 12 GB would do |
+| Other CNIs, such as Calico, and other Kubernetes distributions | Not part of the test profiles |
+| Kyverno and OPA Gatekeeper | `docs/admission.md` has an example for the admission policy that is built into Kubernetes, and only that is tested |
+| Performance on real hardware | Client, server, agent, database and Kubernetes share four CPUs here. The numbers are indicative |
+
+## Known limits
+
+- On Istio ambient, inbound connections can be held for 10 s at most, because ztunnel gives up then. This was accepted.
+- While the agent of a node is down, namespaces in restrictive mode accept no new connections, health probes included. `defaults.namespaceFailurePolicy` changes that.
+- Pods that are privileged or use the network of the node cannot be protected. The interface marks them.
+- Rules that name a program should allow and not deny. See decisions 59 and 60.
+- With only one controller, new pods of the sidecar mode cannot start while it restarts.
