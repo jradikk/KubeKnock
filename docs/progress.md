@@ -5,7 +5,7 @@ Last update: 2026-12-27
 | Milestone | State |
 |---|---|
 | M0 | Done. 261 of 261 checks passed in three rounds on three profiles; see `docs/m0-report.md` |
-| M1 to M6 | Written. Every profile has passed the complete suite on a fresh cluster, some before the last fixes. The first try of the gate ended in round 1 on `multinode`, through a fault of a test script; it starts again from zero |
+| M1 to M6 | Written. Every profile has passed the complete suite on a fresh cluster, some before the last fixes. The gate stopped twice in round 1, on a fault of a test script and on an automatic upgrade of the VM, and starts again from zero each time |
 
 ## Next steps
 
@@ -18,3 +18,5 @@ Last update: 2026-12-27
 - Always use the `make` targets. They keep one kubeconfig per profile in `.state/` and refuse clusters they did not create.
 - `hack/netguard.sh` must be armed before any change to host networking.
 - `*.githubusercontent.com` refuses connections at times, for hours. The reset comes from outside the VM. `hack/tools.sh` keeps its downloads in `.tools/cache`, so only a clean clone needs that host.
+- Ubuntu upgrades itself once a day (`systemctl list-timers apt-daily-upgrade.timer`). That restarts `systemd-networkd`, which removes the IPv6 address that the test cluster has on the network card, and the check of the host then fails, as it should. Do not run the tests at that time.
+- The upgrade of 2026-12-27 installed kernel 7.0.0-48, which starts with the next reboot. All results are from 7.0.0-28.

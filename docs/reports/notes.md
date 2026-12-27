@@ -37,6 +37,8 @@ No test was deleted, skipped, loosened or retried to make it pass. These were wr
 | Killing and freezing the agent | The script listed the processes and then looked at each. When a pod that was being deleted ended in between, the script failed, and with it the first try of the gate on `multinode` | A process that has ended is passed over. The script now fails if one that still runs cannot be reached, or if it finds none |
 | Images of the test servers | They were downloaded in the middle of the tests, so an outage of the internet looked like a failure | They are downloaded while the cluster is made |
 
+One run failed and no test was wrong: the daily upgrade of Ubuntu restarted `systemd-networkd` in the middle of a run on Cilium. That removed the IPv6 address of the test cluster from the network card. All 307 tests passed, but the check for changes of the host failed, and it was left as it is. The gate started again from zero.
+
 ## Not tested
 
 | What | Why |

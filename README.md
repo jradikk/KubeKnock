@@ -50,3 +50,5 @@ make e2e PROFILE=flannel
 make cluster-down PROFILE=flannel
 make verify                       # all of it, for every profile
 ```
+
+Run them when the machine does not upgrade itself. An upgrade that restarts the network in the middle of a run makes the check for changes of the host fail. `systemctl list-timers apt-daily-upgrade.timer` shows the next time on Ubuntu.
