@@ -60,6 +60,8 @@ spec:
       labels:
         app: fill
     spec:
+      nodeSelector:
+        kubernetes.io/hostname: %s
       terminationGracePeriodSeconds: 0
       automountServiceAccountToken: false
       containers:
@@ -214,8 +216,11 @@ func TestPerformance(t *testing.T) {
 	eventually(t, 2*time.Minute, "the agent has all rules", func() bool { return rules() >= manyRules })
 	line("%d rules imported and in force after %.1f s.", manyRules, time.Since(start).Seconds())
 	protected := func() (n float64) { return slices.Max(perNode(t, `kubeknock_agent_pods{state="protected"}`)) }
-	if n := manyPods - int(protected()); n > 0 {
-		apply(t, fmt.Sprintf(perfFill, n*len(nodeIPs(t))))
+	// The target is for one node, that of the client. The other nodes share its memory
+	// here, and as many pods on each would be too much for this machine.
+	if n := manyPods - int(slices.Min(perNode(t, `kubeknock_agent_pods{state="protected"}`))); n > 0 {
+		node := kubectl(t, "-n", "load", "get", "pod", "perf-client", "-o", "jsonpath={.spec.nodeName}")
+		apply(t, fmt.Sprintf(perfFill, n, node))
 		kubectl(t, "-n", "load", "rollout", "status", "deploy/fill", "--timeout=115s")
 	}
 	eventually(t, 2*time.Minute, "100 protected pods", func() bool { return protected() >= manyPods })
