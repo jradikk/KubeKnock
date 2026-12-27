@@ -138,9 +138,9 @@ cluster_down() {
   mount | awk '$3 ~ "^/run/cilium"{print $3}' | xargs -r -n1 sudo umount 2>/dev/null || true
   # Cilium's cgroup programs are held by pinned links.
   sudo rm -rf /sys/fs/bpf/cilium /sys/fs/bpf/tc/globals /run/cilium /var/run/istio-cni /var/run/ztunnel /etc/cni /opt/cni /run/flannel /var/lib/kubeknock /run/kubeknock
-  while ip rule | grep -qE 'fwmark 0x[a2]00/0xf00|lookup 2004|lookup 2005'; do
+  while ip rule | has -E 'fwmark 0x[a2]00/0xf00|lookup 2004|lookup 2005'; do
     ip rule | grep -E 'fwmark 0x[a2]00/0xf00|lookup 2004|lookup 2005' | sed 's/^[0-9]*:\s*//' | while read -r r; do sudo ip rule del $r || true; done; done
-  while ip -6 rule | grep -qE 'fwmark 0x[a2]00/0xf00|lookup 2004|lookup 2005'; do
+  while ip -6 rule | has -E 'fwmark 0x[a2]00/0xf00|lookup 2004|lookup 2005'; do
     ip -6 rule | grep -E 'fwmark 0x[a2]00/0xf00|lookup 2004|lookup 2005' | sed 's/^[0-9]*:\s*//' | while read -r r; do sudo ip -6 rule del $r || true; done; done
   "$ROOT/hack/nft-cleanup.sh"
   sudo sysctl -q -p "$(dirname "$OWNER_FILE")/sysctl"

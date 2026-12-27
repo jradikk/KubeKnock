@@ -16,10 +16,10 @@ up)
   $N route add default via 198.18.0.1; $N -6 route add default via fd6b:6e6f:2::1
   "$ROOT/hack/netguard.sh" cancel
   sudo -b ip netns exec $NS "$ROOT/bin/tool" serve --tcp 8080,8443,8101,8103,8111,8112,8113,8114 --udp 8053 >"$LOG" 2>&1 </dev/null
-  for _ in $(seq 20); do sudo ip netns pids $NS | grep -q . && break; sleep 0.2; done
+  for _ in $(seq 20); do sudo ip netns pids $NS | has . && break; sleep 0.2; done
   sudo ip netns pids $NS >"$PIDF"; log "external servers are up";;
 down)
-  sudo ip netns list | grep -qw $NS || exit 0
+  sudo ip netns list | has -w $NS || exit 0
   sudo ip netns pids $NS | xargs -r sudo kill; sudo ip netns del $NS; sudo ip link del $DEV 2>/dev/null || true; rm -f "$PIDF";;
 log) cat "$LOG";;
 *) die "usage: external.sh up|down|log";;

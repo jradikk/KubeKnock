@@ -11,7 +11,7 @@ source "$(dirname "$0")/../lib.sh"
 [ -s "${KUBECONFIG_TALOS:-}" ] && [ -n "${REGISTRY:-}" ] || die "set KUBECONFIG_TALOS and REGISTRY; see the comment in this script"
 K="kubectl --kubeconfig $KUBECONFIG_TALOS"; H="helm --kubeconfig $KUBECONFIG_TALOS"; NS=kubeknock-talos
 [ "$($K -n kube-system get configmap kubeknock-test-owner -o jsonpath='{.data.id}' 2>/dev/null)" = talos-manual ] || die "this cluster is not released for the test; see step 2 in this script"
-$K get node -o jsonpath='{range .items[*]}{.status.nodeInfo.osImage}{"\n"}{end}' | grep -q Talos || die "this is not a Talos cluster"
+$K get node -o jsonpath='{range .items[*]}{.status.nodeInfo.osImage}{"\n"}{end}' | has Talos || die "this is not a Talos cluster"
 for n in kubeknock $NS; do ! $K get ns "$n" >/dev/null 2>&1 || die "the namespace $n exists already: remove it first"; done
 bad=0
 step() { if [ "$2" = 0 ]; then echo "  ok    $1"; else echo "  FAIL  $1"; bad=1; fi; }
@@ -106,6 +106,6 @@ ip="$($K -n $NS get pod server -o jsonpath='{.status.podIP}')"
 dial() { $K -n $NS exec client -- /tool dial --network tcp4 --to "$ip:$1" --timeout 3s | jq -r .kind; }
 r="$(dial 8080)"; rc=1; [ "$r" = ok ] && rc=0; step "an allowed connection works" $rc
 r="$(dial 9090)"; rc=1; [ -n "$r" ] && [ "$r" != ok ] && rc=0; step "a connection without a rule is blocked" $rc
-! $K -n kubeknock logs ds/kubeknock-agent --tail=-1 | grep '"msg":"the pod started unprotected' | grep -q "$NS/"; step "the pods were protected from the start" $?
+! $K -n kubeknock logs ds/kubeknock-agent --tail=-1 | grep '"msg":"the pod started unprotected' | has "$NS/"; step "the pods were protected from the start" $?
 $K -n kubeknock logs ds/kubeknock-agent --tail=-1 | grep '"msg":"CNI'
 if [ $bad = 0 ]; then echo "Talos check passed"; else echo "Talos check FAILED"; exit 1; fi

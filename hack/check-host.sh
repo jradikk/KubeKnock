@@ -27,7 +27,7 @@ else
   # containerd, which Docker starts, leaves this directory behind, but empty.
   [ -z "$(sudo ls -A /etc/cni/net.d 2>/dev/null)" ] || found="$found /etc/cni/net.d"
   pgrep -x 'kubelet|k3s|k3s-server|k0s' >/dev/null && found="$found running-kubelet"
-  command -v docker >/dev/null && sudo docker ps -aq --filter label=app=k3d 2>/dev/null | grep -q . && found="$found k3d-containers"
+  command -v docker >/dev/null && sudo docker ps -aq --filter label=app=k3d 2>/dev/null | has . && found="$found k3d-containers"
   [ -z "$found" ] && ok "no other Kubernetes cluster" || fail "Kubernetes that these scripts did not create:$found"
 fi
 [ $bad = 0 ] && echo "host check passed" || { echo "host check FAILED"; exit 1; }

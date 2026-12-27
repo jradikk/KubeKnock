@@ -37,7 +37,7 @@ wait_api() { # time of the restart; until the API answers and every kubelet know
         # k3s starts by writing the settings of CoreDNS, at times without the names of the
         # nodes, and adds them when a node changes. Until then, no new CoreDNS pod can start.
         [[ "$($k -n kube-system get events --field-selector reason=AppliedManifest,involvedObject.name=coredns -o jsonpath='{.items[*].lastTimestamp}' 2>/dev/null | tr ' ' '\n' | sort | tail -1)" < "$1" ]] && { sleep 1; continue 2; }
-        $k -n kube-system get configmap coredns -o jsonpath='{.data.NodeHosts}' 2>/dev/null | grep -q . ||
+        $k -n kube-system get configmap coredns -o jsonpath='{.data.NodeHosts}' 2>/dev/null | has . ||
           { $k annotate node "$n" --overwrite "kubeknock-test/touched=$(date +%s)" >/dev/null 2>&1; sleep 1; continue 2; }
         [ "$($k get --raw "/api/v1/nodes/$n/proxy/pods" 2>/dev/null | jq '.items | length')" -ge "$($k get pod -A --field-selector "spec.nodeName=$n,status.phase=Running" -o name 2>/dev/null | wc -l)" ] 2>/dev/null || { sleep 1; continue 2; }
       done
@@ -73,7 +73,7 @@ cut|uncut) # drop all packets of a port inside the pod with this address, withou
   for n in $(nodes); do r="$(root "$n")"
     for p in $(sudo ls "$r/var/run/netns" 2>/dev/null); do
       in="sudo nsenter --net=$r/var/run/netns/$p"
-      $in ip -o addr 2>/dev/null | grep -qF " $ip/" || continue
+      $in ip -o addr 2>/dev/null | has -F " $ip/" || continue
       found=1
       if [ "$ACTION" = uncut ]; then $in nft delete table inet test_cut; continue; fi
       $in nft "add table inet test_cut; add chain inet test_cut in { type filter hook input priority -300; }; add chain inet test_cut out { type filter hook output priority -300; }; add rule inet test_cut in tcp dport ${3:?} drop; add rule inet test_cut out tcp sport $3 drop"

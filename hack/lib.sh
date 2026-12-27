@@ -17,6 +17,10 @@ PROFILES="flannel ambient cilium multinode multi airgap"
 log()  { printf '%s [%s] %s\n' "$(date +%H:%M:%S)" "$(basename "$0" .sh)" "$*" >&2; }
 die()  { log "ERROR: $*"; exit 1; }
 
+# has is "grep -q" for the end of a pipe. grep -q ends at the first match, and if the
+# program before it still writes then, pipefail turns the match into a failure.
+has() { local all; all="$(cat)"; grep -q "$@" <<<"$all"; }
+
 require_profile() {
   case " $PROFILES " in *" ${1:-} "*) ;; *) die "PROFILE must be one of: $PROFILES" ;; esac
 }
