@@ -33,7 +33,10 @@ func TestAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	down := false
-	h, err := NewHandler(t.Context(), &API{Store: st}, auth, func(context.Context) error {
+	h, err := NewHandler(t.Context(), &API{Store: st}, auth, func(ctx context.Context) error {
+		if _, ok := ctx.Deadline(); !ok {
+			t.Error("the check for readiness has no limit")
+		}
 		if down {
 			return errors.New("secret detail")
 		}

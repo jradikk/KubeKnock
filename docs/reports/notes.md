@@ -38,6 +38,7 @@ No test was deleted, skipped, loosened or retried to make it pass. These were wr
 | Air gap | The filter also blocked pods with the network of the node from the Services of the cluster | It lets the addresses of the cluster pass, and proves that these pods cannot reach the internet either |
 | Performance with three nodes | It put 100 pods on each of three nodes, which all share the memory of this VM. Kubernetes stopped answering | 100 pods on the node that is measured |
 | Killing and freezing the agent | The script listed the processes and then looked at each. When a pod that was being deleted ended in between, the script failed, and with it the first try of the gate on `multinode` | A process that has ended is passed over. The script now fails if one that still runs cannot be reached, or if it finds none |
+| Requests to the server | The tests connect from the node itself. When Kubernetes rejects such a connection because the server is not ready, Linux remembers it for two minutes and refuses the next one from the same source port, although the server is ready again. A recording of 12 outages showed it: 2,504 of 2,510 refused connections had such a port, and none of them reached the server | Every request has a source port that was not used before. A request that fails is still a failure |
 | Images of the test servers | They were downloaded in the middle of the tests, so an outage of the internet looked like a failure | They are downloaded while the cluster is made |
 
 One run failed and no test was wrong: the daily upgrade of Ubuntu restarted `systemd-networkd` in the middle of a run on Cilium. That removed the IPv6 address of the test cluster from the network card. All 307 tests passed, but the check for changes of the host failed, and it was left as it is. The gate started again from zero.
@@ -59,6 +60,7 @@ One run failed and no test was wrong: the daily upgrade of Ubuntu restarted `sys
 
 ## Known limits
 
+- A client on a node itself that connects to a NodePort of that node can be refused for up to two minutes after the server was not ready. This is Kubernetes with Linux and not KubeKnock, and other machines are not affected. The `curl` commands of the install guide run on the node.
 - On Istio ambient, inbound connections can be held for 10 s at most, because ztunnel gives up then. This was accepted.
 - While the agent of a node is down, namespaces in restrictive mode accept no new connections, health probes included. `defaults.namespaceFailurePolicy` changes that.
 - Pods that are privileged or use the network of the node cannot be protected. The interface marks them.

@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -27,10 +28,20 @@ const (
 // caFile has the root certificate of the API and of the identity provider.
 func caFile() string { return root + "/.state/" + profile + "/ca.crt" }
 
+// freshPort is a source port that was not used before. The tests connect from the node
+// itself. When Kubernetes rejects such a connection, because no server is ready, Linux
+// remembers it for two minutes, and refuses the next one from the same port even if the
+// server is ready by then. Connections from elsewhere do not have this problem.
+func freshPort() string { return fmt.Sprint(11000 + lastPort.Add(1)%11000) }
+
+var lastPort atomic.Uint64
+
+func init() { lastPort.Store(uint64(time.Now().Unix()) * 10) } // not those of a run just before
+
 // call uses the public API and returns the status code and the body.
 func call(t testing.TB, method, path string, body any, token string) (int, map[string]any) {
 	t.Helper()
-	args := []string{"-s", "-m", "15", "--cacert", caFile(), "-w", "\n%{http_code}", "-X", method, "-H", "Content-Type: application/json"}
+	args := []string{"-s", "-m", "15", "--local-port", freshPort(), "--cacert", caFile(), "-w", "\n%{http_code}", "-X", method, "-H", "Content-Type: application/json"}
 	if token != "" {
 		args = append(args, "-H", "Authorization: Bearer "+token)
 	}
@@ -102,7 +113,7 @@ func apiAnswers(t *testing.T, what string) {
 	}
 	in := 0
 	eventually(t, 30*time.Second, "the API answers", func() bool {
-		if _, err := run(5*time.Second, "", "curl", "-s", "-m", "3", "-o", "/dev/null", "--cacert", caFile(), "https://"+nodeIP(t)+":30080/"); err != nil {
+		if _, err := run(5*time.Second, "", "curl", "-s", "-m", "3", "--local-port", freshPort(), "-o", "/dev/null", "--cacert", caFile(), "https://"+nodeIP(t)+":30080/"); err != nil {
 			in = 0
 			return false
 		}
@@ -382,13 +393,25 @@ func databaseConnectionsLost(t *testing.T) {
 	serverPush2(t, "after-lost-connections")
 }
 
+// curlError is what curl says. The first line of the error is the command, with the token.
+func curlError(err error) string {
+	if err == nil {
+		return ""
+	}
+	_, msg, _ := strings.Cut(err.Error(), "\n")
+	return strings.TrimSpace(msg)
+}
+
 // answers reports whether the server works. While its database is away, the server is not
 // ready, and Kubernetes refuses connections to it. A request that hangs is a fault.
 func answers(t *testing.T, token string) bool {
 	t.Helper()
-	out, err := run(20*time.Second, "", "curl", "-s", "-m", "8", "--cacert", caFile(), "-o", "/dev/null", "-w", "%{http_code}", "-H", "Authorization: Bearer "+token, "https://"+serverIP(t)+":30080/api/v1/rules")
+	out, err := run(20*time.Second, "", "curl", "-sS", "-m", "8", "--local-port", freshPort(), "--cacert", caFile(), "-o", "/dev/null", "-w", "%{http_code}", "-H", "Authorization: Bearer "+token, "https://"+serverIP(t)+":30080/api/v1/rules")
 	if exit := new(exec.ExitError); errors.As(err, &exit) && exit.ExitCode() == 28 {
 		t.Fatal("a request to the server hangs")
+	}
+	if err != nil || out != "200" {
+		t.Logf("no answer yet at %s: %q %s", time.Now().Format("15:04:05.000"), out, curlError(err))
 	}
 	return err == nil && out == "200"
 }
@@ -411,10 +434,10 @@ func databaseUnreachable(t *testing.T) {
 	for i := range 8 { // more than the server has connections
 		wg.Go(func() {
 			at, token := time.Now(), []string{token, ada}[i%2]
-			out, err := run(40*time.Second, "", "curl", "-s", "-m", "30", "--cacert", caFile(), "-o", "/dev/null", "-w", "%{http_code}", "-H", "Authorization: Bearer "+token, "https://"+serverIP(t)+":30080/api/v1/rules")
+			out, err := run(40*time.Second, "", "curl", "-sS", "-m", "30", "--local-port", freshPort(), "--cacert", caFile(), "-o", "/dev/null", "-w", "%{http_code}", "-H", "Authorization: Bearer "+token, "https://"+serverIP(t)+":30080/api/v1/rules")
 			// An answer of 401 would log ada out.
 			if took := time.Since(at); err != nil || !strings.HasPrefix(out, "5") || took > 20*time.Second {
-				t.Errorf("without the database: %q after %s, want an error of the server", out, took)
+				t.Errorf("without the database: %q after %s, want an error of the server: %s", out, took, curlError(err))
 			}
 		})
 	}

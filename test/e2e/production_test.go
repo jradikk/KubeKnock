@@ -104,7 +104,7 @@ func rollingRestart(t *testing.T) {
 				return
 			case <-time.After(20 * time.Millisecond):
 			}
-			out, err := run(20*time.Second, "", "curl", "-sS", "-m", "5", "--cacert", caFile(), "-o", "/dev/null", "-w", "%{http_code}", "-H", "Authorization: Bearer "+token, "https://"+nodeIP(t)+":30080/api/v1/rules?limit=1")
+			out, err := run(20*time.Second, "", "curl", "-sS", "-m", "5", "--local-port", freshPort(), "--cacert", caFile(), "-o", "/dev/null", "-w", "%{http_code}", "-H", "Authorization: Bearer "+token, "https://"+nodeIP(t)+":30080/api/v1/rules?limit=1")
 			if n++; err != nil || out != "200" {
 				failed = append(failed, fmt.Sprint(time.Now().Format(time.TimeOnly), " ", out, " ", err))
 			}

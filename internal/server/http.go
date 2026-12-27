@@ -19,7 +19,7 @@ import (
 
 const maxBody = 8 << 20
 
-// requestLimit is for a whole request to the API, with the time it waits for one of the
+// requestLimit is for a whole request to the API or for readiness, with the time it waits for one of the
 // few connections to the database.
 const requestLimit = 15 * time.Second
 
@@ -72,7 +72,9 @@ func NewHandler(ctx context.Context, a *API, auth Authenticator, ready func(cont
 	m := http.NewServeMux()
 	m.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
 	m.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
-		if err := ready(r.Context()); err != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), requestLimit)
+		defer cancel()
+		if err := ready(ctx); err != nil {
 			http.Error(w, "not ready", http.StatusServiceUnavailable)
 		}
 	})
