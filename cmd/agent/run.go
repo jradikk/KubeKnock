@@ -112,7 +112,19 @@ func run(ctx context.Context, path string) error {
 		return err
 	}
 	if detached() {
-		return idle(ctx, c.Metrics.Address)
+		uninstalled := func() bool { return false } // works without the API as well
+		if rc, err := rest.InClusterConfig(); err != nil {
+			slog.Error("an uninstall will not be noticed", "error", err)
+		} else if client, err := kubernetes.NewForConfig(rc); err != nil {
+			slog.Error("an uninstall will not be noticed", "error", err)
+		} else {
+			uninstalled = watchUninstall(ctx, client, e)
+		}
+		err := idle(ctx, c.Metrics.Address)
+		if uninstalled() { // or the next installation would start detached
+			err = errors.Join(err, link.RemoveCache(cacheFile(c)), os.RemoveAll(filepath.Dir(detachedMark())))
+		}
+		return err
 	}
 	// Enforcing with rules that cannot be read would be a guess. The rules that are
 	// already in the pods stay in place while we fail.

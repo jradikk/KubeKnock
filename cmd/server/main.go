@@ -53,7 +53,7 @@ func main() {
 		slog.Info("stopping soon", "in", drain.String())
 		time.AfterFunc(drain, stop)
 	})()
-	path := flag.String("config", "/etc/"+product.Slug()+"/server.yaml", "configuration file")
+	path := flag.String("config", "/etc/server/server.yaml", "configuration file")
 	version := flag.Bool("version", false, "print the version")
 	flag.Parse()
 	if *version {

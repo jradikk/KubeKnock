@@ -11,6 +11,7 @@ export REGISTRY=docker.io/library # where the import has put them
 out="$STATE/guide.log"
 bash -x "$STATE/guide.sh" >"$out" 2>&1 || { tail -n 30 "$out" >&2; die "the guide does not work"; }
 grep -q '^the connection went through' "$out" || { tail -n 60 "$out" >&2; die "the connection of step 7 was not released"; }
+awk '/^IDENTITY/ {getline; if ($0 !~ /^\+/ && NF > 3) ok=1} END {exit !ok}' "$out" || die "the list of agents of step 6 is empty"
 left="$("$ROOT/hack/node.sh" leftovers)"
 [ -z "$left" ] || { echo "$left" >&2; die "the uninstall left something behind"; }
 log "every command of docs/install.md works"

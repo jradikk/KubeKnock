@@ -129,7 +129,7 @@ func TestLifecycle(t *testing.T) {
 	steps := []step{
 		{"AgentRestart", agentRestart}, {"AgentKilled", agentKilled}, {"QueueFull", queueFull}, {"NamespaceFailurePolicy", namespaceFailurePolicy}, {"AgentDown", agentIsDown}, {"BlockUntilProtected", blockUntilProtected},
 		{"EventsMatchTheSchema", eventsMatchTheSchema}, {"NodeRestart", nodeRestart},
-		{"BreakGlass", breakGlass}, {"Uninstall", uninstall},
+		{"BreakGlass", breakGlass}, {"Uninstall", uninstall}, {"UninstallDetached", uninstallDetached},
 	}
 	if profile != "multinode" { // there, k3s is the node itself, so NodeRestart is the same
 		steps = slices.Insert(steps, 7, step{"KubernetesRestart", kubernetesRestart})
@@ -348,10 +348,12 @@ func breakGlass(t *testing.T) {
 	cmd := func(a ...string) {
 		for _, p := range agentPods(t) {
 			out, err := run(time.Minute, "", "kubectl", append([]string{"-n", agentNS, "exec", p, "--", "/agent"}, a...)...)
-			t.Log(p, a, out, err) // the agent restarts and may cut the session short
+			if err != nil {
+				t.Errorf("%s %v: %s %v", p, a, out, err)
+			}
 		}
 	}
-	cmd("detach", "--all", "--config=/etc/agent/agent.yaml")
+	cmd("detach", "--all") // as in docs/install.md
 	eventually(t, 40*time.Second, "everything flows", func() bool { return dial(t, "strict/c-none", "tcp4", join(ext1v4, 8080))[0].Kind == "ok" })
 	time.Sleep(20 * time.Second) // longer than the interval in which rules are restored
 	expect(t, "strict/c-none", "tcp4", join(ext1v4, 8080), open)
@@ -364,6 +366,26 @@ func breakGlass(t *testing.T) {
 	cmd("attach")
 	eventually(t, time.Minute, "enforced again", func() bool { return dial(t, "strict/c-none", "tcp4", join(ext1v4, 8080))[0].Kind != "ok" })
 	ready(t)
+	stillEnforced(t)
+}
+
+// uninstallDetached removes the agents while somebody has switched them off. The next
+// installation must protect again.
+func uninstallDetached(t *testing.T) {
+	for _, p := range agentPods(t) {
+		kubectl(t, "-n", agentNS, "exec", p, "--", "/agent", "detach", "--all")
+	}
+	eventually(t, 40*time.Second, "detached", func() bool { return metric(t, "kubeknock_agent_detached") == "1" })
+	if _, err := run(2*time.Minute, "", "helm", "uninstall", agentDS, "-n", agentNS, "--wait"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, time.Minute, "agent is gone", func() bool { return kubectl(t, "-n", agentNS, "get", "pod", "-o", "name") == "" })
+	if out := script(t, "node.sh", "leftovers"); strings.TrimSpace(out) != "" {
+		t.Errorf("left behind:\n%s", out)
+	}
+	script(t, "deploy.sh", profile)
+	ready(t)
+	eventually(t, 30*time.Second, "enforced again", func() bool { return dial(t, "strict/c-none", "tcp4", join(ext1v4, 8080))[0].Kind != "ok" })
 	stillEnforced(t)
 }
 

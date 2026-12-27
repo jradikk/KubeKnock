@@ -38,14 +38,19 @@ func command(ctx context.Context, args []string) error {
 		return errors.New(usage)
 	}
 	f := flag.NewFlagSet(args[0], flag.ContinueOnError)
-	config := f.String("config", "/etc/"+product.Slug()+"/agent.yaml", "configuration file")
+	config := f.String("config", "/etc/agent/agent.yaml", "configuration file")
 	all := f.Bool("all", false, "confirm that every pod of this node loses its protection")
 	if err := f.Parse(args[1:]); err != nil {
 		return err
 	}
 	switch args[0] {
 	case "run":
-		return run(ctx, *config)
+		err := run(ctx, *config)
+		for errors.Is(err, errDetached) { // stay, or "detach" would be cut off when this process ends
+			slog.Warn("detached", "result", err)
+			err = run(ctx, *config)
+		}
+		return err
 	case "detach":
 		if !*all {
 			return errors.New("detach removes the protection of every pod on this node; confirm with --all")

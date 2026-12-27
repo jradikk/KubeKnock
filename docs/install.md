@@ -80,6 +80,7 @@ helm install kubeknock-agent charts/agent -n kubeknock \
   --set controller.image.repository="$REGISTRY/kubeknock-controller" --set controller.image.tag=dev \
   --set server.address=kubeknock-server-agents.kubeknock.svc:8443 --set-file server.caCert=/tmp/server-ca.crt \
   --wait --timeout 5m
+sleep 10   # the agents connect to the server
 bin/kubeknock agents -cluster "$CLUSTER"
 ```
 
