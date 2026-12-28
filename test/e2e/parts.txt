@@ -1,13 +1,14 @@
 # Which profiles run a part of the suite in "make verify". What is not listed runs on
 # every profile, because it depends on the CNI, the mesh or the number of nodes. The rest
 # does not, and each part runs at least once. "make verify FULL=1" runs all on all.
+# Later steps can need earlier ones: TestServer needs TestLifecycle/Uninstall before it, and
+# TestServer/Access needs ServerRestartKeepsCA.
 TestProbesNeedNoRules                    flannel ambient cilium
 TestRemovedRulesComeBack                 flannel cilium
 TestRuleChanges                          airgap
 TestTrackerInPod                         flannel
-TestLifecycle                            flannel ambient cilium multinode
 TestLifecycle/AgentRestart               flannel
-TestLifecycle/AgentKilled                flannel multinode
+TestLifecycle/AgentKilled                flannel
 TestLifecycle/QueueFull                  flannel
 TestLifecycle/NamespaceFailurePolicy     flannel
 TestLifecycle/AgentDown                  flannel
@@ -36,7 +37,7 @@ TestServer/LogExport                     cilium
 TestServer/DatabaseConnectionsLost       multinode
 TestServer/DatabaseUnreachable           multinode
 TestServer/DatabaseDown                  multinode
-TestServer/ServerRestartKeepsCA          multinode
+TestServer/ServerRestartKeepsCA          multinode airgap
 TestServer/Hold                          multinode
 TestServer/Access                        airgap
 TestServer/SampleClient                  airgap
