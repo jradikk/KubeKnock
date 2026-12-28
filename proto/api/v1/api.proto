@@ -339,6 +339,10 @@ message WorkloadInfo {
   // "daemonset" or "sidecar"; empty if nothing protects the pods.
   string agent_mode = 7;
   uint32 pending_requests = 8;
+  // No label asks for protection, so nothing here is watched or blocked.
+  bool unmanaged = 9;
+  // A label demands restrictive mode, so mode settings cannot loosen it.
+  bool mode_from_label = 10;
 }
 message ListAuditEntriesRequest {
   // Only entries older than this ID; 0 starts with the newest.

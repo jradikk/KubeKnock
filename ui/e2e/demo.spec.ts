@@ -252,6 +252,13 @@ test('workloads: what restrictive mode would stop, and the change', async ({ pag
   await expect(item('monitoring/exporter')).toContainText('Not protected')
   await expect(mode('monitoring/exporter')).toHaveCount(0)
   await expect(item('bank/ledger')).toContainText('1 waiting for a decision')
+  // Labels decide what is managed, and no setting loosens what they demand.
+  await expect(page.getByRole('region', { name: 'Not managed' })).toContainText('kube-system coredns')
+  await expect(page.getByRole('region', { name: 'Not managed' })).toContainText('kubeknock.io/managed=true')
+  await expect(item('kube-system/coredns')).toHaveCount(0)
+  await expect(item('bank/vault')).toContainText('Restrictive by label')
+  await expect(mode('bank/vault').getByRole('button', { name: 'Restrictive' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(mode('bank/vault').getByRole('button', { name: 'Permissive' })).toBeDisabled()
   await expect(mode('shop').getByRole('button', { name: 'Restrictive' })).toHaveAttribute('aria-pressed', 'true')
   await mode('shop/db').getByRole('button', { name: 'Permissive' }).click() // needs no question
   await expect(status).toHaveText('Shop/db is now permissive.')

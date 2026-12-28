@@ -18,6 +18,7 @@ TestLifecycle/KubernetesRestart          flannel
 TestLifecycle/NodeRestart                flannel multinode
 TestLifecycle/BreakGlass                 flannel
 TestLifecycle/UninstallDetached          flannel
+TestManaged/WhileTheAgentIsAway          flannel
 TestServer                               cilium multinode airgap
 TestServer/Hostnames                     cilium
 TestServer/AcrossNodes                   multinode

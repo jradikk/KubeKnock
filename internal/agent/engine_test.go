@@ -270,3 +270,19 @@ spec: {exemption: cluster-dns, enabled: false}
 		t.Errorf("the other exemptions must stay: verdict %d", got)
 	}
 }
+
+// TestLabelDemandsRestrictive checks that no setting loosens what a label demands.
+func TestLabelDemandsRestrictive(t *testing.T) {
+	e := NewEngine(Settings{DefaultMode: rules.Permissive, Unenforced: []string{"kube-system"}}, inventory.New(), nil, nil, nil, time.Now)
+	e.SetPolicy(&policy.Policy{Modes: []policy.ModeSetting{{Namespace: "a", Mode: rules.Permissive}}})
+	for _, ns := range []string{"a", "b", "kube-system"} {
+		p := &inventory.Pod{UID: "u", Namespace: ns, Restrictive: true}
+		x := e.NewPod(p)
+		if !x.Update(p).Enforce {
+			t.Error(ns, " is permissive")
+		}
+		if x.Update(&inventory.Pod{UID: "u", Namespace: ns}).Enforce {
+			t.Error(ns, " is restrictive without the label")
+		}
+	}
+}

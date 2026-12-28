@@ -7,21 +7,25 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: peers
+  labels: {kubeknock.io/managed: "true"}
 ---
 apiVersion: v1
 kind: Namespace
 metadata:
   name: strict
+  labels: {kubeknock.io/managed: "true"}
 ---
 apiVersion: v1
 kind: Namespace
 metadata:
   name: gated
+  labels: {kubeknock.io/managed: "true"}
 ---
 apiVersion: v1
 kind: Namespace
 metadata:
   name: across
+  labels: {kubeknock.io/managed: "true"}
 ---
 apiVersion: apps/v1
 kind: Deployment

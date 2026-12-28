@@ -236,6 +236,14 @@ func sidecarSeesOnlyItsPod(t *testing.T) {
 func injectorDown(t *testing.T) {
 	scale(t, agentNS, "deploy/kubeknock-agent-controller", 0)
 	kubectl(t, "-n", agentNS, "wait", "pod", "-l", "app.kubernetes.io/name=kubeknock-agent-controller", "--for=delete", "--timeout=60s")
+	apply(t, "apiVersion: v1\nkind: Namespace\nmetadata: {name: alone}\n---\n"+pod("alone", "plain")) // nobody asked to manage it
+	defer kubectl(t, "delete", "namespace", "alone", "--wait=false")
+	kubectl(t, "-n", "alone", "wait", "pod", "plain", "--for=condition=Ready", "--timeout=60s")
+	expect(t, "alone/plain", "tcp4", join(ext1v4, 8080), open)
+	if s := kubectl(t, "-n", "alone", "get", "pod", "plain", "-o", "jsonpath={.spec.initContainers[*].name}"); s != "" {
+		t.Error("a sidecar in a pod without the label: ", s)
+	}
+	refused(t, "a labelled pod without the injector", "failed calling webhook", labelled("alone", "asked", `kubeknock.io/managed: "true"`), "apply", "-f", "-")
 	refused(t, "a pod without the injector", "failed calling webhook", pod("strict", "slips"), "apply", "-f", "-")
 	kubectl(t, "-n", "kube-system", "delete", "pod", "-l", "k8s-app=kube-dns")
 	kubectl(t, "-n", "kube-system", "wait", "pod", "-l", "k8s-app=kube-dns", "--for=condition=Ready", "--timeout=90s")
@@ -245,6 +253,12 @@ func injectorDown(t *testing.T) {
 		_, err := run(20*time.Second, pod("strict", "slips"), "kubectl", "apply", "-f", "-")
 		return err == nil
 	})
+	apply(t, labelled("alone", "asked", `kubeknock.io/managed: "true", kubeknock.io/mode: restrictive`))
+	kubectl(t, "-n", "alone", "wait", "pod", "asked", "--for=condition=Ready", "--timeout=60s")
+	if s := kubectl(t, "-n", "alone", "get", "pod", "asked", "-o", "jsonpath={.spec.initContainers[*].name}"); s != agentDS {
+		t.Errorf("sidecars in a pod with the label: %q", s)
+	}
+	expect(t, "alone/asked", "tcp4", join(ext1v4, 8080), closed) // no setting says so, only the label
 	defer kubectl(t, "-n", "strict", "delete", "pod", "slips", "--wait=false")
 	kubectl(t, "-n", "strict", "wait", "pod", "slips", "--for=condition=Ready", "--timeout=60s")
 	expect(t, "strict/slips", "tcp4", join(ext1v4, 8080), closed)

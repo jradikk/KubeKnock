@@ -1101,6 +1101,10 @@ type Pod struct {
 	Sidecar bool `protobuf:"varint,10,opt,name=sidecar,proto3" json:"sidecar,omitempty"`
 	// Why the pod cannot be protected, or could undo its protection. Empty: it can.
 	Unenforceable string `protobuf:"bytes,11,opt,name=unenforceable,proto3" json:"unenforceable,omitempty"`
+	// No label asks for protection, so no agent touches the pod.
+	Unmanaged bool `protobuf:"varint,12,opt,name=unmanaged,proto3" json:"unmanaged,omitempty"`
+	// A label demands restrictive mode, whatever the mode settings say.
+	Restrictive   bool `protobuf:"varint,13,opt,name=restrictive,proto3" json:"restrictive,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1210,6 +1214,20 @@ func (x *Pod) GetUnenforceable() string {
 		return x.Unenforceable
 	}
 	return ""
+}
+
+func (x *Pod) GetUnmanaged() bool {
+	if x != nil {
+		return x.Unmanaged
+	}
+	return false
+}
+
+func (x *Pod) GetRestrictive() bool {
+	if x != nil {
+		return x.Restrictive
+	}
+	return false
 }
 
 type Service struct {
@@ -1479,7 +1497,7 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\bservices\x18\x06 \x03(\v2\x11.agent.v1.ServiceR\bservices\x12<\n" +
 	"\x10removed_services\x18\a \x03(\v2\x11.api.v1.ObjectRefR\x0fremovedServices\",\n" +
 	"\x0eReportResponse\x12\x1a\n" +
-	"\bsequence\x18\x01 \x01(\x04R\bsequence\"\x97\x03\n" +
+	"\bsequence\x18\x01 \x01(\x04R\bsequence\"\xd7\x03\n" +
 	"\x03Pod\x12\x10\n" +
 	"\x03uid\x18\x01 \x01(\tR\x03uid\x12\x1c\n" +
 	"\tnamespace\x18\x02 \x01(\tR\tnamespace\x12\x12\n" +
@@ -1492,7 +1510,9 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\fhost_network\x18\t \x01(\bR\vhostNetwork\x12\x18\n" +
 	"\asidecar\x18\n" +
 	" \x01(\bR\asidecar\x12$\n" +
-	"\runenforceable\x18\v \x01(\tR\runenforceable\x1a9\n" +
+	"\runenforceable\x18\v \x01(\tR\runenforceable\x12\x1c\n" +
+	"\tunmanaged\x18\f \x01(\bR\tunmanaged\x12 \n" +
+	"\vrestrictive\x18\r \x01(\bR\vrestrictive\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb3\x01\n" +

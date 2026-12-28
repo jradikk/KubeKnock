@@ -63,7 +63,8 @@ func (i *Inventory) Apply(s *link.Snapshot) {
 	defer i.mu.Unlock()
 	if s.Self != nil && s.Self.UID == i.self.UID {
 		p := *s.Self
-		p.Node, p.Sidecar, p.ProbePorts = node, false, i.self.ProbePorts
+		// A label that was removed counts only for the next pod: this one has its agent.
+		p.Node, p.Sidecar, p.Unmanaged, p.ProbePorts = node, false, false, i.self.ProbePorts
 		i.SetPod(&p)
 	}
 	pods, services := map[string]bool{}, map[[2]string]bool{}

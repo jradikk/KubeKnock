@@ -1,8 +1,20 @@
 # Operations
 
+## Labels
+
+KubeKnock manages a pod if its namespace or the pod itself has the label `kubeknock.io/managed: "true"`. With `kubeknock.io/mode: restrictive`, connections that no rule allows wait for a decision. The [README](../README.md#choose-what-it-manages) has examples.
+
+- The stricter one counts: a pod cannot leave a managed namespace, and neither a pod's label nor the UI can loosen a namespace with `restrictive`. To exclude one workload, label the other workloads instead of the namespace.
+- `kubeknock.io/mode` without `kubeknock.io/managed` does nothing. Other values, such as `yes`, do nothing either. The page *Workloads* in the UI shows what is managed.
+- Remove the label, and the rules leave the pods within seconds: `kubectl label namespace my-app kubeknock.io/managed-`. If the agent of a node is down at that time, this happens when it is back.
+- Who may change the labels of a namespace can switch its protection off. If you label only the pods, this is everybody who may change those pods.
+- In the [sidecar mode](configuration.md#agents-inside-the-pods), a label takes effect when a pod is created.
+
 ## Protect a namespace
 
-1. Let KubeKnock watch the namespace for some days. Nothing is blocked in this time.
+For an application that is already running:
+
+1. Label the namespace, without a mode: `kubectl label namespace my-app kubeknock.io/managed=true`. Let KubeKnock watch it for some days. Nothing is blocked in this time.
 2. Open *Suggestions* in the UI. It drafts rules from what was seen. Read each one before you save it.
 3. Open *Workloads* and switch the namespace to restrictive. The UI first lists what the rules would have blocked in the last 7 days. Go on when nothing in the list surprises you.
 
@@ -12,10 +24,11 @@ To try it without risk, use a namespace that nobody needs:
 
 ```sh
 kubectl create namespace knock-demo
+kubectl label namespace knock-demo kubeknock.io/managed=true kubeknock.io/mode=restrictive
 kubectl -n knock-demo run client --image=busybox --command -- sleep 86400
 ```
 
-Switch `knock-demo` to restrictive, then connect to something:
+Then connect to something:
 
 ```sh
 kubectl -n knock-demo exec client -- wget -qO- -T 120 http://example.com
@@ -48,6 +61,8 @@ helm upgrade kubeknock oci://ghcr.io/jradikk/charts/kubeknock -n kubeknock --res
 ```
 
 Open connections survive. Pods stay protected while the agents restart.
+
+**From 0.1.0:** that version managed every pod. Later ones manage only what has a label, so label your namespaces *before* the upgrade, or their protection ends with it.
 
 ## Uninstall
 

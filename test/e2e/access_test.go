@@ -150,7 +150,7 @@ func exemption(t *testing.T) {
 // learn follows the way that the product proposes for an existing application: watch
 // it, save the suggested rules, then switch to restrictive mode.
 func learn(t *testing.T) {
-	apply(t, "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: learn\n---\n"+strings.Replace(pod("learn", "app"), `, "--first", "`+ext1v4+`:8080"`, "", 1))
+	apply(t, "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: learn\n  labels: {kubeknock.io/managed: \"true\"}\n---\n"+strings.Replace(pod("learn", "app"), `, "--first", "`+ext1v4+`:8080"`, "", 1))
 	defer kubectl(t, "delete", "namespace", "learn", "--wait=true", "--timeout=60s")
 	kubectl(t, "-n", "learn", "wait", "pod", "app", "--for=condition=Ready", "--timeout=60s")
 	web := join(clusterIP(t, "peers", "web", false), 80)

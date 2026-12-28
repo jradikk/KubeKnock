@@ -143,7 +143,7 @@ func TestInventory(t *testing.T) {
 	peer := func(uid, addr string) *inventory.Pod {
 		return &inventory.Pod{UID: uid, Namespace: "b", Name: uid, Node: "n1", IPs: []netip.Addr{ip(addr)}}
 	}
-	self := &inventory.Pod{UID: "me", Namespace: "a", Name: "me", Node: "n1", Sidecar: true, Labels: map[string]string{"app": "x"}, IPs: []netip.Addr{ip("10.0.0.1")}}
+	self := &inventory.Pod{UID: "me", Namespace: "a", Name: "me", Node: "n1", Sidecar: true, Unmanaged: true, Restrictive: true, Labels: map[string]string{"app": "x"}, IPs: []netip.Addr{ip("10.0.0.1")}}
 	svc := &inventory.Service{Namespace: "b", Name: "s"}
 	inv.Apply(&link.Snapshot{Self: self, Peers: []*inventory.Pod{peer("p1", "10.0.0.2"), peer("p2", "10.0.0.3")}, Services: []*inventory.Service{svc}})
 	if p := inv.Pod("me"); p == nil || p.Labels["app"] != "x" || p.Sidecar || p.Node != Node || len(p.ProbePorts) != 1 {

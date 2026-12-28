@@ -136,6 +136,9 @@ func (x *PodEngine) Update(p *inventory.Pod) datapath.Mode {
 	pol := x.e.policy.Load()
 	sub := &rules.Subject{Cluster: x.e.set.Cluster, Namespace: p.Namespace, ServiceAccount: p.ServiceAccount, Workload: p.Workload, Labels: p.Labels}
 	v := &view{pod: p, mode: x.e.mode(pol, sub)}
+	if p.Restrictive {
+		v.mode = rules.Restrictive
+	}
 	if v.set, v.invalid = rules.Compile(pol.Rules, sub); v.invalid != nil {
 		v.set = &rules.Set{}
 		slog.Error("rules are invalid; the pod has none", "pod", p.Namespace+"/"+p.Name, "error", v.invalid)

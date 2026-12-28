@@ -176,6 +176,10 @@ message Pod {
   bool sidecar = 10;
   // Why the pod cannot be protected, or could undo its protection. Empty: it can.
   string unenforceable = 11;
+  // No label asks for protection, so no agent touches the pod.
+  bool unmanaged = 12;
+  // A label demands restrictive mode, whatever the mode settings say.
+  bool restrictive = 13;
 }
 
 message Service {

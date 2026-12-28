@@ -75,11 +75,14 @@ until_ok "the agent is not connected" 60 agent_listed
 [ "$(kubectl auth can-i list secrets -n kubeknock --as system:serviceaccount:kubeknock:kubeknock-server || true)" = no ] || die "the server can read Secrets"
 
 # Hold a connection, and allow it.
+left="$(hack/node.sh rules)"; [ -z "$left" ] || { echo "$left" >&2; die "the installation touched pods without a label"; }
+label="$(readme 'kubectl label namespace')"
 kubectl create namespace knock-demo >/dev/null
+bash -c "${label/ my-app / knock-demo }" >/dev/null
 kubectl -n knock-demo run client --image=docker.io/library/busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028 --command -- sleep 86400 >/dev/null
 kubectl -n knock-demo wait pod client --for=condition=Ready --timeout=120s >/dev/null
-printf 'apiVersion: kubeknock.io/v1alpha1\nkind: ModeSetting\nmetadata:\n  name: demo\nspec:\n  namespace: knock-demo\n  mode: restrictive\n' | bin/kubeknock import - >/dev/null
-sleep 5
+# The label alone makes it strict. The setting is here only to see that it survives.
+printf 'apiVersion: kubeknock.io/v1alpha1\nkind: ModeSetting\nmetadata:\n  name: demo\nspec:\n  namespace: other-demo\n  mode: restrictive\n' | bin/kubeknock import - >/dev/null
 target="$($K get service kubeknock-server-api -o jsonpath='{.spec.clusterIP}')"
 kubectl -n knock-demo exec client -- nc -w 60 "$target" 8080 </dev/null >/dev/null 2>"$D/nc" & waiting=$!
 until_ok "no request for the connection" 30 request

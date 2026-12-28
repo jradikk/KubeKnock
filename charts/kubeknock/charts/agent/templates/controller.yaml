@@ -12,9 +12,9 @@ metadata:
   name: {{ include "agent.name" . }}-controller
   labels: {{- include "agent.labels" . | nindent 4 }}
 rules:
-  # Which workload and Service is behind an address.
+  # Which workload and Service is behind an address, and which labels ask for protection.
   - apiGroups: [""]
-    resources: [pods, services, nodes]
+    resources: [pods, services, nodes, namespaces]
     verbs: [get, list, watch]
   - apiGroups: [discovery.k8s.io]
     resources: [endpointslices]

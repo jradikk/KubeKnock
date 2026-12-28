@@ -1,5 +1,5 @@
 {{- if .Values.server.enabled -}}
-KubeKnock is starting. It only watches at first, and blocks nothing.
+KubeKnock is starting. It touches nothing until you ask it to.
 
 1. Open the UI:
 {{- $url := .Values.server.url }}
@@ -17,6 +17,12 @@ KubeKnock is starting. It only watches at first, and blocks nothing.
 2. Log in as "admin". This prints the password:
 
    kubectl -n {{ .Release.Namespace }} get secret kubeknock-server-admin -o jsonpath='{.data.token}' | base64 -d; echo
+
+3. Choose what it manages. Everything without this label is left alone:
+
+   kubectl label namespace <name> kubeknock.io/managed=true
+
+   Add kubeknock.io/mode=restrictive to hold every connection that no rule allows.
 {{- if not (.Values.server.database).existingSecret }}
 
 The database runs in this cluster and has no backups. For anything important, use your own:
@@ -24,4 +30,5 @@ https://github.com/jradikk/KubeKnock/blob/main/docs/configuration.md
 {{- end }}
 {{- else -}}
 The agents of the cluster "{{ .Values.global.clusterName }}" connect to {{ tpl .Values.agent.server.address . }}.
+They manage only what has the label kubeknock.io/managed=true, on the namespace or on the pod.
 {{- end }}

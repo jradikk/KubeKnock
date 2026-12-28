@@ -37,7 +37,8 @@ func TestDemo(t *testing.T) {
 	wl := func(kind, name string) *apiv1.Workload { return &apiv1.Workload{Kind: kind, Name: name} }
 	w.pods(&agentv1.Pod{Uid: "1", Namespace: "shop", Name: "web-1", Node: "n1", Workload: wl("Deployment", "web")}, &agentv1.Pod{Uid: "2", Namespace: "shop", Name: "web-2", Node: "n2", Workload: wl("Deployment", "web")},
 		&agentv1.Pod{Uid: "3", Namespace: "shop", Name: "db-0", Node: "n1", Workload: wl("StatefulSet", "db")}, &agentv1.Pod{Uid: "4", Namespace: "bank", Name: "ledger-1", Node: "n1", Workload: wl("Deployment", "ledger")},
-		&agentv1.Pod{Uid: "5", Namespace: "monitoring", Name: "exporter-1", Node: "n1", HostNetwork: true, Workload: wl("DaemonSet", "exporter")})
+		&agentv1.Pod{Uid: "5", Namespace: "monitoring", Name: "exporter-1", Node: "n1", HostNetwork: true, Workload: wl("DaemonSet", "exporter")},
+		&agentv1.Pod{Uid: "6", Namespace: "bank", Name: "vault-0", Node: "n1", Restrictive: true, Workload: wl("StatefulSet", "vault")}, &agentv1.Pod{Uid: "7", Namespace: "kube-system", Name: "coredns-1", Node: "n1", Unmanaged: true, Workload: wl("Deployment", "coredns")})
 	for c, nodes := range map[string][]string{"c1": {"n1", "n2", "n3", "n4", "n5", "n6"}, "c2": {"edge-1", "edge-2", "edge-3"}} {
 		for _, n := range nodes {
 			check(w.st.SawAgent(ctx, identity.ID{TrustDomain: "kk.test", Cluster: c, Kind: identity.NodeAgent, Node: n}, "r", &agentv1.AgentStatus{Version: "demo", PodsProtected: 4}))

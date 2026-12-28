@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"io"
 	"kubeknock/internal/access"
+	"kubeknock/internal/convert"
 	"kubeknock/internal/hold"
 	"kubeknock/internal/rules"
 	"maps"
@@ -620,6 +621,30 @@ func TestStatistics(t *testing.T) {
 	wl, err := api.ListWorkloads(ctx, &apiv1.ListWorkloadsRequest{Cluster: "c1"})
 	if err != nil || len(wl.Workloads) != 2 || wl.Workloads[0].PodsCovered != 1 || wl.Workloads[0].AgentMode != "daemonset" || wl.Workloads[1].PodsCovered != 0 {
 		t.Error(wl, err)
+	}
+	// What the labels say goes from the controller to the list, without the leftovers of an update.
+	pod := func(uid, name string, unmanaged, restrictive bool) *agentv1.Pod {
+		return convert.FromPod(convert.Pod(&agentv1.Pod{Uid: uid, Namespace: "labels", Node: "n1", Unmanaged: unmanaged, Restrictive: restrictive, Workload: &apiv1.Workload{Kind: "Deployment", Name: name}}))
+	}
+	w.pods(pod("l1", "alone", true, false), pod("l2", "strict", false, true), pod("l3", "strict", true, false))
+	if wl, err = api.ListWorkloads(ctx, &apiv1.ListWorkloadsRequest{Cluster: "c1"}); err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, x := range wl.Workloads {
+		switch x.Workload.Name {
+		case "alone":
+			if seen++; !x.Unmanaged || x.PodsCovered != 0 || x.AgentMode != "" || x.ModeFromLabel {
+				t.Error(x)
+			}
+		case "strict":
+			if seen++; x.Unmanaged || x.Pods != 1 || x.PodsCovered != 1 || !x.ModeFromLabel || x.Mode != apiv1.Mode_MODE_RESTRICTIVE {
+				t.Error(x)
+			}
+		}
+	}
+	if seen != 2 {
+		t.Error(wl)
 	}
 	if _, err := api.ListConnections(ctx, &apiv1.ListConnectionsRequest{Since: durationpb.New(1000 * time.Hour)}); err == nil {
 		t.Error("accepted a period that is too long")

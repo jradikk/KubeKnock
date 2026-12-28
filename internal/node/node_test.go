@@ -51,6 +51,7 @@ type fakeNode struct {
 	boxes map[string]string
 	pods  []*fakePod
 	fail  bool
+	wiped int // calls of RemoveRules
 }
 
 func (n *fakeNode) Attach(_ int, m datapath.Mode, _ datapath.Handler) (datapath.Pod, error) {
@@ -60,6 +61,13 @@ func (n *fakeNode) Attach(_ int, m datapath.Mode, _ datapath.Handler) (datapath.
 	p := &fakePod{mode: m, intact: true}
 	n.pods = append(n.pods, p)
 	return p, nil
+}
+func (n *fakeNode) RemoveRules(int) error {
+	n.wiped++
+	if n.fail {
+		return errors.New("no")
+	}
+	return nil
 }
 func (n *fakeNode) Sandboxes(context.Context) (map[string]string, error) { return n.boxes, nil }
 func (n *fakeNode) OpenNetNS(_ context.Context, box string) (int, error) {
@@ -309,5 +317,46 @@ func TestAPodThatEndsIsNoFailure(t *testing.T) {
 	f.pass(t.Context())
 	if f.st != (Status{}) {
 		t.Errorf("status %+v", f.st)
+	}
+}
+
+// TestUnmanaged follows a pod that nobody asked to protect, until somebody does, and
+// back again.
+func TestUnmanaged(t *testing.T) {
+	f := setup(t)
+	ctx := t.Context()
+	set := func(unmanaged, restrictive bool) {
+		p := pod("a", "x", "n1")
+		p.Unmanaged, p.Restrictive = unmanaged, restrictive
+		f.inv.SetPod(p)
+		f.pass(ctx)
+	}
+	f.n.boxes["a"], f.missed["a"], f.n.fail = "box", true, true
+	set(true, false)
+	set(true, false)
+	f.n.fail = false
+	set(true, false)
+	set(true, false)
+	if len(f.n.pods) != 0 || f.n.wiped != 3 || f.st != (Status{}) {
+		t.Fatalf("attached %d, old rules removed %d times (twice in vain), status %+v", len(f.n.pods), f.n.wiped, f.st)
+	}
+	if err := f.Added(ctx, "a", "x", "a", -1); err != nil || len(f.n.pods) != 0 {
+		t.Error("a new pod was touched: ", err)
+	}
+	set(false, true) // the pod is not late: nobody had asked before
+	if f.st != (Status{Attached: 1}) || !f.n.pods[0].mode.Enforce {
+		t.Fatalf("status %+v", f.st)
+	}
+	set(false, false)
+	if f.n.pods[0].mode.Enforce {
+		t.Error("still strict without the label")
+	}
+	set(true, false)
+	if f.st != (Status{}) || !f.n.pods[0].detached {
+		t.Errorf("the rules are still there: %+v", f.st)
+	}
+	set(false, false)
+	if f.st != (Status{Attached: 1}) || len(f.n.pods) != 2 {
+		t.Errorf("not attached again: %+v", f.st)
 	}
 }

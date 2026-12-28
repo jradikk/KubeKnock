@@ -26,6 +26,7 @@ import (
 
 	"kubeknock/internal/inject"
 	"kubeknock/internal/inventory"
+	"kubeknock/internal/managed"
 	"kubeknock/internal/rules"
 )
 
@@ -40,6 +41,7 @@ const (
 	podItem kind = iota
 	serviceItem
 	nodeItem
+	namespaceItem
 )
 
 type item struct {
@@ -55,6 +57,7 @@ type Source struct {
 	pods    corelisters.PodLister
 	svcs    corelisters.ServiceLister
 	nodes   corelisters.NodeLister
+	spaces  corelisters.NamespaceLister
 	slices  discoverylisters.EndpointSliceLister
 	synced  []cache.InformerSynced
 	queue   workqueue.TypedRateLimitingInterface[item]
@@ -70,7 +73,7 @@ type Source struct {
 func New(client kubernetes.Interface, meta metadata.Interface, inv *inventory.Store, modeOf func(namespace string) string) (*Source, error) {
 	f := informers.NewSharedInformerFactoryWithOptions(client, 0, informers.WithTransform(trim))
 	s := &Source{inv: inv, meta: meta, factory: f, modeOf: modeOf,
-		pods: f.Core().V1().Pods().Lister(), svcs: f.Core().V1().Services().Lister(), nodes: f.Core().V1().Nodes().Lister(),
+		pods: f.Core().V1().Pods().Lister(), svcs: f.Core().V1().Services().Lister(), nodes: f.Core().V1().Nodes().Lister(), spaces: f.Core().V1().Namespaces().Lister(),
 		slices: f.Discovery().V1().EndpointSlices().Lister(),
 		queue:  workqueue.NewTypedRateLimitingQueue(workqueue.NewTypedItemExponentialFailureRateLimiter[item](50*time.Millisecond, 30*time.Second)),
 		uids:   map[item]string{}, owners: map[string]rules.Workload{}}
@@ -81,6 +84,7 @@ func New(client kubernetes.Interface, meta metadata.Interface, inv *inventory.St
 		{f.Core().V1().Pods().Informer(), func(o metav1.Object) item { return item{podItem, o.GetNamespace(), o.GetName()} }},
 		{f.Core().V1().Services().Informer(), func(o metav1.Object) item { return item{serviceItem, o.GetNamespace(), o.GetName()} }},
 		{f.Core().V1().Nodes().Informer(), func(metav1.Object) item { return item{kind: nodeItem} }},
+		{f.Core().V1().Namespaces().Informer(), func(o metav1.Object) item { return item{kind: namespaceItem, name: o.GetName()} }},
 		{f.Discovery().V1().EndpointSlices().Informer(), func(o metav1.Object) item {
 			return item{serviceItem, o.GetNamespace(), o.GetLabels()[discoveryv1.LabelServiceName]}
 		}},
@@ -181,6 +185,8 @@ func (s *Source) sync(ctx context.Context, i item) error {
 		return s.syncPod(ctx, i)
 	case serviceItem:
 		return s.syncService(i)
+	case namespaceItem:
+		return s.syncNamespace(i)
 	}
 	return s.syncNodes()
 }
@@ -206,6 +212,9 @@ func (s *Source) syncPod(ctx context.Context, i item) error {
 		return nil
 	}
 	out, err := s.convert(ctx, p)
+	if out == nil {
+		return err // whatever was known about it stays
+	}
 	s.inv.SetPod(out) // even with an unresolved owner: its address is known
 	return err
 }
@@ -219,7 +228,50 @@ func (s *Source) FetchPod(ctx context.Context, client kubernetes.Interface, name
 	return s.convert(ctx, p)
 }
 
+// syncNamespace looks again at the pods for which the labels of the namespace make a
+// difference now.
+func (s *Source) syncNamespace(i item) error {
+	n, err := s.spaces.Get(i.name)
+	if apierrors.IsNotFound(err) {
+		return nil // its pods are gone, too
+	}
+	if err != nil {
+		return err
+	}
+	pods, err := s.pods.Pods(i.name).List(labels.Everything())
+	if err != nil {
+		return err
+	}
+	for _, p := range pods {
+		w, old := managed.Of(n.Labels, p.Labels), s.inv.Pod(string(p.UID))
+		if old == nil || old.Unmanaged == w.Managed || old.Restrictive != w.Restrictive {
+			s.queue.Add(item{podItem, p.Namespace, p.Name})
+		}
+	}
+	return nil
+}
+
+func (s *Source) namespaceLabels(ctx context.Context, name string) (map[string]string, error) {
+	if n, err := s.spaces.Get(name); err == nil {
+		return n.Labels, nil
+	}
+	// It is so new that the watch has not seen it yet.
+	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
+	defer cancel()
+	m, err := s.meta.Resource(corev1.SchemeGroupVersion.WithResource("namespaces")).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("namespace of the pod: %w", err)
+	}
+	return m.Labels, nil
+}
+
+// convert returns no pod if it cannot tell whether the pod is managed.
 func (s *Source) convert(ctx context.Context, p *corev1.Pod) (*inventory.Pod, error) {
+	space, err := s.namespaceLabels(ctx, p.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	wish := managed.Of(space, p.Labels)
 	out := &inventory.Pod{UID: string(p.UID), Namespace: p.Namespace, Name: p.Name, Node: p.Spec.NodeName, ServiceAccount: p.Spec.ServiceAccountName,
 		Labels: p.Labels, HostNetwork: p.Spec.HostNetwork, ProbePorts: inject.ProbePorts(&p.Spec)}
 	for _, a := range p.Status.PodIPs {
@@ -229,8 +281,8 @@ func (s *Source) convert(ctx context.Context, p *corev1.Pod) (*inventory.Pod, er
 	}
 	mode := s.modeOf(p.Namespace)
 	out.Sidecar, out.Unenforceable = inject.Protects(mode, p), inject.Problem(mode, p)
-	w, err := s.workload(ctx, p)
-	out.Workload = w
+	out.Unmanaged, out.Restrictive = !wish.Managed && !out.Sidecar, wish.Restrictive
+	out.Workload, err = s.workload(ctx, p)
 	return out, err
 }
 

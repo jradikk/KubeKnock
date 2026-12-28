@@ -28,14 +28,16 @@ func texts(l []netip.Addr) (out []string) {
 // FromPod returns the wire form of a pod.
 func FromPod(p *inventory.Pod) *agentv1.Pod {
 	return &agentv1.Pod{Uid: p.UID, Namespace: p.Namespace, Name: p.Name, Node: p.Node, ServiceAccount: p.ServiceAccount, Workload: fromWorkload(&p.Workload),
-		Labels: p.Labels, Ips: texts(p.IPs), HostNetwork: p.HostNetwork, Sidecar: p.Sidecar, Unenforceable: p.Unenforceable}
+		Labels: p.Labels, Ips: texts(p.IPs), HostNetwork: p.HostNetwork, Sidecar: p.Sidecar, Unenforceable: p.Unenforceable,
+		Unmanaged: p.Unmanaged, Restrictive: p.Restrictive}
 }
 
 // Pod is the reverse of FromPod. The ports of probes are not on the wire.
 func Pod(p *agentv1.Pod) *inventory.Pod {
 	return &inventory.Pod{UID: p.Uid, Namespace: p.Namespace, Name: p.Name, Node: p.Node, ServiceAccount: p.ServiceAccount,
 		Workload: rules.Workload{Kind: p.GetWorkload().GetKind(), Name: p.GetWorkload().GetName()},
-		Labels:   p.Labels, IPs: addrs(p.Ips), HostNetwork: p.HostNetwork, Sidecar: p.Sidecar, Unenforceable: p.Unenforceable}
+		Labels:   p.Labels, IPs: addrs(p.Ips), HostNetwork: p.HostNetwork, Sidecar: p.Sidecar, Unenforceable: p.Unenforceable,
+		Unmanaged: p.Unmanaged, Restrictive: p.Restrictive}
 }
 
 // FromService returns the wire form of a Service.

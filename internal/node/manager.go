@@ -52,7 +52,7 @@ type attached struct {
 	dropped uint64
 }
 
-// Manager attaches the datapath to every pod of the node.
+// Manager attaches the datapath to the managed pods of the node.
 type Manager struct {
 	node   string
 	inv    *inventory.Store
@@ -71,7 +71,9 @@ type Manager struct {
 	tampered uint64
 	late     uint64
 	dropped  uint64
-	first    bool // the first pass is done
+	first    bool                      // the first pass is done
+	clean    bool                      // nothing of an earlier agent is left in unmanaged pods
+	free     map[string]*inventory.Pod // the unmanaged pods, as of the last pass
 	stopped  bool
 }
 
@@ -142,16 +144,23 @@ func (m *Manager) pass(ctx context.Context) {
 		return
 	}
 	st := Status{}
-	want := map[string]*inventory.Pod{}
+	want, free, before := map[string]*inventory.Pod{}, map[string]*inventory.Pod{}, m.free
 	for _, p := range m.inv.PodsOnNode(m.node) {
-		if !p.HostNetwork && !m.skip(p) {
+		switch {
+		case p.HostNetwork || m.skip(p):
+		case p.Unmanaged:
+			free[p.UID] = p
+		default:
 			want[p.UID] = p
 		}
 	}
+	m.free = free
 	for uid, a := range m.pods {
 		switch {
 		case want[uid] != nil:
 			m.update(a, want[uid])
+		case free[uid] != nil:
+			m.release(uid, a)
 		case err == nil && boxes[uid] == "" && time.Since(a.since) > resync:
 			// Gone from the API and from the node.
 			_ = a.pod.Close()
@@ -162,6 +171,9 @@ func (m *Manager) pass(ctx context.Context) {
 	if err != nil {
 		m.report(st, len(want))
 		return
+	}
+	if !m.clean {
+		m.clean = m.cleanUp(ctx, boxes)
 	}
 	for uid, p := range want {
 		a, box := m.pods[uid], boxes[uid]
@@ -174,13 +186,53 @@ func (m *Manager) pass(ctx context.Context) {
 			}
 			st.Failed++
 			slog.Error("the pod is not protected", "pod", p.Namespace+"/"+p.Name, "error", err)
-		} else if m.missed(uid) || a == nil && m.first {
+		} else if late := m.missed(uid); before[uid] == nil && (late || a == nil && m.first) {
 			m.late++
 			slog.Error("the pod started unprotected; it is protected from now on", "pod", p.Namespace+"/"+p.Name)
 		}
 	}
 	m.first = true
 	m.report(st, 0)
+}
+
+// release lets go of a pod whose label was removed.
+func (m *Manager) release(uid string, a *attached) {
+	name := a.info.Namespace + "/" + a.info.Name
+	if err := a.pod.Detach(); err != nil {
+		slog.Error("cannot remove the rules of a pod that is not managed any more; trying again", "pod", name, "error", err)
+		m.clean = false
+	} else {
+		slog.Info("released: the pod is not managed any more", "pod", name)
+	}
+	a.engine.Close(true)
+	delete(m.pods, uid)
+}
+
+// cleanUp removes rules from unmanaged pods. They are there if the label was removed
+// while no agent was running, and would go on blocking.
+func (m *Manager) cleanUp(ctx context.Context, boxes map[string]string) bool {
+	ok := true
+	for uid, p := range m.free {
+		m.missed(uid) // it was meant to start without protection
+		box := boxes[uid]
+		if box == "" {
+			continue
+		}
+		fd, err := m.find.OpenNetNS(ctx, box)
+		if err == nil {
+			err = m.att.RemoveRules(fd)
+			unix.Close(fd)
+		}
+		if err == nil {
+			continue
+		}
+		if now, e := m.find.Sandboxes(ctx); e == nil && now[uid] != box {
+			continue // it ended in the meantime
+		}
+		ok = false
+		slog.Error("cannot remove old rules from a pod that is not managed", "pod", p.Namespace+"/"+p.Name, "error", err)
+	}
+	return ok
 }
 
 func (m *Manager) report(st Status, failed int) {
@@ -292,7 +344,7 @@ func (m *Manager) Added(ctx context.Context, uid, namespace, name string, fd int
 			return errors.New("the pod was replaced")
 		}
 	}
-	if m.skip(p) {
+	if m.skip(p) || p.Unmanaged {
 		return nil
 	}
 	if err := m.attachNew(ctx, p, fd); err != nil {

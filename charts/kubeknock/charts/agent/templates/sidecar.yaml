@@ -63,7 +63,10 @@ metadata:
   name: {{ include "agent.name" . }}-{{ .Release.Namespace }}
   labels: {{- include "agent.labels" . | nindent 4 }}
 webhooks:
-  - name: inject.{{ include "agent.apiVersion" . | dir }}
+  # Two, because a selector cannot say "or": namespaces with the label, and pods with it
+  # in other namespaces. Everything else never comes here.
+  {{- range $by := list "" "-pod" }}
+  - name: inject{{ $by }}.{{ include "agent.apiVersion" $ | dir }}
     admissionReviewVersions: [v1]
     sideEffects: None
     # A pod must not start without its agent because the controller is away.
@@ -74,16 +77,25 @@ webhooks:
     clientConfig:
       service:
         name: {{ $name }}
-        namespace: {{ .Release.Namespace }}
+        namespace: {{ $.Release.Namespace }}
         path: /mutate
       caBundle: {{ b64enc $ca }}
-    namespaceSelector: {{- include "agent.sidecarNamespaces" . | nindent 6 }}
+    namespaceSelector: {{- include "agent.sidecarNamespaces" $ | nindent 6 }}
+        - key: kubeknock.io/managed
+          operator: {{ ternary "NotIn" "In" (eq $by "-pod") }}
+          values: ["true"]
+    {{- if eq $by "-pod" }}
+    objectSelector:
+      matchLabels:
+        kubeknock.io/managed: "true"
+    {{- end }}
     rules:
       - apiGroups: [""]
         apiVersions: [v1]
         operations: [CREATE]
         resources: [pods]
         scope: Namespaced
+  {{- end }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingWebhookConfiguration
@@ -91,7 +103,8 @@ metadata:
   name: {{ include "agent.name" . }}-{{ .Release.Namespace }}
   labels: {{- include "agent.labels" . | nindent 4 }}
 webhooks:
-  - name: check.{{ include "agent.apiVersion" . | dir }}
+  {{- range $by := list "" "-pod" }}
+  - name: check{{ $by }}.{{ include "agent.apiVersion" $ | dir }}
     admissionReviewVersions: [v1]
     sideEffects: None
     failurePolicy: Fail
@@ -99,14 +112,23 @@ webhooks:
     clientConfig:
       service:
         name: {{ $name }}
-        namespace: {{ .Release.Namespace }}
+        namespace: {{ $.Release.Namespace }}
         path: /validate
       caBundle: {{ b64enc $ca }}
-    namespaceSelector: {{- include "agent.sidecarNamespaces" . | nindent 6 }}
+    namespaceSelector: {{- include "agent.sidecarNamespaces" $ | nindent 6 }}
+        - key: kubeknock.io/managed
+          operator: {{ ternary "NotIn" "In" (eq $by "-pod") }}
+          values: ["true"]
+    {{- if eq $by "-pod" }}
+    objectSelector:
+      matchLabels:
+        kubeknock.io/managed: "true"
+    {{- end }}
     rules:
       - apiGroups: [""]
         apiVersions: [v1]
         operations: [CREATE, UPDATE]
         resources: [pods, pods/ephemeralcontainers]
         scope: Namespaced
+  {{- end }}
 {{- end }}

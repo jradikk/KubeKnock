@@ -3071,6 +3071,10 @@
             "$ref": "#/components/schemas/api.v1.Mode",
             "description": "What applies, after all mode settings."
           },
+          "modeFromLabel": {
+            "type": "boolean",
+            "description": "A label demands restrictive mode, so mode settings cannot loosen it."
+          },
           "namespace": {
             "type": "string"
           },
@@ -3090,6 +3094,10 @@
           "unenforceable": {
             "type": "string",
             "description": "Set if the workload cannot be protected, for example with hostNetwork."
+          },
+          "unmanaged": {
+            "type": "boolean",
+            "description": "No label asks for protection, so nothing here is watched or blocked."
           },
           "workload": {
             "$ref": "#/components/schemas/api.v1.Workload"

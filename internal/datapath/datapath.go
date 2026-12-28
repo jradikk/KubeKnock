@@ -77,4 +77,7 @@ type Attacher interface {
 	// Attach takes over the network namespace behind the file descriptor, which
 	// stays owned by the caller.
 	Attach(nsFD int, m Mode, h Handler) (Pod, error)
+	// RemoveRules removes what an earlier agent left in a namespace that nobody is
+	// attached to.
+	RemoveRules(nsFD int) error
 }

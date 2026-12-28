@@ -1,6 +1,9 @@
 # Replaces the name of the release in the names of all objects.
 fullnameOverride: ""
 
+# The agents touch only what has the label kubeknock.io/managed: "true", on the namespace or
+# on the pod. The label kubeknock.io/mode: restrictive makes it strict.
+
 # Name of this cluster in events. Required.
 cluster:
   name: ""
@@ -106,7 +109,8 @@ cni:
   # until the agent finds it.
   enabled: true
   # allow: a pod starts unprotected if the agent does not answer, and an alert is
-  # raised. block: the pod waits.
+  # raised. block: the pod waits. This concerns pods without the label too, because
+  # only the agent knows the labels.
   onAgentUnavailable: allow
   # Empty: ask the container runtime.
   confDir: ""

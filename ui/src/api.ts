@@ -36,7 +36,7 @@ export interface Connection {
 }
 export interface WorkloadInfo {
   namespace?: string; workload?: Workload; pods?: number; mode?: Mode; unenforceable?: string
-  podsCovered?: number; agentMode?: string; pendingRequests?: number
+  podsCovered?: number; agentMode?: string; pendingRequests?: number; unmanaged?: boolean; modeFromLabel?: boolean
 }
 export interface ModeSetting { cluster?: string; namespace?: string; workload?: Workload; mode?: Mode }
 export interface ExemptionSetting { exemption?: string; cluster?: string; namespace?: string; workload?: Workload; enabled?: boolean }

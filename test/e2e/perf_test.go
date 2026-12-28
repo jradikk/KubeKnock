@@ -163,7 +163,7 @@ func TestPerformance(t *testing.T) {
 	for i := range approvals {
 		ports = append(ports, strconv.Itoa(firstApproval+i))
 	}
-	apply(t, "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: load\n")
+	apply(t, "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: load\n  labels: {kubeknock.io/managed: \"true\"}\n")
 	apply(t, fmt.Sprintf(perfPod, "perf-server", strings.Join(ports, ","))+fmt.Sprintf(perfPod, "perf-client", "8080"))
 	kubectl(t, "-n", "load", "wait", "pod", "--all", "--for=condition=Ready", "--timeout=120s")
 	server := kubectl(t, "-n", "load", "get", "pod", "perf-server", "-o", "jsonpath={.status.podIP}")

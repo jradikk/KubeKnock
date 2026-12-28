@@ -27,6 +27,8 @@ type Pod struct {
 	ProbePorts                 []uint16 // TCP ports that the kubelet probes
 	Sidecar                    bool     // protected by its own sidecar
 	Unenforceable              string   // why it cannot be protected; empty if it can
+	Unmanaged                  bool     // no label asks for protection, so it is left alone
+	Restrictive                bool     // a label demands restrictive mode, whatever the settings say
 }
 
 // Service is one Service with its current endpoints.

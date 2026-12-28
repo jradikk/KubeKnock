@@ -520,17 +520,33 @@ func (a *API) ListWorkloads(ctx context.Context, q *apiv1.ListWorkloadsRequest) 
 	if err != nil {
 		return nil, fail(err)
 	}
+	key := func(x *agentv1.Pod) string {
+		return x.Namespace + "/" + x.GetWorkload().GetKind() + "/" + x.GetWorkload().GetName()
+	}
+	managed := map[string]bool{}
+	for _, x := range pods {
+		managed[key(x)] = managed[key(x)] || !x.Unmanaged
+	}
 	found := map[string]*apiv1.WorkloadInfo{}
 	out := &apiv1.ListWorkloadsResponse{}
 	for _, x := range pods {
-		k := x.Namespace + "/" + x.GetWorkload().GetKind() + "/" + x.GetWorkload().GetName()
+		k := key(x)
+		if x.Unmanaged && managed[k] {
+			continue // of a workload that is just being changed, only the pods that count
+		}
 		w := found[k]
 		if w == nil {
 			m := p.Mode(&rules.Subject{Cluster: q.Cluster, Namespace: x.Namespace, Workload: rules.Workload{Kind: x.GetWorkload().GetKind(), Name: x.GetWorkload().GetName()}}, rules.Permissive)
-			w = &apiv1.WorkloadInfo{Namespace: x.Namespace, Workload: x.Workload, Mode: convert.FromMode(&policy.ModeSetting{Mode: m}).Mode, PendingRequests: waiting[k]}
+			w = &apiv1.WorkloadInfo{Namespace: x.Namespace, Workload: x.Workload, Mode: convert.FromMode(&policy.ModeSetting{Mode: m}).Mode, PendingRequests: waiting[k], Unmanaged: x.Unmanaged}
 			found[k], out.Workloads = w, append(out.Workloads, w)
 		}
 		w.Pods++
+		if x.Restrictive {
+			w.Mode, w.ModeFromLabel = apiv1.Mode_MODE_RESTRICTIVE, true
+		}
+		if x.Unmanaged {
+			continue
+		}
 		if w.Unenforceable == "" {
 			w.Unenforceable = x.Unenforceable
 		}

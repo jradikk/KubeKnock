@@ -2156,8 +2156,12 @@ type WorkloadInfo struct {
 	// "daemonset" or "sidecar"; empty if nothing protects the pods.
 	AgentMode       string `protobuf:"bytes,7,opt,name=agent_mode,json=agentMode,proto3" json:"agent_mode,omitempty"`
 	PendingRequests uint32 `protobuf:"varint,8,opt,name=pending_requests,json=pendingRequests,proto3" json:"pending_requests,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// No label asks for protection, so nothing here is watched or blocked.
+	Unmanaged bool `protobuf:"varint,9,opt,name=unmanaged,proto3" json:"unmanaged,omitempty"`
+	// A label demands restrictive mode, so mode settings cannot loosen it.
+	ModeFromLabel bool `protobuf:"varint,10,opt,name=mode_from_label,json=modeFromLabel,proto3" json:"mode_from_label,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *WorkloadInfo) Reset() {
@@ -2244,6 +2248,20 @@ func (x *WorkloadInfo) GetPendingRequests() uint32 {
 		return x.PendingRequests
 	}
 	return 0
+}
+
+func (x *WorkloadInfo) GetUnmanaged() bool {
+	if x != nil {
+		return x.Unmanaged
+	}
+	return false
+}
+
+func (x *WorkloadInfo) GetModeFromLabel() bool {
+	if x != nil {
+		return x.ModeFromLabel
+	}
+	return false
 }
 
 type ListAuditEntriesRequest struct {
@@ -5343,7 +5361,7 @@ const file_api_v1_api_proto_rawDesc = "" +
 	"\x14ListWorkloadsRequest\x12\x18\n" +
 	"\acluster\x18\x01 \x01(\tR\acluster\"K\n" +
 	"\x15ListWorkloadsResponse\x122\n" +
-	"\tworkloads\x18\x01 \x03(\v2\x14.api.v1.WorkloadInfoR\tworkloads\"\xa3\x02\n" +
+	"\tworkloads\x18\x01 \x03(\v2\x14.api.v1.WorkloadInfoR\tworkloads\"\xe9\x02\n" +
 	"\fWorkloadInfo\x12\x1c\n" +
 	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12,\n" +
 	"\bworkload\x18\x02 \x01(\v2\x10.api.v1.WorkloadR\bworkload\x12\x12\n" +
@@ -5353,7 +5371,10 @@ const file_api_v1_api_proto_rawDesc = "" +
 	"\fpods_covered\x18\x06 \x01(\rR\vpodsCovered\x12\x1d\n" +
 	"\n" +
 	"agent_mode\x18\a \x01(\tR\tagentMode\x12)\n" +
-	"\x10pending_requests\x18\b \x01(\rR\x0fpendingRequests\"G\n" +
+	"\x10pending_requests\x18\b \x01(\rR\x0fpendingRequests\x12\x1c\n" +
+	"\tunmanaged\x18\t \x01(\bR\tunmanaged\x12&\n" +
+	"\x0fmode_from_label\x18\n" +
+	" \x01(\bR\rmodeFromLabel\"G\n" +
 	"\x17ListAuditEntriesRequest\x12\x16\n" +
 	"\x06before\x18\x01 \x01(\x03R\x06before\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\rR\x05limit\"H\n" +

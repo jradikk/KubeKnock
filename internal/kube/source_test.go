@@ -18,6 +18,7 @@ import (
 
 	"kubeknock/internal/config"
 	"kubeknock/internal/inventory"
+	"kubeknock/internal/managed"
 	"kubeknock/internal/rules"
 )
 
@@ -46,7 +47,7 @@ func TestSource(t *testing.T) {
 			StartupProbe:   &corev1.Probe{ProbeHandler: corev1.ProbeHandler{TCPSocket: &corev1.TCPSocketAction{Host: "elsewhere", Port: intstr.FromInt32(1)}}}}}},
 		Status: corev1.PodStatus{Phase: corev1.PodRunning, PodIPs: []corev1.PodIP{{IP: "10.42.0.7"}, {IP: "fd00::7"}}}}
 	tcp, port := corev1.ProtocolTCP, int32(8080)
-	client := fake.NewClientset(pod,
+	client := fake.NewClientset(pod, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "shop"}},
 		&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "n1"}, Spec: corev1.NodeSpec{PodCIDR: "10.42.0.0/24", PodCIDRs: []string{"10.42.0.0/24", "fd00::/64"}}},
 		&corev1.Service{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "web"}, Spec: corev1.ServiceSpec{ClusterIPs: []string{"10.43.0.5"}, Ports: []corev1.ServicePort{{Port: 80, Protocol: tcp}}}},
 		&discoveryv1.EndpointSlice{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "web-1", Labels: map[string]string{discoveryv1.LabelServiceName: "web"}},
@@ -87,6 +88,33 @@ func TestSource(t *testing.T) {
 	}
 	if _, known := inv.Peer(netip.MustParseAddr("fd00::99"), inventory.Port{}); known {
 		t.Error("an address from a pod range must be unknown until its pod is seen")
+	}
+
+	// The labels of the namespace and of the pod count at once, without a new pod.
+	if !p.Unmanaged {
+		t.Error("managed without a label")
+	}
+	label := func(l map[string]string) {
+		t.Helper()
+		if _, err := client.CoreV1().Namespaces().Update(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "shop", Labels: l}}, metav1.UpdateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	label(map[string]string{managed.Label: "true"})
+	eventually(t, "managed by its namespace", func() bool { p := inv.Pod("p1"); return !p.Unmanaged && !p.Restrictive })
+	label(map[string]string{managed.Label: "true", managed.ModeLabel: "restrictive"})
+	eventually(t, "strict by its namespace", func() bool { p := inv.Pod("p1"); return !p.Unmanaged && p.Restrictive })
+	label(nil)
+	eventually(t, "left alone again", func() bool { p := inv.Pod("p1"); return p.Unmanaged && !p.Restrictive })
+	pod.Labels[managed.Label] = "true"
+	if _, err := client.CoreV1().Pods("shop").Update(ctx, pod, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "managed by its own label", func() bool { return !inv.Pod("p1").Unmanaged })
+	stray := pod.DeepCopy()
+	stray.Namespace = "unknown"
+	if x, err := src.convert(ctx, stray); x != nil || err == nil {
+		t.Error("guessed without knowing the namespace")
 	}
 
 	// A finished pod no longer owns its address.

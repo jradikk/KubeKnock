@@ -16,6 +16,15 @@ spec:
   namespace: gated
   mode: restrictive
 ---
+# This one gets its label only in the middle of a test.
+apiVersion: kubeknock.io/v1alpha1
+kind: ModeSetting
+metadata:
+  name: later
+spec:
+  namespace: later
+  mode: restrictive
+---
 apiVersion: kubeknock.io/v1alpha1
 kind: ConnectionRule
 metadata:
