@@ -27,6 +27,7 @@ lint: tools ## Check scripts, chart and test code
 	helm lint charts/agent --set cluster.name=lint,server.address=s:8443,server.caCert=x
 	helm lint charts/agent --set cluster.name=lint,server.address=s:8443,server.caCert=x,agentMode.default=sidecar
 	helm lint charts/server --set database.existingSecret=lint
+	helm lint charts/server --set database.existingSecret=lint,url=https://lint.example,mcp.enabled=true,oidc.issuer=https://idp.example,oidc.clientID=x
 	go vet -tags e2e,perf ./test/e2e
 generate: tools ## Regenerate the code from proto/
 	@hack/generate.sh

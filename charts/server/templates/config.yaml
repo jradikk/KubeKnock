@@ -31,6 +31,22 @@ data:
       certFile: /etc/api/tls.crt
       keyFile: /etc/api/tls.key
       {{- end }}
+    {{- with include "server.url" . }}
+    url: {{ . | quote }}
+    {{- end }}
+    secretKeyFile: /etc/key/key
+    {{- if .Values.mcp.enabled }}
+    mcp:
+      enabled: true
+      loginLifetime: {{ .Values.mcp.loginLifetime }}
+      clientDocuments: {{ .Values.mcp.clientDocuments }}
+      {{- if not (and (include "server.url" .) .Values.ui.enabled) }}
+      {{- fail "mcp.enabled needs url and ui.enabled" }}
+      {{- end }}
+    {{- end }}
+    {{- if and .Values.oidc.issuer (not (include "server.url" .)) }}
+    {{- fail "url is required with oidc.issuer" }}
+    {{- end }}
     {{- if .Values.bootstrapAdmin.enabled }}
     bootstrapAdmin:
       tokenFile: /etc/admin/token
@@ -46,7 +62,6 @@ data:
       {{- if .caConfigMap }}
       caFile: /etc/oidc-ca/ca.crt
       {{- end }}
-      url: {{ required "oidc.url is required with oidc.issuer" .url | quote }}
       scopes: {{ toJson .scopes }}
       usernameClaim: {{ .usernameClaim | quote }}
       groupsClaim: {{ .groupsClaim | quote }}

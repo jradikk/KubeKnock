@@ -13,6 +13,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -113,6 +114,22 @@ func (w *Webhooks) round(ctx context.Context, hooks map[string]*Webhook) int {
 	}
 	wg.Wait()
 	return len(l)
+}
+
+// WebhookKey reads a secret, also as other senders of Standard Webhooks write it:
+// "whsec_" and base64.
+func WebhookKey(s string) ([]byte, error) {
+	key := []byte(s)
+	if b, ok := strings.CutPrefix(s, "whsec_"); ok {
+		var err error
+		if key, err = base64.StdEncoding.DecodeString(b); err != nil {
+			return nil, errors.New("the secret is not valid base64")
+		}
+	}
+	if len(key) < minWebhookSecret {
+		return nil, fmt.Errorf("the secret must have at least %d bytes", minWebhookSecret)
+	}
+	return key, nil
 }
 
 // signWebhook returns the signature over the ID, the time and the body.

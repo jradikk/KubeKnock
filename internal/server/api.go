@@ -39,7 +39,12 @@ type API struct {
 	apiv1.UnimplementedApprovalServiceServer
 	apiv1.UnimplementedAccessServiceServer
 	apiv1.UnimplementedStatsServiceServer
+	apiv1.UnimplementedAlertServiceServer
 	Store *store.Store
+	// Alerts sends tests. nil: this server has no key for secrets.
+	Alerts *Alerts
+	// MCPURL is empty if MCP is off.
+	MCPURL string
 }
 
 // fail turns an error into an answer. Unexpected ones are logged and not shown.
@@ -73,7 +78,10 @@ func actor(ctx context.Context, source, comment string) (store.Actor, error) {
 	if len(comment) > maxComment {
 		return store.Actor{}, invalid("the comment is longer than %d bytes", maxComment)
 	}
-	return store.Actor{Name: p.Name, Source: source, Reason: comment}, nil
+	if p.App != "" && (source == "api" || source == "import") {
+		source = "mcp"
+	}
+	return store.Actor{Name: p.Name, Source: source, Reason: comment, App: p.App}, nil
 }
 
 // need checks the role of the caller for a place.

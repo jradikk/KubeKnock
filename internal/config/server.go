@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -44,6 +45,20 @@ type Server struct {
 	UI struct {
 		Enabled bool `json:"enabled"`
 	} `json:"ui"`
+	// URL is where people reach the UI. Alerts link to it, and MCP needs it.
+	URL string `json:"url"`
+	// SecretKeyFile has the key for the secrets of alert destinations in the database.
+	// Without it, nobody can add destinations.
+	SecretKeyFile string `json:"secretKeyFile"`
+	// MCP lets people connect AI applications, which then act for them.
+	MCP struct {
+		Enabled bool `json:"enabled"`
+		// After this, the person has to connect the application again.
+		LoginLifetime metav1.Duration `json:"loginLifetime"`
+		// Read the descriptions that applications publish at a public address. Turn it
+		// off if the server cannot reach the internet; applications then register here.
+		ClientDocuments bool `json:"clientDocuments"`
+	} `json:"mcp"`
 	// BootstrapAdmin is optional once single sign-on works.
 	BootstrapAdmin struct {
 		TokenFile string `json:"tokenFile"`
@@ -90,6 +105,7 @@ func parseServer(b []byte) (*Server, error) {
 	c := &Server{}
 	c.Agents.Address, c.API.Address, c.Metrics.Address = ":8443", ":8080", ":9465"
 	c.UI.Enabled = true
+	c.MCP.ClientDocuments, c.MCP.LoginLifetime.Duration = true, 7*24*time.Hour
 	c.CA.CertificateLifetime.Duration = identity.LeafLifetime
 	c.OIDC.Scopes, c.OIDC.UsernameClaim, c.OIDC.GroupsClaim = []string{"profile", "email"}, "preferred_username", "groups"
 	if err := yaml.UnmarshalStrict(b, c); err != nil {
@@ -113,8 +129,21 @@ func parseServer(b []byte) (*Server, error) {
 	if c.OIDC.Issuer == "" && c.BootstrapAdmin.TokenFile == "" {
 		errs = append(errs, errors.New("nobody could log in: set oidc.issuer or bootstrapAdmin.tokenFile"))
 	}
+	if c.URL == "" {
+		c.URL = c.OIDC.URL
+	}
+	c.URL = strings.TrimRight(c.URL, "/")
+	if c.OIDC.URL == "" {
+		c.OIDC.URL = c.URL
+	}
 	if o := c.OIDC; o.Issuer != "" && (o.ClientID == "" || o.URL == "") {
-		errs = append(errs, errors.New("oidc.clientID and oidc.url are required with oidc.issuer"))
+		errs = append(errs, errors.New("oidc.clientID and url are required with oidc.issuer"))
+	}
+	if u, err := url.Parse(c.URL); c.URL != "" && (err != nil || u.Scheme != "https" || u.Host == "" || strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.User != nil) {
+		errs = append(errs, errors.New("url must be https://host, without a path"))
+	}
+	if d := c.MCP.LoginLifetime.Duration; c.MCP.Enabled && (c.URL == "" || !c.UI.Enabled || d < time.Hour || d > 30*24*time.Hour) {
+		errs = append(errs, errors.New("mcp needs url, the UI for the login, and a loginLifetime between 1h and 720h"))
 	}
 	names := map[string]bool{}
 	for _, w := range c.Webhooks {

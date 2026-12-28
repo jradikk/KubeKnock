@@ -85,7 +85,7 @@ sed "s/NODE_ADDRESS/$node/g" "$T/idp.yaml" | $K apply -f - >/dev/null
 $K -n kubeknock-idp rollout status deployment/dex --timeout=180s >/dev/null
 # 3. The server.
 $H upgrade --install kubeknock-server "$CHARTS/server" -n kubeknock --reset-values -f "$T/values-server.yaml" "${SERVER[@]}" \
-  --set "oidc.issuer=https://$node:30556/dex" --set "oidc.url=https://$node:30080" --set "agents.names={$node}" --wait --timeout 6m >/dev/null
+  --set "oidc.issuer=https://$node:30556/dex" --set "url=https://$node:30080" --set "oidc.url=https://$node:30080" --set "agents.names={$node}" --wait --timeout 6m >/dev/null
 # Servers before M6 stop at once, and until every node knows, connections to them hang. So
 # wait until the old one is told to end, until it is gone, and until all connections work.
 $K -n kubeknock rollout status deploy/kubeknock-server --timeout=120s >/dev/null

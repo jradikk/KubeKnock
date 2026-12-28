@@ -14,6 +14,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"kubeknock/internal/access"
 	agentv1 "kubeknock/internal/gen/agent/v1"
@@ -27,6 +28,7 @@ const (
 	maxConnections = 5000
 	topTalkers     = 10
 	silentAfter    = time.Minute
+	maxAgentList   = 100
 	// StatsRetention is how long connections are counted. It is also the longest
 	// period that can be asked for.
 	StatsRetention = 30 * day
@@ -39,6 +41,9 @@ func CleanStats(ctx context.Context, st *store.Store) {
 	for {
 		if err := st.DeleteConnections(ctx, time.Now().Add(-StatsRetention)); err != nil && ctx.Err() == nil {
 			slog.Error("cannot delete old statistics", "error", err)
+		}
+		if err := st.CleanApps(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("cannot delete the logins of applications that have ended", "error", err)
 		}
 		if err := st.ForgetSidecars(ctx); err != nil && ctx.Err() == nil {
 			slog.Error("cannot delete the status of old sidecars", "error", err)
@@ -107,13 +112,25 @@ func (a *API) GetOverview(ctx context.Context, q *apiv1.GetOverviewRequest) (*ap
 				continue
 			}
 			h.Agents++
-			if time.Since(x.LastSeen) > silentAfter {
+			silent := time.Since(x.LastSeen) > silentAfter
+			h.AgentList = append(h.AgentList, &apiv1.AgentHealth{Name: store.AgentName(x.Identity), LastSeen: timestamppb.New(x.LastSeen), Silent: silent})
+			if silent {
 				h.AgentsSilent++
 				continue // its last numbers say nothing about now
 			}
 			h.PodsProtected += x.Status.PodsProtected
 			h.PodsFailed += x.Status.PodsFailed
 		}
+		slices.SortStableFunc(h.AgentList, func(a, b *apiv1.AgentHealth) int {
+			switch {
+			case a.Silent == b.Silent:
+				return 0
+			case a.Silent:
+				return -1
+			}
+			return 1
+		})
+		h.AgentList = h.AgentList[:min(len(h.AgentList), maxAgentList)]
 		out.Clusters = append(out.Clusters, h)
 	}
 	return out, nil

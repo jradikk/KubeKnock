@@ -1120,9 +1120,11 @@ var ApprovalService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	AccessService_WhoAmI_FullMethodName     = "/api.v1.AccessService/WhoAmI"
-	AccessService_ListGrants_FullMethodName = "/api.v1.AccessService/ListGrants"
-	AccessService_PutGrant_FullMethodName   = "/api.v1.AccessService/PutGrant"
+	AccessService_WhoAmI_FullMethodName        = "/api.v1.AccessService/WhoAmI"
+	AccessService_ListGrants_FullMethodName    = "/api.v1.AccessService/ListGrants"
+	AccessService_PutGrant_FullMethodName      = "/api.v1.AccessService/PutGrant"
+	AccessService_ListApps_FullMethodName      = "/api.v1.AccessService/ListApps"
+	AccessService_DisconnectApp_FullMethodName = "/api.v1.AccessService/DisconnectApp"
 )
 
 // AccessServiceClient is the client API for AccessService service.
@@ -1135,6 +1137,11 @@ type AccessServiceClient interface {
 	ListGrants(ctx context.Context, in *ListGrantsRequest, opts ...grpc.CallOption) (*ListGrantsResponse, error)
 	// Sets or removes the role for a place. Only an administrator of that place can.
 	PutGrant(ctx context.Context, in *PutGrantRequest, opts ...grpc.CallOption) (*PutGrantResponse, error)
+	// The applications that people have connected through MCP: one's own, and for an
+	// administrator of everything those of all people.
+	ListApps(ctx context.Context, in *ListAppsRequest, opts ...grpc.CallOption) (*ListAppsResponse, error)
+	// Ends the access of an application at once.
+	DisconnectApp(ctx context.Context, in *DisconnectAppRequest, opts ...grpc.CallOption) (*DisconnectAppResponse, error)
 }
 
 type accessServiceClient struct {
@@ -1175,6 +1182,26 @@ func (c *accessServiceClient) PutGrant(ctx context.Context, in *PutGrantRequest,
 	return out, nil
 }
 
+func (c *accessServiceClient) ListApps(ctx context.Context, in *ListAppsRequest, opts ...grpc.CallOption) (*ListAppsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListAppsResponse)
+	err := c.cc.Invoke(ctx, AccessService_ListApps_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *accessServiceClient) DisconnectApp(ctx context.Context, in *DisconnectAppRequest, opts ...grpc.CallOption) (*DisconnectAppResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DisconnectAppResponse)
+	err := c.cc.Invoke(ctx, AccessService_DisconnectApp_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AccessServiceServer is the server API for AccessService service.
 // All implementations must embed UnimplementedAccessServiceServer
 // for forward compatibility.
@@ -1185,6 +1212,11 @@ type AccessServiceServer interface {
 	ListGrants(context.Context, *ListGrantsRequest) (*ListGrantsResponse, error)
 	// Sets or removes the role for a place. Only an administrator of that place can.
 	PutGrant(context.Context, *PutGrantRequest) (*PutGrantResponse, error)
+	// The applications that people have connected through MCP: one's own, and for an
+	// administrator of everything those of all people.
+	ListApps(context.Context, *ListAppsRequest) (*ListAppsResponse, error)
+	// Ends the access of an application at once.
+	DisconnectApp(context.Context, *DisconnectAppRequest) (*DisconnectAppResponse, error)
 	mustEmbedUnimplementedAccessServiceServer()
 }
 
@@ -1203,6 +1235,12 @@ func (UnimplementedAccessServiceServer) ListGrants(context.Context, *ListGrantsR
 }
 func (UnimplementedAccessServiceServer) PutGrant(context.Context, *PutGrantRequest) (*PutGrantResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method PutGrant not implemented")
+}
+func (UnimplementedAccessServiceServer) ListApps(context.Context, *ListAppsRequest) (*ListAppsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListApps not implemented")
+}
+func (UnimplementedAccessServiceServer) DisconnectApp(context.Context, *DisconnectAppRequest) (*DisconnectAppResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DisconnectApp not implemented")
 }
 func (UnimplementedAccessServiceServer) mustEmbedUnimplementedAccessServiceServer() {}
 func (UnimplementedAccessServiceServer) testEmbeddedByValue()                       {}
@@ -1279,6 +1317,42 @@ func _AccessService_PutGrant_Handler(srv interface{}, ctx context.Context, dec f
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AccessService_ListApps_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListAppsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AccessServiceServer).ListApps(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AccessService_ListApps_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AccessServiceServer).ListApps(ctx, req.(*ListAppsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AccessService_DisconnectApp_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DisconnectAppRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AccessServiceServer).DisconnectApp(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AccessService_DisconnectApp_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AccessServiceServer).DisconnectApp(ctx, req.(*DisconnectAppRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AccessService_ServiceDesc is the grpc.ServiceDesc for AccessService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1297,6 +1371,320 @@ var AccessService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "PutGrant",
 			Handler:    _AccessService_PutGrant_Handler,
+		},
+		{
+			MethodName: "ListApps",
+			Handler:    _AccessService_ListApps_Handler,
+		},
+		{
+			MethodName: "DisconnectApp",
+			Handler:    _AccessService_DisconnectApp_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "api/v1/api.proto",
+}
+
+const (
+	AlertService_GetAlerts_FullMethodName              = "/api.v1.AlertService/GetAlerts"
+	AlertService_SetAlertRepeat_FullMethodName         = "/api.v1.AlertService/SetAlertRepeat"
+	AlertService_SetAlert_FullMethodName               = "/api.v1.AlertService/SetAlert"
+	AlertService_PutAlertDestination_FullMethodName    = "/api.v1.AlertService/PutAlertDestination"
+	AlertService_DeleteAlertDestination_FullMethodName = "/api.v1.AlertService/DeleteAlertDestination"
+	AlertService_TestAlertDestination_FullMethodName   = "/api.v1.AlertService/TestAlertDestination"
+)
+
+// AlertServiceClient is the client API for AlertService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// AlertService tells people when something needs them. Only an administrator of
+// everything can use it. An alert never changes the request or rule that it is about.
+type AlertServiceClient interface {
+	GetAlerts(ctx context.Context, in *GetAlertsRequest, opts ...grpc.CallOption) (*GetAlertsResponse, error)
+	SetAlertRepeat(ctx context.Context, in *SetAlertRepeatRequest, opts ...grpc.CallOption) (*SetAlertRepeatResponse, error)
+	SetAlert(ctx context.Context, in *SetAlertRequest, opts ...grpc.CallOption) (*SetAlertResponse, error)
+	// Creates a destination, or changes the one with this ID. The first destination is
+	// also chosen for every alert that has none.
+	PutAlertDestination(ctx context.Context, in *PutAlertDestinationRequest, opts ...grpc.CallOption) (*AlertDestination, error)
+	// Alerts that used it have no destination afterwards.
+	DeleteAlertDestination(ctx context.Context, in *DeleteAlertDestinationRequest, opts ...grpc.CallOption) (*DeleteAlertDestinationResponse, error)
+	// Sends one message now and reports whether it arrived.
+	TestAlertDestination(ctx context.Context, in *TestAlertDestinationRequest, opts ...grpc.CallOption) (*TestAlertDestinationResponse, error)
+}
+
+type alertServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewAlertServiceClient(cc grpc.ClientConnInterface) AlertServiceClient {
+	return &alertServiceClient{cc}
+}
+
+func (c *alertServiceClient) GetAlerts(ctx context.Context, in *GetAlertsRequest, opts ...grpc.CallOption) (*GetAlertsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetAlertsResponse)
+	err := c.cc.Invoke(ctx, AlertService_GetAlerts_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *alertServiceClient) SetAlertRepeat(ctx context.Context, in *SetAlertRepeatRequest, opts ...grpc.CallOption) (*SetAlertRepeatResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetAlertRepeatResponse)
+	err := c.cc.Invoke(ctx, AlertService_SetAlertRepeat_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *alertServiceClient) SetAlert(ctx context.Context, in *SetAlertRequest, opts ...grpc.CallOption) (*SetAlertResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetAlertResponse)
+	err := c.cc.Invoke(ctx, AlertService_SetAlert_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *alertServiceClient) PutAlertDestination(ctx context.Context, in *PutAlertDestinationRequest, opts ...grpc.CallOption) (*AlertDestination, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AlertDestination)
+	err := c.cc.Invoke(ctx, AlertService_PutAlertDestination_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *alertServiceClient) DeleteAlertDestination(ctx context.Context, in *DeleteAlertDestinationRequest, opts ...grpc.CallOption) (*DeleteAlertDestinationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteAlertDestinationResponse)
+	err := c.cc.Invoke(ctx, AlertService_DeleteAlertDestination_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *alertServiceClient) TestAlertDestination(ctx context.Context, in *TestAlertDestinationRequest, opts ...grpc.CallOption) (*TestAlertDestinationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(TestAlertDestinationResponse)
+	err := c.cc.Invoke(ctx, AlertService_TestAlertDestination_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// AlertServiceServer is the server API for AlertService service.
+// All implementations must embed UnimplementedAlertServiceServer
+// for forward compatibility.
+//
+// AlertService tells people when something needs them. Only an administrator of
+// everything can use it. An alert never changes the request or rule that it is about.
+type AlertServiceServer interface {
+	GetAlerts(context.Context, *GetAlertsRequest) (*GetAlertsResponse, error)
+	SetAlertRepeat(context.Context, *SetAlertRepeatRequest) (*SetAlertRepeatResponse, error)
+	SetAlert(context.Context, *SetAlertRequest) (*SetAlertResponse, error)
+	// Creates a destination, or changes the one with this ID. The first destination is
+	// also chosen for every alert that has none.
+	PutAlertDestination(context.Context, *PutAlertDestinationRequest) (*AlertDestination, error)
+	// Alerts that used it have no destination afterwards.
+	DeleteAlertDestination(context.Context, *DeleteAlertDestinationRequest) (*DeleteAlertDestinationResponse, error)
+	// Sends one message now and reports whether it arrived.
+	TestAlertDestination(context.Context, *TestAlertDestinationRequest) (*TestAlertDestinationResponse, error)
+	mustEmbedUnimplementedAlertServiceServer()
+}
+
+// UnimplementedAlertServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedAlertServiceServer struct{}
+
+func (UnimplementedAlertServiceServer) GetAlerts(context.Context, *GetAlertsRequest) (*GetAlertsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetAlerts not implemented")
+}
+func (UnimplementedAlertServiceServer) SetAlertRepeat(context.Context, *SetAlertRepeatRequest) (*SetAlertRepeatResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetAlertRepeat not implemented")
+}
+func (UnimplementedAlertServiceServer) SetAlert(context.Context, *SetAlertRequest) (*SetAlertResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetAlert not implemented")
+}
+func (UnimplementedAlertServiceServer) PutAlertDestination(context.Context, *PutAlertDestinationRequest) (*AlertDestination, error) {
+	return nil, status.Error(codes.Unimplemented, "method PutAlertDestination not implemented")
+}
+func (UnimplementedAlertServiceServer) DeleteAlertDestination(context.Context, *DeleteAlertDestinationRequest) (*DeleteAlertDestinationResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteAlertDestination not implemented")
+}
+func (UnimplementedAlertServiceServer) TestAlertDestination(context.Context, *TestAlertDestinationRequest) (*TestAlertDestinationResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method TestAlertDestination not implemented")
+}
+func (UnimplementedAlertServiceServer) mustEmbedUnimplementedAlertServiceServer() {}
+func (UnimplementedAlertServiceServer) testEmbeddedByValue()                      {}
+
+// UnsafeAlertServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to AlertServiceServer will
+// result in compilation errors.
+type UnsafeAlertServiceServer interface {
+	mustEmbedUnimplementedAlertServiceServer()
+}
+
+func RegisterAlertServiceServer(s grpc.ServiceRegistrar, srv AlertServiceServer) {
+	// If the following call panics, it indicates UnimplementedAlertServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&AlertService_ServiceDesc, srv)
+}
+
+func _AlertService_GetAlerts_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetAlertsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AlertServiceServer).GetAlerts(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AlertService_GetAlerts_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AlertServiceServer).GetAlerts(ctx, req.(*GetAlertsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AlertService_SetAlertRepeat_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetAlertRepeatRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AlertServiceServer).SetAlertRepeat(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AlertService_SetAlertRepeat_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AlertServiceServer).SetAlertRepeat(ctx, req.(*SetAlertRepeatRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AlertService_SetAlert_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetAlertRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AlertServiceServer).SetAlert(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AlertService_SetAlert_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AlertServiceServer).SetAlert(ctx, req.(*SetAlertRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AlertService_PutAlertDestination_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PutAlertDestinationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AlertServiceServer).PutAlertDestination(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AlertService_PutAlertDestination_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AlertServiceServer).PutAlertDestination(ctx, req.(*PutAlertDestinationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AlertService_DeleteAlertDestination_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteAlertDestinationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AlertServiceServer).DeleteAlertDestination(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AlertService_DeleteAlertDestination_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AlertServiceServer).DeleteAlertDestination(ctx, req.(*DeleteAlertDestinationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AlertService_TestAlertDestination_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TestAlertDestinationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AlertServiceServer).TestAlertDestination(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AlertService_TestAlertDestination_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AlertServiceServer).TestAlertDestination(ctx, req.(*TestAlertDestinationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// AlertService_ServiceDesc is the grpc.ServiceDesc for AlertService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var AlertService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "api.v1.AlertService",
+	HandlerType: (*AlertServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "GetAlerts",
+			Handler:    _AlertService_GetAlerts_Handler,
+		},
+		{
+			MethodName: "SetAlertRepeat",
+			Handler:    _AlertService_SetAlertRepeat_Handler,
+		},
+		{
+			MethodName: "SetAlert",
+			Handler:    _AlertService_SetAlert_Handler,
+		},
+		{
+			MethodName: "PutAlertDestination",
+			Handler:    _AlertService_PutAlertDestination_Handler,
+		},
+		{
+			MethodName: "DeleteAlertDestination",
+			Handler:    _AlertService_DeleteAlertDestination_Handler,
+		},
+		{
+			MethodName: "TestAlertDestination",
+			Handler:    _AlertService_TestAlertDestination_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

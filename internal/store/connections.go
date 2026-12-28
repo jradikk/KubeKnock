@@ -4,12 +4,14 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"kubeknock/internal/access"
@@ -25,6 +27,9 @@ const (
 	maxPeers = 1000
 	// maxAge of a report. Agents keep their counts while the server is away.
 	maxAge = 7 * 24 * time.Hour
+	// recentStep and recentAge are for the numbers of the last hour.
+	recentStep = 5 * time.Minute
+	recentAge  = 2 * time.Hour
 	// maxStats is how many groups of connections one question reads.
 	maxStats = 20_000
 	// BuiltinPrefix starts the ID of every built-in rule.
@@ -105,8 +110,34 @@ func (s *Store) AddConnections(ctx context.Context, cluster string, list []Conne
 				return err
 			}
 		}
-		return nil
+		return addRecent(ctx, tx, cluster, list, now)
 	}))
+}
+
+// addRecent counts the connections of the last hours in short steps.
+func addRecent(ctx context.Context, tx pgx.Tx, cluster string, list []Connections, now time.Time) error {
+	type key struct {
+		step    int64
+		ns      string
+		w       rules.Workload
+		verdict apiv1.Verdict
+	}
+	n := map[key]int64{}
+	for i := range list {
+		if c := &list[i]; now.Sub(c.Last) < recentAge {
+			n[key{c.Last.Truncate(recentStep).Unix(), c.Subject.Namespace, c.Subject.Workload, c.Verdict}] += int64(c.Count)
+		}
+	}
+	keys := slices.SortedFunc(maps.Keys(n), func(a, b key) int { // in the same order on all replicas
+		return cmp.Or(cmp.Compare(a.step, b.step), strings.Compare(a.ns, b.ns), strings.Compare(a.w.Kind, b.w.Kind), strings.Compare(a.w.Name, b.w.Name), cmp.Compare(a.verdict, b.verdict))
+	})
+	for _, k := range keys {
+		if _, err := tx.Exec(ctx, `INSERT INTO recent_connections VALUES (to_timestamp($1), $2, $3, $4, $5, $6, $7)
+			ON CONFLICT (cluster, hour, namespace, workload_kind, workload_name, verdict) DO UPDATE SET count = recent_connections.count + excluded.count`, k.step, cluster, k.ns, k.w.Kind, k.w.Name, int16(k.verdict), n[k]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // addConnections reports whether there is a new row. nil means that one was needed
@@ -139,7 +170,10 @@ func addConnections(ctx context.Context, tx pgx.Tx, cluster string, c *Connectio
 
 // DeleteConnections removes the hours before a time.
 func (s *Store) DeleteConnections(ctx context.Context, before time.Time) error {
-	_, err := s.db.Exec(ctx, "DELETE FROM connections WHERE hour < $1", before)
+	if _, err := s.db.Exec(ctx, "DELETE FROM connections WHERE hour < $1", before); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(ctx, "DELETE FROM recent_connections WHERE hour < now() - $1::interval", recentAge)
 	return err
 }
 
@@ -216,7 +250,7 @@ func (s *Store) Connections(ctx context.Context, f ConnectionFilter) (out []*api
 				case builtin:
 					x.CurrentAction, x.CurrentRuleId = apiv1.Action_ACTION_ALLOW, x.RuleId
 				case r != nil:
-					x.CurrentRuleId = r.ID
+					x.CurrentRuleId, x.CurrentRuleName = r.ID, r.Name
 					if x.CurrentAction = apiv1.Action_ACTION_ALLOW; r.Action == rules.Deny {
 						x.CurrentAction = apiv1.Action_ACTION_DENY
 					}
@@ -241,7 +275,13 @@ func (s *Store) Connections(ctx context.Context, f ConnectionFilter) (out []*api
 func (s *Store) Overview(ctx context.Context, grants []access.Grant, cluster string, since time.Time, talkers int) (*apiv1.GetOverviewResponse, error) {
 	out := &apiv1.GetOverviewResponse{}
 	cs, ns := places(grants)
-	where := " FROM connections WHERE ($1 = '' OR cluster = $1) AND hour >= date_trunc('hour', $2::timestamptz) AND " + fmt.Sprintf(visible, 3, 3, 4)
+	table, step := "connections", time.Hour
+	if time.Since(since) <= time.Hour+time.Minute { // with the time that the request took
+		table, step = "recent_connections", recentStep
+	}
+	since = since.Truncate(step)
+	out.Step = durationpb.New(step)
+	where := " FROM " + table + " WHERE ($1 = '' OR cluster = $1) AND hour >= $2 AND " + fmt.Sprintf(visible, 3, 3, 4)
 	return out, pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, "SELECT hour, verdict, sum(count)::bigint"+where+" GROUP BY hour, verdict ORDER BY hour, verdict", cluster, since, cs, ns)
 		if err != nil {
@@ -262,13 +302,14 @@ func (s *Store) Overview(ctx context.Context, grants []access.Grant, cluster str
 		for _, v := range []apiv1.Verdict{apiv1.Verdict_VERDICT_ALLOWED, apiv1.Verdict_VERDICT_DENIED, apiv1.Verdict_VERDICT_HELD, apiv1.Verdict_VERDICT_OBSERVED} {
 			out.Totals = append(out.Totals, &apiv1.VerdictCount{Verdict: v, Count: totals[v]})
 		}
-		if rows, err = tx.Query(ctx, "SELECT cluster, namespace, workload_kind, workload_name, sum(count)::bigint"+where+" GROUP BY 1, 2, 3, 4 ORDER BY 5 DESC, 1, 2, 3, 4 LIMIT $5", cluster, since, cs, ns, talkers); err != nil {
+		if rows, err = tx.Query(ctx, "SELECT cluster, namespace, workload_kind, workload_name, sum(count)::bigint, coalesce(sum(count) FILTER (WHERE verdict IN (2, 3)), 0)::bigint"+where+" GROUP BY 1, 2, 3, 4 ORDER BY 5 DESC, 1, 2, 3, 4 LIMIT $5", cluster, since, cs, ns, talkers); err != nil {
 			return err
 		}
 		out.TopTalkers, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (*apiv1.Talker, error) {
 			t := &apiv1.Talker{Workload: &apiv1.Workload{}}
-			err := row.Scan(&t.Cluster, &t.Namespace, &t.Workload.Kind, &t.Workload.Name, &count)
-			t.Count = uint64(count)
+			var stopped int64
+			err := row.Scan(&t.Cluster, &t.Namespace, &t.Workload.Kind, &t.Workload.Name, &count, &stopped)
+			t.Count, t.Stopped = uint64(count), uint64(stopped)
 			return t, err
 		})
 		return err

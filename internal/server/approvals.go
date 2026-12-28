@@ -8,6 +8,7 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"kubeknock/internal/access"
 	"kubeknock/internal/convert"
@@ -291,4 +292,31 @@ func (a *API) PutGrant(ctx context.Context, q *apiv1.PutGrantRequest) (*apiv1.Pu
 		n.Kind, n.Subject = "group", g.Group
 	}
 	return &apiv1.PutGrantResponse{}, fail(a.Store.PutGrant(ctx, by, n))
+}
+
+// everybody returns "" for an administrator of everything, and the name of anybody else.
+func everybody(p *access.Principal) string {
+	if p.Can(access.Admin, "", "") {
+		return ""
+	}
+	return p.Name
+}
+
+// ListApps implements AccessService.
+func (a *API) ListApps(ctx context.Context, _ *apiv1.ListAppsRequest) (*apiv1.ListAppsResponse, error) {
+	l, err := a.Store.Apps(ctx, everybody(principalFrom(ctx)))
+	out := &apiv1.ListAppsResponse{McpUrl: a.MCPURL}
+	for _, x := range l {
+		out.Apps = append(out.Apps, &apiv1.App{Id: x.ID, Name: x.Name, User: x.User, Scopes: x.Scopes, CreatedAt: timestamppb.New(x.CreatedAt), LastUsed: timestamppb.New(x.LastUsed), ExpiresAt: timestamppb.New(x.Expires)})
+	}
+	return out, fail(err)
+}
+
+// DisconnectApp implements AccessService.
+func (a *API) DisconnectApp(ctx context.Context, q *apiv1.DisconnectAppRequest) (*apiv1.DisconnectAppResponse, error) {
+	by, err := actor(ctx, "api", "")
+	if err != nil {
+		return nil, err
+	}
+	return &apiv1.DisconnectAppResponse{}, fail(a.Store.DeleteApp(ctx, by, q.Id, everybody(principalFrom(ctx))))
 }

@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
@@ -135,45 +134,44 @@ func ownCertificate(ca *identity.CA, names []string) func(*tls.ClientHelloInfo) 
 }
 
 // logins returns the ways to log in, and the pages that they need.
-func logins(c *config.Server, st *store.Store) (auth server.Authenticators, routes []func(*http.ServeMux), err error) {
-	var bootstrap *server.BootstrapAdmin
+func logins(c *config.Server, st *store.Store) (auth server.Authenticators, bootstrap *server.BootstrapAdmin, routes []func(*http.ServeMux), err error) {
 	if f := c.BootstrapAdmin.TokenFile; f != "" {
 		token, err := secret(f)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		b, err := server.NewBootstrapAdmin(token)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		auth, bootstrap = append(auth, b), b
 	}
 	o := c.OIDC
 	if o.Issuer == "" {
-		return auth, []func(*http.ServeMux){server.LoginRoutes(false, bootstrap)}, nil
+		return auth, bootstrap, []func(*http.ServeMux){server.LoginRoutes(false, bootstrap)}, nil
 	}
 	oc := server.OIDCConfig{Issuer: o.Issuer, ClientID: o.ClientID, Audiences: o.Audiences, Scopes: o.Scopes, UsernameClaim: o.UsernameClaim, GroupsClaim: o.GroupsClaim, URL: o.URL}
 	if o.ClientSecretFile != "" {
 		if oc.ClientSecret, err = secret(o.ClientSecretFile); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
 	if o.CAFile != "" {
 		pem, err := os.ReadFile(o.CAFile)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM(pem) {
-			return nil, nil, fmt.Errorf("%s has no certificate", o.CAFile)
+			return nil, nil, nil, fmt.Errorf("%s has no certificate", o.CAFile)
 		}
 		oc.Client = &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}}
 	}
 	x, err := server.NewOIDC(oc, st.GrantsFor)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return append(auth, x), []func(*http.ServeMux){x.Routes, server.LoginRoutes(true, bootstrap)}, nil
+	return append(auth, x), bootstrap, []func(*http.ServeMux){x.Routes, server.LoginRoutes(true, bootstrap)}, nil
 }
 
 func webhooks(c *config.Server, st *store.Store) (*server.Webhooks, error) {
@@ -183,18 +181,30 @@ func webhooks(c *config.Server, st *store.Store) (*server.Webhooks, error) {
 		if err != nil {
 			return nil, err
 		}
-		key := []byte(s)
-		if b, ok := strings.CutPrefix(s, "whsec_"); ok { // as other senders of Standard Webhooks write it
-			if key, err = base64.StdEncoding.DecodeString(b); err != nil {
-				return nil, fmt.Errorf("webhook %s: the secret is not valid base64", h.Name)
-			}
-		}
-		if len(key) < 24 {
-			return nil, fmt.Errorf("webhook %s: the secret must have at least 24 bytes", h.Name)
+		key, err := server.WebhookKey(s)
+		if err != nil {
+			return nil, fmt.Errorf("webhook %s: %w", h.Name, err)
 		}
 		w.Hooks = append(w.Hooks, server.Webhook{Name: h.Name, URL: h.URL, Secret: key})
 	}
 	return w, nil
+}
+
+// alerts returns nil without a key, because the secrets of destinations need one.
+func alerts(c *config.Server, st *store.Store) (*server.Alerts, error) {
+	if c.SecretKeyFile == "" {
+		slog.Warn("alerts are off: secretKeyFile is not set")
+		return nil, nil
+	}
+	s, err := secret(c.SecretKeyFile)
+	if err != nil {
+		return nil, err
+	}
+	seal, err := server.NewSealer(s)
+	if err != nil {
+		return nil, err
+	}
+	return &server.Alerts{Store: st, Seal: seal, Client: server.NewWebhookClient(), URL: c.URL}, nil
 }
 
 func run(ctx context.Context, path string) error {
@@ -234,14 +244,29 @@ func run(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	auth, routes, err := logins(c, st)
+	auth, bootstrap, routes, err := logins(c, st)
 	if err != nil {
 		return err
+	}
+	a := &server.API{Store: st}
+	if a.Alerts, err = alerts(c, st); err != nil {
+		return err
+	}
+	if c.MCP.Enabled {
+		a.MCPURL = c.URL + "/mcp"
+		o := &server.OAuth{Store: st, URL: c.URL, Life: c.MCP.LoginLifetime.Duration, Bootstrap: bootstrap}
+		if c.OIDC.Issuer != "" {
+			o.Grants = st.GrantsFor
+		}
+		if c.MCP.ClientDocuments {
+			o.Documents = server.NewClientDocuments()
+		}
+		routes = append(routes, o.Routes(auth), server.NewMCP(a, o).Routes)
 	}
 	if c.UI.Enabled {
 		routes = append(routes, ui.Routes)
 	}
-	h, err := server.NewHandler(ctx, &server.API{Store: st}, auth, st.Ping, routes...)
+	h, err := server.NewHandler(ctx, a, auth, st.Ping, routes...)
 	if err != nil {
 		return err
 	}
@@ -266,6 +291,9 @@ func run(ctx context.Context, path string) error {
 	}
 	start("changes", func() error { state.Run(ctx); return nil })
 	start("webhooks", func() error { hooks.Run(ctx); return nil })
+	if a.Alerts != nil {
+		start("alerts", func() error { a.Alerts.Run(ctx); return nil })
+	}
 	start("statistics", func() error { server.CleanStats(ctx, st); return nil })
 	start("agents", func() error { return g.Serve(l) })
 	start("API", func() error {

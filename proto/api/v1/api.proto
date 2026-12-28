@@ -117,6 +117,42 @@ service AccessService {
   rpc PutGrant(PutGrantRequest) returns (PutGrantResponse) {
     option (google.api.http) = {put: "/api/v1/grants" body: "*"};
   }
+  // The applications that people have connected through MCP: one's own, and for an
+  // administrator of everything those of all people.
+  rpc ListApps(ListAppsRequest) returns (ListAppsResponse) {
+    option (google.api.http) = {get: "/api/v1/apps"};
+  }
+  // Ends the access of an application at once.
+  rpc DisconnectApp(DisconnectAppRequest) returns (DisconnectAppResponse) {
+    option (google.api.http) = {delete: "/api/v1/apps/{id}"};
+  }
+}
+
+// AlertService tells people when something needs them. Only an administrator of
+// everything can use it. An alert never changes the request or rule that it is about.
+service AlertService {
+  rpc GetAlerts(GetAlertsRequest) returns (GetAlertsResponse) {
+    option (google.api.http) = {get: "/api/v1/alerts"};
+  }
+  rpc SetAlertRepeat(SetAlertRepeatRequest) returns (SetAlertRepeatResponse) {
+    option (google.api.http) = {put: "/api/v1/alerts/repeat" body: "*"};
+  }
+  rpc SetAlert(SetAlertRequest) returns (SetAlertResponse) {
+    option (google.api.http) = {put: "/api/v1/alerts/{alert.kind}" body: "*"};
+  }
+  // Creates a destination, or changes the one with this ID. The first destination is
+  // also chosen for every alert that has none.
+  rpc PutAlertDestination(PutAlertDestinationRequest) returns (AlertDestination) {
+    option (google.api.http) = {put: "/api/v1/alert-destinations" body: "*"};
+  }
+  // Alerts that used it have no destination afterwards.
+  rpc DeleteAlertDestination(DeleteAlertDestinationRequest) returns (DeleteAlertDestinationResponse) {
+    option (google.api.http) = {delete: "/api/v1/alert-destinations/{id}"};
+  }
+  // Sends one message now and reports whether it arrived.
+  rpc TestAlertDestination(TestAlertDestinationRequest) returns (TestAlertDestinationResponse) {
+    option (google.api.http) = {post: "/api/v1/alert-destinations/{id}/test" body: "*"};
+  }
 }
 
 // StatsService shows the connections of the past.
@@ -424,6 +460,105 @@ message PutGrantRequest {
   bool remove = 3;
 }
 message PutGrantResponse {}
+message App {
+  string id = 1;
+  // As the application calls itself. Nobody has checked it.
+  string name = 2;
+  string user = 3;
+  // "read", "decide" and "write".
+  repeated string scopes = 4;
+  google.protobuf.Timestamp created_at = 5;
+  google.protobuf.Timestamp last_used = 6;
+  google.protobuf.Timestamp expires_at = 7;
+}
+message ListAppsRequest {}
+message ListAppsResponse {
+  repeated App apps = 1;
+  // Where MCP clients connect. Empty: MCP is off.
+  string mcp_url = 2;
+}
+message DisconnectAppRequest {
+  string id = 1;
+}
+message DisconnectAppResponse {}
+
+enum AlertKind {
+  ALERT_KIND_UNSPECIFIED = 0;
+  // A request waits for longer than the limit in seconds.
+  ALERT_KIND_REQUEST_WAITING = 1;
+  // An agent has not reported for the limit in seconds.
+  ALERT_KIND_AGENT_SILENT = 2;
+  // One workload had at least limit denied connections in one hour of the clock.
+  ALERT_KIND_DENIED_JUMP = 3;
+  // Restrictive mode was switched off somewhere. It has no limit.
+  ALERT_KIND_RESTRICTIVE_OFF = 4;
+  // A rule ends in less than the limit in seconds.
+  ALERT_KIND_RULE_ENDING = 5;
+}
+message Alert {
+  AlertKind kind = 1;
+  bool enabled = 2;
+  // Seconds or a number, see AlertKind.
+  uint32 limit = 3;
+  // Empty: it is sent nowhere.
+  string destination_id = 4;
+}
+enum AlertDestinationType {
+  ALERT_DESTINATION_TYPE_UNSPECIFIED = 0;
+  // POST with JSON, signed as the Standard Webhooks specification describes.
+  ALERT_DESTINATION_TYPE_WEBHOOK = 1;
+  // A message in a Matrix room.
+  ALERT_DESTINATION_TYPE_MATRIX = 2;
+}
+message AlertDestination {
+  string id = 1;
+  string name = 2;
+  AlertDestinationType type = 3;
+  // The address of the webhook, or of the Matrix homeserver.
+  string url = 4;
+  // Only for Matrix, for example !abc:example.com.
+  string room = 5;
+  // The key for the signature of a webhook (optional, at least 24 characters), or the
+  // access token for Matrix. It is never returned. When a destination is changed,
+  // empty keeps the old one, but only while the address stays the same.
+  string secret = 6;
+  bool has_secret = 7;
+  google.protobuf.Timestamp last_sent = 8;
+  google.protobuf.Timestamp last_failed = 9;
+  // Of the last failure.
+  string error = 10;
+}
+message GetAlertsRequest {}
+message GetAlertsResponse {
+  repeated Alert alerts = 1;
+  repeated AlertDestination destinations = 2;
+  // The same alert about the same thing is sent again only after this time, and only
+  // if it happened again.
+  google.protobuf.Duration repeat_after = 3;
+}
+message SetAlertRepeatRequest {
+  google.protobuf.Duration repeat_after = 1;
+}
+message SetAlertRepeatResponse {}
+message SetAlertRequest {
+  Alert alert = 1;
+}
+message SetAlertResponse {}
+message PutAlertDestinationRequest {
+  AlertDestination destination = 1;
+}
+message DeleteAlertDestinationRequest {
+  string id = 1;
+}
+message DeleteAlertDestinationResponse {}
+message TestAlertDestinationRequest {
+  string id = 1;
+}
+message TestAlertDestinationResponse {
+  bool ok = 1;
+  // Why it did not arrive.
+  string error = 2;
+}
 
 // ConnectionStat counts the connections of a workload to one peer and port.
 message ConnectionStat {
@@ -446,6 +581,7 @@ message ConnectionStat {
   // What the rules of now say. Unspecified: no rule matches.
   Action current_action = 14;
   string current_rule_id = 15;
+  string current_rule_name = 16;
 }
 message ListConnectionsRequest {
   string cluster = 1;
@@ -480,6 +616,9 @@ message GetOverviewResponse {
   uint32 pending_requests = 4;
   // Only clusters that the caller may see as a whole.
   repeated ClusterHealth clusters = 5;
+  // The length of one entry of hours: one hour, or five minutes if the question is
+  // about the last hour.
+  google.protobuf.Duration step = 6;
 }
 message VerdictCount {
   Verdict verdict = 1;
@@ -495,6 +634,8 @@ message Talker {
   string namespace = 2;
   Workload workload = 3;
   uint64 count = 4;
+  // How many of them were held or denied.
+  uint64 stopped = 5;
 }
 message ClusterHealth {
   string cluster = 1;
@@ -503,6 +644,14 @@ message ClusterHealth {
   uint32 agents_silent = 3;
   uint32 pods_protected = 4;
   uint32 pods_failed = 5;
+  // At most 100, silent ones first.
+  repeated AgentHealth agent_list = 6;
+}
+message AgentHealth {
+  // The node, or the pod of a sidecar.
+  string name = 1;
+  google.protobuf.Timestamp last_seen = 2;
+  bool silent = 3;
 }
 message SuggestRulesRequest {
   string cluster = 1;

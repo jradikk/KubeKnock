@@ -14,6 +14,9 @@ webhooks:
   - name: test
     url: http://hook.kubeknock-idp.svc:8080/
     existingSecret: hook
+mcp:
+  enabled: true
+  clientDocuments: false # the tests do not use the internet
 api:
   tlsSecret: api-tls
   service:

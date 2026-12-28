@@ -83,6 +83,7 @@ spec:
             - {name: config, mountPath: /etc/server, readOnly: true}
             - {name: database, mountPath: /etc/database, readOnly: true}
             - {name: ca, mountPath: /etc/ca, readOnly: true}
+            - {name: key, mountPath: /etc/key, readOnly: true}
             {{- if .Values.bootstrapAdmin.enabled }}
             - {name: admin, mountPath: /etc/admin, readOnly: true}
             {{- end }}
@@ -109,6 +110,10 @@ spec:
         - name: ca
           secret:
             secretName: {{ include "server.caSecret" . }}
+            defaultMode: 0440
+        - name: key
+          secret:
+            secretName: {{ include "server.keySecret" . }}
             defaultMode: 0440
         {{- if .Values.bootstrapAdmin.enabled }}
         - name: admin

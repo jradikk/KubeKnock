@@ -36,13 +36,16 @@ func LoginRoutes(oidc bool, bootstrap *BootstrapAdmin) func(*http.ServeMux) {
 				http.Error(w, "missing header", http.StatusForbidden)
 				return
 			}
-			var in struct{ Token string }
+			var in struct{ Login, Token string }
 			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&in); err != nil {
 				http.Error(w, "cannot read the token", http.StatusBadRequest)
 				return
 			}
 			var p *access.Principal
-			if p, _ = bootstrap.Authenticate(r.Context(), in.Token); p == nil {
+			if in.Login == "" || in.Login == "admin" || in.Login == BootstrapName {
+				p, _ = bootstrap.Authenticate(r.Context(), in.Token)
+			}
+			if p == nil {
 				http.Error(w, "wrong token", http.StatusUnauthorized)
 				return
 			}

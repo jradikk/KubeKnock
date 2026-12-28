@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -16,7 +17,7 @@ var files embed.FS
 
 // policy allows only what the server itself delivers. Even if somebody managed to put
 // a script into a host name, the browser would not run it.
-const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 
 // Routes adds the pages. Every path that is not a file shows the application, which
 // then finds its screen by the path.
@@ -34,7 +35,9 @@ func handler(dist fs.FS) http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/auth/") {
+		// These belong to programs, which must not take a page for an answer. Only the
+		// question whether an application may connect is a page.
+		if p := r.URL.Path; p != "/oauth/authorize" && slices.ContainsFunc([]string{"/api/", "/auth/", "/oauth/", "/.well-known/", "/mcp/"}, func(s string) bool { return strings.HasPrefix(p+"/", s) }) {
 			http.NotFound(w, r)
 			return
 		}

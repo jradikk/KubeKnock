@@ -30,6 +30,10 @@ ca:
   # They are renewed after half of it. An agent that cannot renew keeps its rules.
   certificateLifetime: 24h
 
+# Where people open the UI, for example https://kubeknock.example.com. Single sign-on
+# and MCP need it, and alerts link to it. It must be HTTPS, without a path.
+url: ""
+
 ui:
   # The API is the same without the UI.
   enabled: true
@@ -43,15 +47,14 @@ bootstrapAdmin:
 
 oidc:
   # Address of the identity provider. Empty: only the bootstrap administrator can
-  # log in. Register https://<host of oidc.url>/auth/callback there.
+  # log in. Register https://<host of url>/auth/callback there.
   issuer: ""
   clientID: ""
   # A Secret with the key "clientSecret". Empty for a public client.
   existingSecret: ""
   # A ConfigMap with the key "ca.crt", if the provider has a private root certificate.
   caConfigMap: ""
-  # Where people open the UI, for example https://kubeknock.example.com. It must be
-  # HTTPS, because the browser keeps the login in a cookie.
+  # The older place of the setting "url" above. It is used if that one is empty.
   url: ""
   scopes: [profile, email]
   usernameClaim: preferred_username
@@ -59,6 +62,23 @@ oidc:
   # Further clients of the provider whose tokens the API accepts.
   audiences: []
 
+mcp:
+  # Let people connect AI applications at <url>/mcp, which then act for them. Such an
+  # application gets what its person allows, but never the rights of an administrator.
+  enabled: false
+  # After this, the person has to connect the application again. From 1h to 720h.
+  loginLifetime: 168h
+  # Read the descriptions that applications publish at public addresses. Turn it off
+  # if the server cannot reach the internet; applications then register at the server.
+  clientDocuments: true
+
+# The key for the access tokens and secrets of alert destinations in the database.
+secretKey:
+  # A Secret with the key "key", of at least 32 characters. Empty: the chart makes one
+  # and keeps it, with the same restriction as for the certificate authority.
+  existingSecret: ""
+
+# Alerts are set up in the UI, not here. The following is for programs.
 # Addresses that hear about new and resolved approval requests, for example
 #   - name: chat
 #     url: https://hooks.example.com/kubeknock

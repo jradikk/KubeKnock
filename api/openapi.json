@@ -1229,6 +1229,346 @@
         }
       }
     },
+    "/api/v1/apps": {
+      "get": {
+        "tags": [
+          "AccessService"
+        ],
+        "summary": "The applications that people have connected through MCP: one's own, and for an\nadministrator of everything those of all people.",
+        "operationId": "AccessService_ListApps",
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.ListAppsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/apps/{id}": {
+      "delete": {
+        "tags": [
+          "AccessService"
+        ],
+        "summary": "Ends the access of an application at once.",
+        "operationId": "AccessService_DisconnectApp",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.DisconnectAppResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/alerts": {
+      "get": {
+        "tags": [
+          "AlertService"
+        ],
+        "operationId": "AlertService_GetAlerts",
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.GetAlertsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/alerts/repeat": {
+      "put": {
+        "tags": [
+          "AlertService"
+        ],
+        "operationId": "AlertService_SetAlertRepeat",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "repeatAfter": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.SetAlertRepeatResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/alerts/{alert.kind}": {
+      "put": {
+        "tags": [
+          "AlertService"
+        ],
+        "operationId": "AlertService_SetAlert",
+        "parameters": [
+          {
+            "name": "alert.kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/api.v1.AlertKind"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "alert": {
+                    "$ref": "#/components/schemas/api.v1.Alert"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.SetAlertResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/alert-destinations": {
+      "put": {
+        "tags": [
+          "AlertService"
+        ],
+        "summary": "Creates a destination, or changes the one with this ID. The first destination is\nalso chosen for every alert that has none.",
+        "operationId": "AlertService_PutAlertDestination",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "destination": {
+                    "$ref": "#/components/schemas/api.v1.AlertDestination"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.AlertDestination"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/alert-destinations/{id}": {
+      "delete": {
+        "tags": [
+          "AlertService"
+        ],
+        "summary": "Alerts that used it have no destination afterwards.",
+        "operationId": "AlertService_DeleteAlertDestination",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.DeleteAlertDestinationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/alert-destinations/{id}/test": {
+      "post": {
+        "tags": [
+          "AlertService"
+        ],
+        "summary": "Sends one message now and reports whether it arrived.",
+        "operationId": "AlertService_TestAlertDestination",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "description": "An unexpected error response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/google.rpc.Status"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "A successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/api.v1.TestAlertDestinationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/connections": {
       "get": {
         "tags": [
@@ -1512,6 +1852,136 @@
           }
         }
       },
+      "api.v1.AgentHealth": {
+        "type": "object",
+        "properties": {
+          "lastSeen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "name": {
+            "type": "string",
+            "description": "The node, or the pod of a sidecar."
+          },
+          "silent": {
+            "type": "boolean"
+          }
+        }
+      },
+      "api.v1.Alert": {
+        "type": "object",
+        "properties": {
+          "destinationId": {
+            "type": "string",
+            "description": "Empty: it is sent nowhere."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/api.v1.AlertKind"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds or a number, see AlertKind."
+          }
+        }
+      },
+      "api.v1.AlertDestination": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Of the last failure."
+          },
+          "hasSecret": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastFailed": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastSent": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "name": {
+            "type": "string"
+          },
+          "room": {
+            "type": "string",
+            "description": "Only for Matrix, for example !abc:example.com."
+          },
+          "secret": {
+            "type": "string",
+            "description": "The key for the signature of a webhook (optional, at least 24 characters), or the\naccess token for Matrix. It is never returned. When a destination is changed,\nempty keeps the old one, but only while the address stays the same."
+          },
+          "type": {
+            "$ref": "#/components/schemas/api.v1.AlertDestinationType"
+          },
+          "url": {
+            "type": "string",
+            "description": "The address of the webhook, or of the Matrix homeserver."
+          }
+        }
+      },
+      "api.v1.AlertDestinationType": {
+        "type": "string",
+        "enum": [
+          "ALERT_DESTINATION_TYPE_UNSPECIFIED",
+          "ALERT_DESTINATION_TYPE_WEBHOOK",
+          "ALERT_DESTINATION_TYPE_MATRIX"
+        ]
+      },
+      "api.v1.AlertKind": {
+        "type": "string",
+        "enum": [
+          "ALERT_KIND_UNSPECIFIED",
+          "ALERT_KIND_REQUEST_WAITING",
+          "ALERT_KIND_AGENT_SILENT",
+          "ALERT_KIND_DENIED_JUMP",
+          "ALERT_KIND_RESTRICTIVE_OFF",
+          "ALERT_KIND_RULE_ENDING"
+        ]
+      },
+      "api.v1.App": {
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastUsed": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "name": {
+            "type": "string",
+            "description": "As the application calls itself. Nobody has checked it."
+          },
+          "scopes": {
+            "type": "array",
+            "description": "\"read\", \"decide\" and \"write\".",
+            "items": {
+              "type": "string"
+            }
+          },
+          "user": {
+            "type": "string"
+          }
+        }
+      },
       "api.v1.ApprovalRequest": {
         "type": "object",
         "properties": {
@@ -1664,6 +2134,13 @@
       "api.v1.ClusterHealth": {
         "type": "object",
         "properties": {
+          "agentList": {
+            "type": "array",
+            "description": "At most 100, silent ones first.",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.AgentHealth"
+            }
+          },
           "agents": {
             "type": "integer",
             "format": "int64"
@@ -1702,6 +2179,9 @@
             "description": "What the rules of now say. Unspecified: no rule matches."
           },
           "currentRuleId": {
+            "type": "string"
+          },
+          "currentRuleName": {
             "type": "string"
           },
           "direction": {
@@ -1758,6 +2238,9 @@
           }
         }
       },
+      "api.v1.DeleteAlertDestinationResponse": {
+        "type": "object"
+      },
       "api.v1.DeleteClusterResponse": {
         "type": "object"
       },
@@ -1771,6 +2254,9 @@
           "DIRECTION_EGRESS",
           "DIRECTION_INGRESS"
         ]
+      },
+      "api.v1.DisconnectAppResponse": {
+        "type": "object"
       },
       "api.v1.ExemptionSetting": {
         "type": "object",
@@ -1802,6 +2288,27 @@
           }
         }
       },
+      "api.v1.GetAlertsResponse": {
+        "type": "object",
+        "properties": {
+          "alerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.Alert"
+            }
+          },
+          "destinations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.AlertDestination"
+            }
+          },
+          "repeatAfter": {
+            "type": "string",
+            "description": "The same alert about the same thing is sent again only after this time, and only\nif it happened again."
+          }
+        }
+      },
       "api.v1.GetOverviewResponse": {
         "type": "object",
         "properties": {
@@ -1822,6 +2329,10 @@
           "pendingRequests": {
             "type": "integer",
             "format": "int64"
+          },
+          "step": {
+            "type": "string",
+            "description": "The length of one entry of hours: one hour, or five minutes if the question is\nabout the last hour."
           },
           "topTalkers": {
             "type": "array",
@@ -1913,6 +2424,21 @@
             "items": {
               "$ref": "#/components/schemas/api.v1.Agent"
             }
+          }
+        }
+      },
+      "api.v1.ListAppsResponse": {
+        "type": "object",
+        "properties": {
+          "apps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/api.v1.App"
+            }
+          },
+          "mcpUrl": {
+            "type": "string",
+            "description": "Where MCP clients connect. Empty: MCP is off."
           }
         }
       },
@@ -2405,6 +2931,12 @@
           }
         }
       },
+      "api.v1.SetAlertRepeatResponse": {
+        "type": "object"
+      },
+      "api.v1.SetAlertResponse": {
+        "type": "object"
+      },
       "api.v1.SetExemptionResponse": {
         "type": "object"
       },
@@ -2456,8 +2988,25 @@
           "namespace": {
             "type": "string"
           },
+          "stopped": {
+            "type": "string",
+            "format": "uint64",
+            "description": "How many of them were held or denied."
+          },
           "workload": {
             "$ref": "#/components/schemas/api.v1.Workload"
+          }
+        }
+      },
+      "api.v1.TestAlertDestinationResponse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Why it did not arrive."
+          },
+          "ok": {
+            "type": "boolean"
           }
         }
       },
@@ -2607,6 +3156,10 @@
     {
       "name": "AccessService",
       "description": "AccessService shows and changes who may do what."
+    },
+    {
+      "name": "AlertService",
+      "description": "AlertService tells people when something needs them. Only an administrator of\neverything can use it. An alert never changes the request or rule that it is about."
     },
     {
       "name": "StatsService",

@@ -124,7 +124,7 @@ func (o *OIDC) verify(ctx context.Context, raw string) (*oidc.IDToken, *access.P
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: %w", errNoGrants, err)
 	}
-	return t, &access.Principal{Name: name, Grants: gs}, nil
+	return t, &access.Principal{Name: name, Grants: gs, Groups: groups}, nil
 }
 
 // Authenticate implements Authenticator.

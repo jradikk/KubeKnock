@@ -47,6 +47,21 @@ func (g Grant) covers(cluster, namespace string) bool {
 type Principal struct {
 	Name   string
 	Grants []Grant
+	// Groups are those that the identity provider named at the login.
+	Groups []string
+	// App is the application that acts for the person, if it is not the person.
+	App string
+}
+
+// AtMost returns the same principal with no role above a limit.
+func (p *Principal) AtMost(r Role) *Principal {
+	out := *p
+	out.Grants = make([]Grant, len(p.Grants))
+	for i, g := range p.Grants {
+		g.Role = min(g.Role, r)
+		out.Grants[i] = g
+	}
+	return &out
 }
 
 // Can reports whether the principal has a role for one place. An empty cluster or

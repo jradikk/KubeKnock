@@ -306,7 +306,11 @@ func (s *Store) History(ctx context.Context, id string) ([]Revision, error) {
 
 // Modes returns the mode settings of a cluster, or all of them for "".
 func (s *Store) Modes(ctx context.Context, cluster string) ([]*apiv1.ModeSetting, error) {
-	rows, err := s.db.Query(ctx, "SELECT cluster, namespace, workload_kind, workload_name, mode FROM modes WHERE $1 = '' OR cluster IN ('', $1) ORDER BY 1, 2, 3, 4", cluster)
+	return modes(ctx, s.db, cluster)
+}
+
+func modes(ctx context.Context, q querier, cluster string) ([]*apiv1.ModeSetting, error) {
+	rows, err := q.Query(ctx, "SELECT cluster, namespace, workload_kind, workload_name, mode FROM modes WHERE $1 = '' OR cluster IN ('', $1) ORDER BY 1, 2, 3, 4", cluster)
 	if err != nil {
 		return nil, err
 	}
@@ -330,7 +334,10 @@ func (s *Store) SetMode(ctx context.Context, by Actor, m *apiv1.ModeSetting) err
 func setMode(ctx context.Context, tx pgx.Tx, by Actor, m *apiv1.ModeSetting) error {
 	w := m.GetWorkload()
 	target := m.Cluster + "/" + m.Namespace + "/" + w.GetKind() + "/" + w.GetName()
-	var err error
+	before, err := modes(ctx, tx, m.Cluster)
+	if err != nil {
+		return err
+	}
 	if m.Mode == apiv1.Mode_MODE_UNSPECIFIED {
 		_, err = tx.Exec(ctx, "DELETE FROM modes WHERE cluster = $1 AND namespace = $2 AND workload_kind = $3 AND workload_name = $4", m.Cluster, m.Namespace, w.GetKind(), w.GetName())
 	} else {
@@ -341,6 +348,9 @@ func setMode(ctx context.Context, tx pgx.Tx, by Actor, m *apiv1.ModeSetting) err
 			m.Cluster, m.Namespace, w.GetKind(), w.GetName(), int16(m.Mode))
 	}
 	if err != nil {
+		return err
+	}
+	if err := modeChanged(ctx, tx, by, before, m); err != nil {
 		return err
 	}
 	return audit(ctx, tx, by, "mode.set", target, map[string]string{"mode": m.Mode.String(), "reason": by.Reason})

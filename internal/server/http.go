@@ -62,11 +62,19 @@ func (b *BootstrapAdmin) Authenticate(_ context.Context, token string) (*access.
 	return &access.Principal{Name: BootstrapName, Grants: []access.Grant{{Role: access.Admin}}}, nil
 }
 
+// mark tells whether something was made with this token, without the token.
+func (b *BootstrapAdmin) mark() []byte {
+	if b == nil {
+		return nil
+	}
+	return hashToken("bootstrap " + string(b.hash[:]))
+}
+
 // NewHandler serves the public API. Every path below /api/ needs a login, except
 // the OpenAPI document. ready reports whether the server can work.
 func NewHandler(ctx context.Context, a *API, auth Authenticator, ready func(context.Context) error, more ...func(*http.ServeMux)) (http.Handler, error) {
 	gw := runtime.NewServeMux()
-	if err := errors.Join(apiv1.RegisterRuleServiceHandlerServer(ctx, gw, a), apiv1.RegisterClusterServiceHandlerServer(ctx, gw, a), apiv1.RegisterAuditServiceHandlerServer(ctx, gw, a), apiv1.RegisterApprovalServiceHandlerServer(ctx, gw, a), apiv1.RegisterAccessServiceHandlerServer(ctx, gw, a), apiv1.RegisterStatsServiceHandlerServer(ctx, gw, a)); err != nil {
+	if err := errors.Join(apiv1.RegisterRuleServiceHandlerServer(ctx, gw, a), apiv1.RegisterClusterServiceHandlerServer(ctx, gw, a), apiv1.RegisterAuditServiceHandlerServer(ctx, gw, a), apiv1.RegisterApprovalServiceHandlerServer(ctx, gw, a), apiv1.RegisterAccessServiceHandlerServer(ctx, gw, a), apiv1.RegisterStatsServiceHandlerServer(ctx, gw, a), apiv1.RegisterAlertServiceHandlerServer(ctx, gw, a)); err != nil {
 		return nil, err
 	}
 	m := http.NewServeMux()

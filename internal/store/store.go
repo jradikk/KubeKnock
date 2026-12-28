@@ -48,7 +48,11 @@ type Change struct {
 }
 
 // Actor is who caused a change, for the audit log.
-type Actor struct{ Name, Source, Reason string }
+type Actor struct {
+	Name, Source, Reason string
+	// App is the application that acted for the person, if there was one.
+	App string
+}
 
 // Store is safe for concurrent use.
 type Store struct{ db *pgxpool.Pool }
@@ -169,6 +173,16 @@ func audit(ctx context.Context, tx pgx.Tx, by Actor, action, target string, deta
 	b, err := json.Marshal(detail)
 	if err != nil {
 		return err
+	}
+	if by.App != "" {
+		m := map[string]any{}
+		if err := json.Unmarshal(b, &m); err != nil {
+			return err
+		}
+		m["app"] = by.App
+		if b, err = json.Marshal(m); err != nil {
+			return err
+		}
 	}
 	_, err = tx.Exec(ctx, "INSERT INTO audit_log (actor, action, target, detail) VALUES ($1, $2, $3, $4)", by.Name, action, target, b)
 	return err

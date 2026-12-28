@@ -68,6 +68,8 @@ func TestStore(t *testing.T) {
 	t.Run("requests", func(t *testing.T) { testRequests(t, s, stores[1]) })
 	t.Run("rule and request together", func(t *testing.T) { testRuleAndRequestTogether(t, s, stores[1]) })
 	t.Run("connections", func(t *testing.T) { testConnections(t, s, stores[1]) })
+	t.Run("alerts", func(t *testing.T) { testAlerts(t, s, stores[1]) })
+	t.Run("apps", func(t *testing.T) { testApps(t, s, stores[1]) })
 	t.Run("newer schema", func(t *testing.T) {
 		if _, err := s.db.Exec(ctx, "INSERT INTO schema_version VALUES (998, 1)"); err != nil {
 			t.Fatal(err)
