@@ -19,7 +19,15 @@ PROFILES="flannel ambient cilium multinode multi airgap"
 on_github() { [ "${GITHUB_ACTIONS:-}" = true ] && [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; }
 
 log()  { printf '%s [%s] %s\n' "$(date +%H:%M:%S)" "$(basename "$0" .sh)" "$*" >&2; }
-die()  { log "ERROR: $*"; exit 1; }
+# show prints its input as an error. On GitHub it also becomes a note on the page of the
+# run, which can be read without a login and without searching the log.
+show() {
+  local t; t="$(cat)"; printf '%s\n' "$t" >&2; on_github || return 0
+  [ ${#t} -le 3000 ] || t="${t: -3000}"
+  t="${t//'%'/%25}"; t="${t//$'\r'/}"; printf '::error title=%s::%s\n' "$(basename "$0")" "${t//$'\n'/%0A}" >&2
+}
+die()  { log "ERROR: $*"; ! on_github || show <<<"$*" 2>&1 | grep '^::' >&2; exit 1; }
+if on_github; then set -E; trap 'show <<<"$0, line $LINENO: exit code $?: $BASH_COMMAND"' ERR; fi
 
 # has is "grep -q" for the end of a pipe. grep -q ends at the first match, and if the
 # program before it still writes then, pipefail turns the match into a failure.

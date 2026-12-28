@@ -4,7 +4,7 @@ source "$(dirname "$0")/lib.sh"
 bad=0
 ok()   { printf '  ok    %s\n' "$*"; }
 warn() { printf '  WARN  %s\n' "$*"; }
-fail() { printf '  FAIL  %s\n' "$*"; bad=1; }
+fail() { show <<<"  FAIL  $*"; bad=1; }
 echo "KubeKnock host check"
 sudo -n true 2>/dev/null && ok "root through sudo" || fail "passwordless sudo is needed"
 ok "kernel $(uname -r) $(uname -m)"
@@ -30,4 +30,4 @@ else
   command -v docker >/dev/null && sudo docker ps -aq --filter label=app=k3d 2>/dev/null | has . && found="$found k3d-containers"
   [ -z "$found" ] && ok "no other Kubernetes cluster" || fail "Kubernetes that these scripts did not create:$found"
 fi
-[ $bad = 0 ] && echo "host check passed" || { echo "host check FAILED"; exit 1; }
+[ $bad = 0 ] && echo "host check passed" || die "host check FAILED"
