@@ -78,7 +78,9 @@ cilium_install() {
 istio_install() {
   "$ROOT/hack/netguard.sh" start
   istioctl --kubeconfig "$KC" install -y -f "$ROOT/hack/istio-ambient.yaml" >"$STATE/$PROFILE/istio.log" 2>&1 &
-  local pid=$!; sleep 60; "$ROOT/hack/netguard.sh" cancel
+  local pid=$!
+  for _ in $(seq 60); do kill -0 $pid 2>/dev/null || break; sleep 1; done # the guard fires after 120 s
+  "$ROOT/hack/netguard.sh" cancel
   wait $pid || { cat "$STATE/$PROFILE/istio.log"; die "istio install failed"; }
 }
 
