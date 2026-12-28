@@ -87,3 +87,7 @@ KubeKnock works next to your CNI and does not replace it. It is tested with Flan
 - [Admission policies](docs/admission.md): refuse pods that cannot be protected
 - [Integration](docs/integration.md): API, webhooks, alerts, MCP and event logs
 - [Contributing](CONTRIBUTING.md): build and test
+
+## License
+
+[Apache License 2.0](LICENSE)
