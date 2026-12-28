@@ -401,7 +401,9 @@ Registering a cluster is an explicit admin action with a name, issuer and public
 - **Rule history:** every change creates an immutable revision with author, before, after and reason. Rollback creates a new revision.
 - **High availability:** replicas are stateless. A decision made on one replica reaches agents on another through PostgreSQL `LISTEN/NOTIFY`, with polling as a fallback.
 - **Statistics:** connections per hour, workload, peer, port and result, kept for 30 days. At most 1,000 peers per workload and hour are counted one by one.
-- **Notifications:** webhooks for new and resolved requests, signed as the Standard Webhooks specification describes and repeated for up to three days. Slack and Matrix adapters come later.
+- **Notifications:** webhooks for new and resolved requests, signed as the Standard Webhooks specification describes and repeated for up to three days. They are for programs, and are set in the chart.
+- **Alerts:** for people, set up in the UI. See section 10a.
+- **MCP:** AI applications can act for a person. See section 10b.
 
 ### Access control
 
@@ -439,9 +441,45 @@ UI screens for v1:
 4. **Workloads:** mode, agent type, coverage, `waiting for approval`, and `unenforceable` reasons.
 5. **Overview:** allowed, denied, held, top talkers, agent health.
 6. **Rule suggestions:** draft rules built from permissive-mode traffic, reviewed before saving.
-7. **Settings:** clusters, access, built-in rules and the audit log.
+7. **Settings:** clusters, access, alerts, built-in rules, connected applications and the audit log.
+
+The look follows the design of December 2026. Decisions 72 to 74 list where the UI differs from it.
 
 Before switching a namespace to restrictive, the UI shows what would have been blocked in the last 7 days, judged by the rules of now.
+
+## 10a. Alerts
+
+A global administrator chooses which alerts are sent, and where. An alert only tells people something. It never decides, ends or delays a request.
+
+| Alert | Sent when |
+|---|---|
+| A request waits | it is older than a limit |
+| An agent is silent | it has not reported for longer than a limit |
+| Denied connections jump | one workload has at least a set number of them in one hour |
+| Restrictive mode is switched off | at once, with the name of the person |
+| A rule ends soon | it ends within a limit |
+
+There are two kinds of destination:
+
+- **Webhook:** a POST with JSON, signed as the Standard Webhooks specification describes if a key is set.
+- **Matrix:** a message in a room, sent with the access token of an account.
+
+The same alert about the same thing comes again only after a time that can be set, and only if it happened again. Messages that do not arrive are repeated for up to three days. Keys and tokens are encrypted in the database and never shown. They are asked for again when the address changes.
+
+## 10b. MCP
+
+The server is an MCP server at `/mcp`, if `mcp.enabled` is set. It is off by default. People connect an application with OAuth 2.1: they log in at KubeKnock as usual, see what the application asks for, and choose how much of it they allow.
+
+| The person allows | The application gets at most |
+|---|---|
+| Look | Viewer |
+| Look and decide | Approver |
+| Look, decide and change rules | Editor |
+
+- An application never has more rights than its person has at that moment, and never those of an administrator. It cannot change modes, clusters, access, alerts or exemptions.
+- Its tools go through the same checks and the same audit log as the API. The log names the person and the application.
+- Its tokens work only at `/mcp`, not at the API. Access tokens last for one hour, and a connection for 7 days by default. A person can disconnect an application at any time, which works at once.
+- PKCE is required, and answers go only to HTTPS or to the person's own machine.
 
 ## 11. Logging
 
@@ -536,6 +574,8 @@ metrics:
 | Compromised server | Can change rules everywhere. Protect with OIDC, audit export and optional two-person approval (later) |
 | Forged DNS answers | Only configured resolvers are trusted |
 | Pod IP reused by another pod | Removals are pushed at once. Peer identity is re-resolved for each new connection |
+| Application connected through MCP that is tricked, for example by a host name that it reads | It has only what its person allowed, never administration. Every change is audited with its name. People who let it decide or change rules accept that risk |
+| Stolen database | Tokens are stored only as hashes. Keys of alert destinations are encrypted with a key that is not in the database |
 | Approval flooding | Merging, grouping above 500 requests per workload, per-pod limits, and muted notifications |
 | Data tunnelled through allowed DNS | Not prevented. Documented |
 

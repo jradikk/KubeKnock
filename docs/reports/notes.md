@@ -56,6 +56,7 @@ No test was deleted, skipped, loosened or retried to make it pass. These were wr
 | Requests over a restart of the server | It gave an agent 15 s to report a connection that was tried while the server was away. An agent waits up to 15 s before it connects again, so the report could be later | It waits up to 40 s. What it checks is the same |
 | Images for the air gap | The local registry forgets the names of its images when it stops, so every run asked Docker Hub again, and failed when that did not answer | The images are kept on disk. Only the first run needs the internet |
 | Images of the test servers | They were downloaded in the middle of the tests, so an outage of the internet looked like a failure | They are downloaded while the cluster is made |
+| Start of the cluster | kube-proxy makes its `mangle` tables some seconds after its start. A test run that began sooner than that took them for a change of the host | The script waits until kube-proxy has made them. The check is the same |
 
 One run failed and no test was wrong: the daily upgrade of Ubuntu restarted `systemd-networkd` in the middle of a run on Cilium. That removed the IPv6 address of the test cluster from the network card. All 307 tests passed, but the check for changes of the host failed, and it was left as it is. The verification started again from zero.
 

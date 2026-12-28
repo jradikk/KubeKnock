@@ -2873,7 +2873,7 @@
           },
           "source": {
             "type": "string",
-            "description": "ui, api, import or approval."
+            "description": "ui, api, mcp, import or approval."
           },
           "updatedAt": {
             "type": "string",

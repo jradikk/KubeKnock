@@ -726,7 +726,7 @@ type Rule struct {
 	Reason    string                 `protobuf:"bytes,10,opt,name=reason,proto3" json:"reason,omitempty"`
 	// The fields below are set by the server.
 	Author string `protobuf:"bytes,11,opt,name=author,proto3" json:"author,omitempty"`
-	// ui, api, import or approval.
+	// ui, api, mcp, import or approval.
 	Source    string                 `protobuf:"bytes,12,opt,name=source,proto3" json:"source,omitempty"`
 	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	UpdatedAt *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`

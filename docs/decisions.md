@@ -146,3 +146,38 @@ Choices made while building KubeKnock that the specification left open, and smal
 **70. A request to the API takes at most 15 seconds, then it is answered with an error.** The server has few connections to the database, and requests that wait for one of them had no limit. When the roles of a user cannot be read, the answer is 503 and not 401, because the interface logs a user out after a 401.
 
 **71. The whole verification takes at most 30 minutes.** The user decided this on 2026-12-28. The brief asked for three rounds of the complete suite on every profile, which took most of a day. Now there is one round, and `test/e2e/parts.txt` splits the tests over the profiles, so that each runs on at least one of them. The performance is measured with `make perf` and not in every verification. `make verify FULL=1` still runs all tests on every profile. The price is that rare faults, and faults of one profile only, can be missed.
+
+**72. The UI was remade to a new design** that the user supplied on 2026-12-28. It follows the design closely. These parts differ, because the product works differently or can do more:
+   - A scope, a peer and labels of a rule are typed as text, with a list for the kind of peer. The design had no form for all kinds.
+   - Approvals keep the filters, the order and the lists of closed requests. Rare fields are under *More options* and *More filters*.
+   - Every chart can be shown as a table.
+   - The built-in rules are the real ones: *Cluster DNS*, *Health checks* and *Inside a pod*. The design had one for the Kubernetes API, which does not exist.
+   - Settings has a part *Connected apps*, and there is a page where an application asks for access.
+
+**73. Changes that block something ask first; changes that open something apply at once.** The UI shows what restrictive mode would have blocked before it switches. When a wider place is switched, narrower places with their own setting keep it, unless the person chooses *Change them too*. In the suggestions, nothing is selected at first.
+
+**74. The bootstrap administrator logs in as `admin` with the token as the password.** The design has a form with both. The name is fixed.
+
+**75. Alerts are separate from the webhooks of the chart.** The webhooks tell programs about every request, and are part of the installation. Alerts tell people about few things, and change often, so they are set in the UI and stored in the database. Only a global administrator can see or change them, because an address can hold a secret and a message can name every namespace.
+
+**76. How alerts are counted.**
+   - The same alert about the same thing is sent again after the repeat time, and only if it happened again. A request that still waits is not sent twice.
+   - A silent agent is one alert for each outage. Agents that have been silent for over 7 days are taken for removed. After the server itself was away, agents first get time to report.
+   - Denied connections are counted for each hour of the clock, because that is how statistics are stored.
+   - A rule that was made for a shorter time than the limit does not warn. Every approval for one hour would do so otherwise.
+   - Alerts of the same kind are put together in one message, with at most 20 lines.
+   - The first destination is given to all alerts that have none.
+
+**77. Limits of destinations.** Redirects are not followed, because the message would carry the token to another place. Plain HTTP is allowed, since many destinations are in the same cluster. Certificates must come from a known authority. Messages to Matrix are not encrypted, so use a room without encryption. The room is given by its ID, as an alias can be moved to another room.
+
+**78. The keys of destinations are encrypted with a key of the server**, in a Secret that the chart makes. A copy of the database alone does not contain them. Without that Secret, they have to be entered again.
+
+**79. KubeKnock is its own OAuth server for MCP.** MCP needs dynamic clients, which most identity providers do not offer, and tokens that are valid only for this server. The person still logs in at the identity provider. Tokens are random texts, stored as hashes, so that disconnecting works at once.
+
+**80. An application is at most an Editor, and lasts 7 days.** Groups come from the identity provider at the login. A change there reaches an application only when it is connected again, so the time is limited; `mcp.loginLifetime` changes it. Grants in KubeKnock are checked at every call.
+
+**81. An application introduces itself with an address or by registering.** With `mcp.clientDocuments`, the server reads the description at that address, but never from private addresses. Without internet, turn it off. The server does not use a proxy for this. Registering stores nothing, so nobody can fill the database with it. Answers go only to HTTPS or loopback addresses, not to schemes of an app such as `cursor://`. Applications that run in a web page of another origin are not supported.
+
+**82. The first version of the API path for the repeat time could not be reached.** Another path matched first. The unit test had called the function and not the address. It is `/api/v1/alert-repeat` now, and the tests use HTTP.
+
+**83. Names in the audit log and in messages are readable**, such as `shop/db:5432`, and not the internal form.

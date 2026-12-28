@@ -98,7 +98,7 @@ message Rule {
   string reason = 10;
   // The fields below are set by the server.
   string author = 11;
-  // ui, api, import or approval.
+  // ui, api, mcp, import or approval.
   string source = 12;
   google.protobuf.Timestamp created_at = 13;
   google.protobuf.Timestamp updated_at = 14;

@@ -1,12 +1,13 @@
 # Integrating another platform
 
-KubeKnock has its own UI, but everything the UI does goes through the public API. Another platform can therefore show approvals, rules and connections on its own screens. There are four interfaces:
+KubeKnock has its own UI, but everything the UI does goes through the public API. Another platform can therefore show approvals, rules and connections on its own screens. There are five interfaces:
 
 | Interface | Use it to |
 |---|---|
 | HTTP/JSON API, described in [api/openapi.json](../api/openapi.json) | read and change everything |
 | OIDC | act as the person who is logged in |
 | Webhooks | hear about new and resolved requests at once |
+| MCP | let an AI application act for a person |
 | OCSF events on the agents' standard output | feed connections to a log system |
 
 [examples/integration](../examples/integration/main.go) is a complete small client. It uses only the Go standard library, and the end-to-end tests run it against a real server.
@@ -67,7 +68,48 @@ Every message has a `type`, `request.created` or `request.resolved`, and the req
 - The same event can come twice, with the same `webhook-id`.
 - Do not take a decision from a webhook alone. Ask the API for the current state first.
 
-## 4. Collect events
+### Alerts for people
+
+Alerts are something else: an administrator sets them up in the UI under *Settings*, and they go to a webhook or a Matrix room. A webhook gets a POST with a `type`, a `text` for people, and `data` for programs:
+
+| `type` | Meaning |
+|---|---|
+| `alert.request_waiting` | Requests wait for longer than the limit |
+| `alert.agent_silent` | An agent stopped reporting |
+| `alert.denied_jump` | A workload has many denied connections |
+| `alert.restrictive_off` | Restrictive mode was switched off |
+| `alert.rule_ending` | A rule ends soon |
+
+`data` holds `title`, `lines`, `link`, and `items` with the workloads, agents or rules. `more` counts the items beyond the first 20. If the destination has a key, the signature is the same as above.
+
+For Matrix, create an account for KubeKnock, invite it to a room without encryption, and accept the invitation. The destination needs the address of the homeserver, the ID of the room (`!…`) and an access token of the account.
+
+## 4. Connect an AI application with MCP
+
+In the values of the server chart:
+
+```yaml
+url: https://kubeknock.example.com   # where people open the UI
+mcp:
+  enabled: true
+```
+
+Then add `https://kubeknock.example.com/mcp` to the application as a remote MCP server (Streamable HTTP). For Claude Code:
+
+```console
+claude mcp add --transport http kubeknock https://kubeknock.example.com/mcp
+```
+
+The application opens a browser. There, the person logs in and chooses what to allow: to look, to decide requests, or also to change rules. The application never gets more than this person may do, and never the rights of an administrator.
+
+- *Settings* → *Connected apps* lists the applications, and disconnects them at once.
+- The audit log names the person and the application.
+- After 7 days, the person has to connect it again. `mcp.loginLifetime` changes that.
+- The application must trust the certificate of KubeKnock.
+- If the server has no internet, set `mcp.clientDocuments: false`.
+- Host names and program names in the answers come from outside. Somebody could write instructions for the AI into them. Allow an application to decide or to change rules only if you accept that.
+
+## 5. Collect events
 
 Agents write one OCSF 1.10.0 *Network Activity* object per line to standard output, so the log collector of the cluster has them already. Take the lines with `"class_uid": 4001`. All other lines are messages of the agent.
 

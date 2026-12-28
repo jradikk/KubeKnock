@@ -101,6 +101,9 @@ cluster_up() {
   [ "$PROFILE" = cilium ] && cilium_install
   wait_for 300 "a Ready node" sh -c "$K get nodes --no-headers | grep -qw Ready"
   wait_for 300 "CoreDNS" $K -n kube-system rollout status deploy/coredns --timeout=5s
+  # kube-proxy makes its last tables some seconds after its start. The check for changes of
+  # the host must not take them for ours.
+  [ "$PROFILE" = cilium ] || for f in ip ip6; do wait_for 60 "the tables of kube-proxy" sudo nft list chain $f mangle KUBE-PROXY-CANARY; done
   [ "$PROFILE" = ambient ] && istio_install
   [ "$PROFILE" != airgap ] || gap_check
   log "cluster $PROFILE is ready: $KC"

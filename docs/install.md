@@ -84,7 +84,7 @@ sleep 10   # the agents connect to the server
 bin/kubeknock agents -cluster "$CLUSTER"
 ```
 
-The last command lists one agent for every node. Now open `https://<address of a node>:30080` and log in with the token from step 5. *Connections* shows what your workloads do.
+The last command lists one agent for every node. Now open `https://<address of a node>:30080` and log in as `admin`, with the token from step 5 as the password. *Connections* shows what your workloads do.
 
 ## 7. Block the first connection
 
@@ -156,5 +156,7 @@ The agents take their rules out of every pod, and their files off every node. Un
 ## More
 
 - [Integrating another platform](integration.md)
-- Login through an identity provider, webhooks, two servers, your own certificate authority: comments in [charts/server/values.yaml](../charts/server/values.yaml)
+- Alerts to a webhook or a Matrix room: in the UI, *Settings* → *Alerts*. [Details](integration.md#alerts-for-people)
+- AI applications: [connect them with MCP](integration.md#4-connect-an-ai-application-with-mcp)
+- Login through an identity provider, webhooks for programs, two servers, your own certificate authority: comments in [charts/server/values.yaml](../charts/server/values.yaml)
 - Agents inside the pods instead of on the nodes: `agentMode` in [charts/agent/values.yaml](../charts/agent/values.yaml)

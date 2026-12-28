@@ -9,6 +9,8 @@ KubeKnock has nothing to do with port knocking, despite its name.
 - Rules name workloads, namespaces, Services, host names, addresses or programs.
 - Agents decide from memory, and keep doing so while the server is away.
 - One server manages many clusters. The UI uses only the public API.
+- Alerts go to a webhook or a Matrix room when a request waits too long, an agent is silent, or restrictive mode is switched off.
+- AI applications can connect through MCP. They act for a person, with the rights that this person gives them.
 - Events follow the OCSF schema, so any log system can read them.
 
 ## Try it
@@ -33,7 +35,7 @@ An agent on every node puts nftables rules into the network namespace of each po
 |---|---|
 | [docs/install.md](docs/install.md) | Installation, step by step |
 | [docs/admission.md](docs/admission.md) | Cluster policies that belong to it |
-| [docs/integration.md](docs/integration.md) | API, login, webhooks and events for other platforms |
+| [docs/integration.md](docs/integration.md) | API, login, webhooks, alerts, MCP and events for other platforms |
 | [SPEC.md](SPEC.md) | Specification, with the threat model |
 | [docs/decisions.md](docs/decisions.md) | Decisions, and where the first specification was wrong |
 | [docs/reports](docs/reports) | Test reports, with what was not tested |
