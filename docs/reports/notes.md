@@ -2,6 +2,16 @@
 
 What the tables cannot say: the faults found on the way, the tests that were wrong, and what is not tested. The results are in `M1.md` to `M6.md`, [acceptance.md](acceptance.md) and [performance.md](performance.md).
 
+## How much was run
+
+The whole verification may take 30 minutes at most. This was decided on 2026-12-28, see decision 71. So the tests ran once and not three times, and they are split over the profiles: `test/e2e/parts.txt` lists which profile runs what. Every test ran on at least one real cluster.
+
+What this can miss: a fault that shows only now and then, and a fault that shows only on a profile that did not run that test. Three of the faults below were of the first kind.
+
+There is older evidence against the second kind. On 2026-12-27, the complete suite ran once on every profile, at commit `a07b252` and with kernel 7.0.0-28. All tests passed on `flannel`, `ambient`, `cilium`, `multinode` and `multi`. On `airgap`, 282 passed and 2 failed, because of the fault that decision 70 describes. It was fixed, and all tests of the server then passed on `airgap`. The performance was measured on the same day and not again.
+
+`make verify FULL=1` still runs everything on every profile. It takes hours.
+
 ## Faults of the product that the tests on k3s found
 
 All are fixed. The commit of each is in the git log.
@@ -10,9 +20,9 @@ All are fixed. The commit of each is in the git log.
 |---|---|
 | **The agent could load its rules in the network of the node.** See decision 66 | First run on three nodes |
 | A server that was replaced let new connections hang for a moment. See decision 65 | First run on three nodes |
-| After a very quick restart of the database, the first requests to the server failed with "internal error". See decision 68 | Third try of the gate, on Cilium |
-| After a restart of the database, the server could hang for up to two minutes. See decision 69 | Fourth try of the gate, on three nodes |
-| While the database was away, a request could wait for as long as others were in the queue before it, and a user of single sign-on was logged out. See decision 70 | Fifth try of the gate, without internet, and reading the code after it |
+| After a very quick restart of the database, the first requests to the server failed with "internal error". See decision 68 | Third try of the verification, on Cilium |
+| After a restart of the database, the server could hang for up to two minutes. See decision 69 | Fourth try of the verification, on three nodes |
+| While the database was away, a request could wait for as long as others were in the queue before it, and a user of single sign-on was logged out. See decision 70 | Fifth try of the verification, without internet, and reading the code after it |
 | `detach --all` failed as documented, and ended with an error when it worked. See decision 67 | Following the install guide |
 | A node that was detached stayed so after an uninstall and a new installation. See decision 67 | Reading the code for the fault above |
 | The agent used over 250 MB with 100 pods and 5,000 rules, because every pod had its own copy of the rules | Performance test |
@@ -37,12 +47,15 @@ No test was deleted, skipped, loosened or retried to make it pass. These were wr
 | Break-glass command | It passed the path of the settings and ignored errors, which hid the faults above | It runs the command of the guide, which must succeed |
 | Air gap | The filter also blocked pods with the network of the node from the Services of the cluster | It lets the addresses of the cluster pass, and proves that these pods cannot reach the internet either |
 | Performance with three nodes | It put 100 pods on each of three nodes, which all share the memory of this VM. Kubernetes stopped answering | 100 pods on the node that is measured |
-| Killing and freezing the agent | The script listed the processes and then looked at each. When a pod that was being deleted ended in between, the script failed, and with it the first try of the gate on `multinode` | A process that has ended is passed over. The script now fails if one that still runs cannot be reached, or if it finds none |
+| Killing and freezing the agent | The script listed the processes and then looked at each. When a pod that was being deleted ended in between, the script failed, and with it the first try of the verification on `multinode` | A process that has ended is passed over. The script now fails if one that still runs cannot be reached, or if it finds none |
 | Requests to the server | The tests connect from the node itself. When Kubernetes rejects such a connection because the server is not ready, Linux remembers it for two minutes and refuses the next one from the same source port, although the server is ready again. A recording of 12 outages showed it: 2,504 of 2,510 refused connections had such a port, and none of them reached the server | Every request has a source port that was not used before. A request that fails is still a failure |
 | Searches at the end of a pipe in the scripts | `grep -q` stops at the first match. If the program before it still writes then, the shell takes the match for a failure. In 2 of 1,500 tries, a pod that was there was "not found" | A helper reads everything first. In 1,500 tries it was never wrong |
+| First list of the agents | It read the state of an agent once, at times before the agent had sent its first report | It waits up to 20 s for the first report of every agent |
+| Requests over a restart of the server | It gave an agent 15 s to report a connection that was tried while the server was away. An agent waits up to 15 s before it connects again, so the report could be later | It waits up to 40 s. What it checks is the same |
+| Images for the air gap | The local registry forgets the names of its images when it stops, so every run asked Docker Hub again, and failed when that did not answer | The images are kept on disk. Only the first run needs the internet |
 | Images of the test servers | They were downloaded in the middle of the tests, so an outage of the internet looked like a failure | They are downloaded while the cluster is made |
 
-One run failed and no test was wrong: the daily upgrade of Ubuntu restarted `systemd-networkd` in the middle of a run on Cilium. That removed the IPv6 address of the test cluster from the network card. All 307 tests passed, but the check for changes of the host failed, and it was left as it is. The gate started again from zero.
+One run failed and no test was wrong: the daily upgrade of Ubuntu restarted `systemd-networkd` in the middle of a run on Cilium. That removed the IPv6 address of the test cluster from the network card. All 307 tests passed, but the check for changes of the host failed, and it was left as it is. The verification started again from zero.
 
 ## Not tested
 

@@ -19,7 +19,11 @@ for p in "${LIST[@]}"; do require_profile "$p"; done
 [ -n "${SKIP_BUILD:-}" ] || { make lint test && make images; } >"$STATE/verify-build.log" 2>&1 || { tail -n 40 "$STATE/verify-build.log" >&2; die "build or unit tests failed"; }
 versions() {
   local k; k="kubectl --kubeconfig $(kubeconfig_for "$1")"
-  echo "k3s $($k get node -o jsonpath='{.items[0].status.nodeInfo.kubeletVersion}'), containerd $($k get node -o jsonpath='{.items[0].status.nodeInfo.containerRuntimeVersion}' | sed 's#.*//##'), kernel $(uname -r)"
+  echo "k3s $($k get node -o jsonpath='{.items[0].status.nodeInfo.kubeletVersion}'), containerd $($k get node -o jsonpath='{.items[0].status.nodeInfo.containerRuntimeVersion}' | sed 's#.*//##'), kernel $(uname -r)$(case $1 in
+    ambient) echo ", Flannel of k3s, Istio $($k -n istio-system get deploy istiod -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/.*://')" ;;
+    cilium) echo ", Cilium $($k -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/@.*//; s/.*://')" ;;
+    *) echo ", Flannel of k3s" ;;
+  esac)"
 }
 for r in $(seq "$ROUNDS"); do
   for p in "${LIST[@]}"; do

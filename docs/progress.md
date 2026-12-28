@@ -1,15 +1,15 @@
 # Progress
 
-Last update: 2026-12-27
+Last update: 2026-12-28
 
 | Milestone | State |
 |---|---|
 | M0 | Done. 261 of 261 checks passed in three rounds on three profiles; see `docs/m0-report.md` |
-| M1 to M6 | Written. Every profile has passed the complete suite on a fresh cluster, some before the last fixes. The gate has not passed yet. Its tries, and tests repeated between them, found three faults of the server without its database (decisions 68 to 70), three of the tests and scripts, and an automatic upgrade of the VM. It starts again from zero each time |
+| M1 to M6 | Written. The complete suite has run on every profile, some before the last fixes. The verification of at most 30 minutes (decision 71) has not passed in one piece yet |
 
 ## Next steps
 
-1. The gate: `PERF=1 REPORT=docs/reports/gate hack/verify.sh 3`. The suite holds the tests of all milestones, so its three rounds are the gate for all of them.
+1. The verification: `REPORT=docs/reports/gate hack/verify.sh 1`, at most 30 minutes.
 2. `python3 -I hack/report.py docs/reports/gate` writes the reports. `docs/reports/notes.md` is written by hand.
 3. `make verify` from a clean clone.
 

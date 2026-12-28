@@ -28,6 +28,7 @@ push_ours() {
   done
 }
 registry_up() {
+  registry_down # one from a start that failed
   mkdir -p "$REGISTRY_DIR" "$STATE/airgap"
   PORT=$REGISTRY_PORT setsid "$CRANE" registry serve --address "0.0.0.0:$REGISTRY_PORT" --disk "$REGISTRY_DIR" >"$STATE/airgap/registry.log" 2>&1 </dev/null &
   echo $! >"$STATE/airgap/registry.pid"
