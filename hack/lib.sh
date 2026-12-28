@@ -14,6 +14,10 @@ export HELM_CACHE_HOME="$STATE/helm/cache" HELM_CONFIG_HOME="$STATE/helm/config"
 OWNER_FILE=/var/lib/kubeknock-test/owner.env
 PROFILES="flannel ambient cilium multinode multi airgap"
 
+# A machine of GitHub exists for one job only. It has Docker already, and its gateway
+# does not answer to ping. GitHub sets this variable; on any other machine it is empty.
+on_github() { [ "${GITHUB_ACTIONS:-}" = true ] && [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; }
+
 log()  { printf '%s [%s] %s\n' "$(date +%H:%M:%S)" "$(basename "$0" .sh)" "$*" >&2; }
 die()  { log "ERROR: $*"; exit 1; }
 

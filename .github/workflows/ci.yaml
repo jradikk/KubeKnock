@@ -1,0 +1,144 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+    # Tags are for release.yaml, which calls this workflow.
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+# The scripts and their pinned tools are for arm64, so that is what most jobs run on.
+jobs:
+  lint:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test-host
+      - name: Scripts, charts and test code
+        run: make lint
+      - name: Workflows, format and modules
+        run: |
+          export PATH="$PWD/.tools/go/bin:$PATH"
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          test -z "$(git ls-files -z '*.go' | xargs -0 gofmt -l | tee /dev/stderr)"
+          go mod tidy -diff
+
+  unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: PostgreSQL programs
+        run: |
+          ls /usr/lib/postgresql/*/bin/initdb 2>/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends postgresql; }
+      - run: make ui
+      - run: go vet ./cmd/... ./internal/... ./examples/...
+      - run: go test ./cmd/... ./internal/... ./examples/...
+
+  ui:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test-host
+      - name: Browser tests with sample data
+        run: hack/ui-demo.sh test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: ui-traces
+          path: ui/test-results
+          if-no-files-found: ignore
+
+  images:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the upgrade test builds the version of an older tag
+      - uses: ./.github/actions/test-host
+      - name: Build the images for arm64 and amd64
+        run: make images
+      - name: Pack what the tests on k3s need
+        run: tar -czf images.tgz .state/images/{agent,server,controller,tool}.tar .state/previous bin/tool bin/kubeknock
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: images
+          path: images.tgz
+          retention-days: 3
+          if-no-files-found: error
+
+  # The same as "make verify", with one machine for each profile.
+  k3s:
+    needs: images
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [flannel, ambient, cilium, multinode, multi, airgap]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    env:
+      PROFILE: ${{ matrix.profile }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test-host
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: images
+      - name: Unpack the images, and install what the browser tests need
+        run: |
+          tar -xzf images.tgz && rm images.tgz
+          cd ui && npm ci --ignore-scripts --no-audit --no-fund
+      - name: Create the cluster, run the tests, remove it
+        env:
+          SKIP_BUILD: 1
+          GUIDE: 1 # only the profile flannel follows the guide
+          REPORT: ${{ github.workspace }}/.state/report
+        run: hack/verify.sh 1 "$PROFILE"
+      - name: Result
+        if: always()
+        run: |
+          [ ! -s .state/report/runs.tsv ] || awk -F'\t' '{printf "**%s**: %s, %s in %s\n\n%s\n", $2, $3, $4, $5, $6}' .state/report/runs.tsv >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: k3s-${{ matrix.profile }}
+          path: |
+            .state/report
+            .state/verify-*.log
+            ui/test-results
+          include-hidden-files: true # .state is one
+          if-no-files-found: ignore

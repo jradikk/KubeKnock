@@ -6,7 +6,7 @@ This guide takes an existing cluster from nothing to the first approval, in abou
 
 - k3s 1.29 or later on Linux with kernel 5.15 or later, and administrator access. For rules that name a program, the kernel needs BTF, which every current distribution has.
 - `kubectl`, `helm`, `jq` and `openssl` on your machine, and the KubeKnock source directory as the working directory.
-- The images in a registry that your nodes can reach. KubeKnock is not published anywhere yet, so build them with `make images` and push the archives from `.state/images`, for example with `crane push .state/images/agent.tar registry.example.com/kubeknock-agent:dev`. The same goes for `server` and `controller`.
+- The images in a registry that your nodes can reach. Releases are on `ghcr.io/jradikk`, see [RELEASING.md](../.github/RELEASING.md). Until the first one, or for a version of your own, build them with `make images` and push the archives from `.state/images`, for example with `crane push .state/images/agent.tar registry.example.com/kubeknock-agent:dev`. The same goes for `server` and `controller`.
 - A PostgreSQL database, version 15 or later. This guide starts a small one for trying things out.
 
 KubeKnock changes nothing at first: it starts in **permissive** mode, which only watches.

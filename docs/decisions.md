@@ -183,3 +183,7 @@ Choices made while building KubeKnock that the specification left open, and smal
 **83. Names in the audit log and in messages are readable**, such as `shop/db:5432`, and not the internal form.
 
 **84. An arrow points from the side that connects to the side that accepts.** The port stands at the side that accepts. The suggestions write an incoming connection as `caller → workload:port`, with the workload that the rule applies to in bold. In tables where the workload has its own column, the arrow is turned instead, and the text says `from caller on port …`. The audit log and the alerts use the same words. Before, the arrow always pointed away from the workload, and the port of an incoming connection stood at the caller.
+
+**85. The pipeline on GitHub runs the same scripts as this machine**, and one machine per profile, so all profiles run at the same time. Most jobs use arm64, because the pinned tools are for arm64. The unit tests also run on amd64. On the machines of GitHub, the network guard does not ping the gateway, which never answers there, and the host is emptied first. Both happen only if GitHub's own variables say so.
+
+**86. The charts name images on `ghcr.io/jradikk`.** Before, the names had no registry, and Kubernetes would have looked for them on Docker Hub, where somebody else could publish them.

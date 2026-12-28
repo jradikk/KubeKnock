@@ -34,7 +34,7 @@ cancel)
   [ ! -e $DIR/fired ] || die "undo already fired"
   ip -4 addr show dev "$DEV" | has -F " $ADDR " || die "$DEV lost its address; leaving the undo timer armed"
   ip -4 route show default | has -F "via $GW dev $DEV" || die "the default route changed; leaving the undo timer armed"
-  ping -c 3 -i 0.3 -W 2 -q "$GW" >/dev/null || die "the gateway does not answer; leaving the undo timer armed"
+  on_github || ping -c 3 -i 0.3 -W 2 -q "$GW" >/dev/null || die "the gateway does not answer; leaving the undo timer armed"
   # An outage beyond the gateway is nothing that an undo could repair.
   curl -s -o /dev/null --retry 2 --retry-all-errors --max-time 10 https://proxy.golang.org/ ||
     log "WARNING: the VM's network is as before, but the internet does not answer"

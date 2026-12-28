@@ -7,7 +7,7 @@ cluster:
 
 image:
   # For an installation without internet access, point this at your own registry.
-  repository: kubeknock-agent
+  repository: ghcr.io/jradikk/kubeknock-agent
   tag: ""
   # Set the digest to pin the image. It takes precedence over the tag.
   digest: ""
@@ -69,7 +69,7 @@ server:
 # Reports pods and Services to the server. Runs only if there is one.
 controller:
   image:
-    repository: kubeknock-controller
+    repository: ghcr.io/jradikk/kubeknock-controller
     tag: ""
     digest: ""
   port: 9466

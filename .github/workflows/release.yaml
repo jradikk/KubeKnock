@@ -1,0 +1,227 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the tag, and that the charts name the images of this repository
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?$ ]] || { echo "::error::the tag must be vX.Y.Z or vX.Y.Z-rc.N"; exit 1; }
+          for i in server:server agent:agent agent:controller; do
+            grep -q "repository: ghcr.io/$OWNER/kubeknock-${i#*:}\$" "charts/${i%:*}/values.yaml" || { echo "::error::charts/${i%:*} does not name ghcr.io/$OWNER/kubeknock-${i#*:}"; exit 1; }
+          done
+          echo "version=${TAG#v}" >>"$GITHUB_OUTPUT"
+          [[ "$TAG" == *-rc.* ]] && echo prerelease=true >>"$GITHUB_OUTPUT" || echo prerelease=false >>"$GITHUB_OUTPUT"
+
+  test:
+    needs: validate
+    uses: ./.github/workflows/ci.yaml
+
+  build:
+    needs: [validate, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.validate.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false # nothing from another run gets into a release
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: make ui
+      - name: Programs for the images
+        run: |
+          hack/binaries.sh
+          tar -czf programs.tgz bin/linux-*
+      - name: Command line client
+        run: |
+          mkdir dist
+          for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+            CGO_ENABLED=0 GOOS=${p%/*} GOARCH=${p#*/} go build -trimpath -ldflags "-s -w -X kubeknock/internal/product.Version=$VERSION" -o "dist/kubeknock-${p%/*}-${p#*/}" ./cmd/cli
+          done
+      # GitHub offers attestations for private repositories only to some plans.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: ${{ !github.event.repository.private }}
+        with:
+          subject-path: dist/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programs
+          path: programs.tgz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-client
+          path: dist/*
+          if-no-files-found: error
+
+  images:
+    needs: [validate, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [agent, server, controller]
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/kubeknock-${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+      - run: tar -xzf programs.tgz
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # The images only copy programs, so no emulation is needed for the other architecture.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: push
+        with:
+          context: .
+          target: ${{ matrix.image }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ needs.validate.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.validate.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          sbom: true
+          provenance: mode=max
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: ${{ !github.event.repository.private }}
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - name: Record the digest
+        env:
+          NAME: ${{ matrix.image }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: echo "$IMAGE@$DIGEST" >"digest-$NAME.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.image }}
+          path: digest-*.txt
+          if-no-files-found: error
+
+  charts:
+    needs: [validate, images]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.validate.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make tools # the pinned Helm
+      - name: Package the charts
+        run: |
+          mkdir dist
+          for c in server agent; do .tools/bin/helm package "charts/$c" --version "$VERSION" --app-version "$VERSION" --destination dist; done
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: ${{ !github.event.repository.private }}
+        with:
+          subject-path: dist/*.tgz
+      - name: Publish the charts
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          USER_NAME: ${{ github.actor }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          .tools/bin/helm registry login ghcr.io -u "$USER_NAME" --password-stdin <<<"$TOKEN"
+          for c in dist/*.tgz; do .tools/bin/helm push "$c" "oci://ghcr.io/$OWNER/charts"; done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-charts
+          path: dist/*.tgz
+          if-no-files-found: error
+
+  publish:
+    needs: [validate, build, images, charts]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+      - name: Checksums and digests
+        run: |
+          sort digests/digest-*.txt >dist/IMAGE-DIGESTS.txt
+          [ "$(wc -l <dist/IMAGE-DIGESTS.txt)" = 3 ] && [ "$(find dist -name 'kubeknock-*' | wc -l)" = 6 ] # four clients, two charts
+          cd dist && sha256sum -- * >../SHA256SUMS && mv ../SHA256SUMS .
+          cat IMAGE-DIGESTS.txt SHA256SUMS
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          OWNER: ${{ github.repository_owner }}
+          PRERELEASE: ${{ needs.validate.outputs.prerelease }}
+        run: |
+          # shellcheck disable=SC2016
+          printf 'Charts: `oci://ghcr.io/%s/charts/kubeknock-server` and `kubeknock-agent`, version `%s`. They use the images listed in `IMAGE-DIGESTS.txt`.\n' "$OWNER" "$VERSION" >notes.md
+          gh release create "$TAG" dist/* --verify-tag --title "KubeKnock $VERSION" --notes-file notes.md --generate-notes --prerelease="$PRERELEASE"

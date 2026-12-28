@@ -1,6 +1,6 @@
 image:
   # For an installation without internet access, point this at your own registry.
-  repository: kubeknock-server
+  repository: ghcr.io/jradikk/kubeknock-server
   tag: ""
   # Set the digest to pin the image. It takes precedence over the tag.
   digest: ""

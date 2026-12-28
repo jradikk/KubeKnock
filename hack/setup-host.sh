@@ -5,6 +5,10 @@ source "$(dirname "$0")/lib.sh"
 PKGS="make gcc libc6-dev clang llvm libbpf-dev conntrack iperf3 tcpdump protobuf-compiler libprotobuf-dev nodejs npm postgresql jq nftables shellcheck"
 # What the browser of the UI tests needs.
 PKGS="$PKGS libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64 libxkbcommon0 libnss3 libnspr4 libcups2t64 libcairo2 libpango-1.0-0 fonts-liberation"
+if on_github; then
+  "$ROOT/hack/ci-prepare.sh"
+  PKGS="${PKGS/nodejs npm /}" # they are there, in a newer version
+fi
 missing=""; for p in $PKGS; do dpkg -s "$p" >/dev/null 2>&1 || missing="$missing $p"; done
 if [ -n "$missing" ]; then
   sudo mkdir -p /etc/postgresql-common
@@ -16,7 +20,8 @@ fi
 # Docker builds the images and runs the k3d nodes. hack/docker.sh starts it on demand.
 # It must not set the policy of the FORWARD chain to drop, which would cut other
 # networks of this machine. Masked units keep the package from starting it now.
-if ! dpkg -s docker.io docker-buildx >/dev/null 2>&1; then
+if on_github; then "$ROOT/hack/docker.sh" down
+elif ! dpkg -s docker.io docker-buildx >/dev/null 2>&1; then
   [ -e /etc/docker/daemon.json ] && die "/etc/docker/daemon.json exists, but docker.io is not installed: check it first"
   sudo mkdir -p /etc/docker
   echo '{"ip-forward-no-drop": true, "log-opts": {"max-size": "5m"}}' | sudo tee /etc/docker/daemon.json >/dev/null

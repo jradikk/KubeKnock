@@ -6,13 +6,14 @@
 # With PERF=1, the first round also measures the performance of each profile.
 # Each profile runs its parts of the suite, see test/e2e/parts.txt. With FULL=1, every
 # profile runs all of it, which takes hours.
-# Without a list of profiles, it also follows the installation guide on a new cluster.
+# Without a list of profiles, or with GUIDE=1, it also follows the installation guide on a
+# new cluster of the profile flannel.
 # It stops at the first failure and leaves that cluster running, to look into it.
 source "$(dirname "$0")/lib.sh"
 cd "$ROOT" || exit 1
 [ -n "${FULL:-}" ] || export PARTS=1
 ROUNDS=${1:-1}; shift || true
-GUIDE=; [ $# -gt 0 ] || GUIDE=1
+[ $# -gt 0 ] || GUIDE=1
 read -r -a LIST <<<"${*:-flannel ambient cilium multinode multi airgap}"
 for p in "${LIST[@]}"; do require_profile "$p"; done
 [ -z "$(sudo cat "$OWNER_FILE" 2>/dev/null)" ] || die "a test cluster already exists; run make cluster-down first"
@@ -30,7 +31,7 @@ for r in $(seq "$ROUNDS"); do
     start=$(date +%s); out="$STATE/verify-$r-$p.log"
     hack/cluster.sh up "$p" >"$out" 2>&1 || { tail -n 20 "$out" >&2; die "round $r, $p: no cluster"; }
     v="$(versions "$p")"
-    if [ $GUIDE ] && [ "$p" = flannel ]; then # on a new cluster, as its first user
+    if [ -n "${GUIDE:-}" ] && [ "$p" = flannel ]; then # on a new cluster, as its first user
       hack/guide-check.sh flannel >"$STATE/verify-guide.log" 2>&1 || { tail -n 40 "$STATE/verify-guide.log" >&2; die "the installation guide does not work"; }
       GUIDE=; log "every command of docs/install.md works"
     fi

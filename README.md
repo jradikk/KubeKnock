@@ -39,6 +39,7 @@ An agent on every node puts nftables rules into the network namespace of each po
 | [SPEC.md](SPEC.md) | Specification, with the threat model |
 | [docs/decisions.md](docs/decisions.md) | Decisions, and where the first specification was wrong |
 | [docs/reports](docs/reports) | Test reports, with what was not tested |
+| [.github/RELEASING.md](.github/RELEASING.md) | Pipeline and releases |
 
 ## Development
 
