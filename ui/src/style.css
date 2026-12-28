@@ -226,6 +226,7 @@ dialog ul { padding-left: 18px }
 
 /* --- small parts of pages */
 .breaks { overflow-wrap: anywhere }
+pre.breaks { white-space: pre-wrap }
 .plain-text { font-weight: 400 }
 .tight { gap: 10px }
 .request, .result { display: flex; align-items: center; gap: 12px }

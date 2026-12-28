@@ -428,9 +428,14 @@ test('on a small screen nothing is cut off', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await login(page)
   await chooseCluster(page, 'c1')
-  for (const name of ['Overview', 'Approvals', 'Connections', 'Rules', 'Suggestions', 'Workloads', 'Settings']) {
+  // Something of each page that is there only when its data is.
+  const rows = page.locator('tbody tr:visible').first(), region = (name: string) => page.getByRole('region', { name })
+  for (const [name, loaded] of [
+    ['Overview', rows], ['Approvals', rows], ['Connections', rows], ['Rules', rows], ['Suggestions', region('Namespace shop')],
+    ['Workloads', region('Not managed')], ['Settings', region('Audit log').locator('tbody tr').first()],
+  ] as const) {
     await open(page, name)
-    await page.waitForLoadState('networkidle')
+    await expect(loaded).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), name).toBeLessThanOrEqual(0)
   }
   await shot(page, 'small')
