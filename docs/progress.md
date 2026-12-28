@@ -7,6 +7,7 @@ Last update: 2026-12-28
 | M0 | Done. 261 of 261 checks passed in three rounds on three profiles; see `docs/m0-report.md` |
 | M1 to M6 | Done |
 | New UI, alerts, MCP | Done. The verification passed on all six profiles on 2026-12-28, at commit `e69cb39`: 730 tests, none failed or skipped. See `docs/reports/` |
+| Pipeline on GitHub | Written, and its steps tried on this machine. It has not run on GitHub yet; see `.github/RELEASING.md` |
 
 Nothing is left to do. `docs/reports/notes.md` lists what is not tested.
 
