@@ -184,18 +184,15 @@ func serverInventory(t *testing.T) {
 		s := string(b)
 		return strings.Contains(s, `"name":"web"`) && strings.Contains(s, `"name":"c-none"`) && strings.Contains(s, "RESTRICTIVE") && strings.Contains(s, "PERMISSIVE")
 	})
-	agents, _ := api(t, "GET", "clusters/"+cluster+"/agents", nil)["agents"].([]any)
-	if len(agents) != len(nodeIPs(t)) {
-		t.Fatalf("agents: %v", agents)
-	}
-	n := 0.0
-	for _, a := range agents {
-		x, _ := a.(map[string]any)["podsProtected"].(float64)
-		n += x
-	}
-	if n < 10 {
-		t.Errorf("protected pods as reported: %v", agents)
-	}
+	eventually(t, 20*time.Second, "every agent reported its pods", func() bool { // with its next poll
+		agents, _ := api(t, "GET", "clusters/"+cluster+"/agents", nil)["agents"].([]any)
+		n := 0.0
+		for _, a := range agents {
+			x, _ := a.(map[string]any)["podsProtected"].(float64)
+			n += x
+		}
+		return len(agents) == len(nodeIPs(t)) && n >= 10
+	})
 }
 
 func ruleFor(client, name, cidr string) map[string]any {
