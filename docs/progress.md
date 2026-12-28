@@ -5,7 +5,8 @@ Last update: 2026-12-28
 | Milestone | State |
 |---|---|
 | M0 | Done. 261 of 261 checks passed in three rounds on three profiles; see `docs/m0-report.md` |
-| M1 to M6 | Done. The verification passed on all six profiles on 2026-12-28, at commit `655f006`: 729 tests in 29 min 41 s, none failed or skipped. `make verify` also passed from a clean clone with empty caches, at commit `093907a`: the same 729 tests in 44 min, with all downloads. See `docs/reports/` |
+| M1 to M6 | Done |
+| New UI, alerts, MCP | Done. The verification passed on all six profiles on 2026-12-28, at commit `e69cb39`: 730 tests, none failed or skipped. See `docs/reports/` |
 
 Nothing is left to do. `docs/reports/notes.md` lists what is not tested.
 

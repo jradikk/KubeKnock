@@ -610,7 +610,7 @@ Real k3s, installed directly on a Linux machine, is the reference test platform.
 
 **M3. Hold and approve.** Pending requests, push, merging, CLI approvals.
 
-**M4. UI.** All seven screens, OIDC and roles, with browser tests against a deployed server. This is the first release usable without the CLI.
+**M4. UI.** All seven screens, OIDC and roles, with browser tests against a deployed server. This is the first release usable without the CLI. The new design, alerts and MCP were added on 2026-12-28.
 
 **M5. Sidecar mode.** Injection webhook, native sidecar, same end-to-end tests as the DaemonSet.
 
@@ -632,6 +632,8 @@ Real k3s, installed directly on a Linux machine, is the reference test platform.
 - A sidecar cannot read another pod's rules.
 - Uninstalling leaves no nftables rules, CNI config or BPF programs behind.
 - Every emitted event validates against the pinned OCSF schema.
+- An alert arrives signed at a webhook and in a Matrix room, and the request it is about goes on waiting.
+- An application connected through MCP can release a waiting connection if its person allowed that, cannot do more, and gets nothing after it is disconnected.
 
 ## 16. Name and licensing
 

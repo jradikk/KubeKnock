@@ -21,7 +21,7 @@ MILESTONES = {
     "M2": ("Server and identity", [S + x for x in ("Install", "Import", "Rules", "Hostnames", "AcrossNodes", "DeniedNeverArrives", "FirstPacket", "Inventory", "PushAndHistory", "API",
                                                    "Impostors", "Revoke", "ServerDown", "NetworkCut", "Certificates", "ControllerRestart", "DatabaseConnectionsLost", "DatabaseUnreachable", "DatabaseDown", "ServerRestartKeepsCA", "Uninstall")] + ["TestMulti"]),
     "M3": ("Hold and approve", ["TestServer/Hold"]),
-    "M4": ("User interface, login and roles", ["TestServer/Access"]),
+    "M4": ("User interface, login, roles, alerts and MCP", ["TestServer/Access"]),
     "M5": ("Sidecar mode", ["TestSidecar"]),
     "M6": ("Production readiness", ["TestProgram", "TestTrackerInPod", S + "Program", S + "LogExport", S + "SampleClient", S + "RollingRestart", S + "HighAvailability", "TestUpgrade"]),
 }
@@ -40,6 +40,8 @@ ACCEPTANCE = [
     ("Health probes keep working in restrictive mode with no user rules", ["TestProbesNeedNoRules", "TestSidecar/ProbesNeedNoRules"]),
     ("A sidecar cannot read another pod's rules", ["TestSidecar/SeesOnlyItsPod"]),
     ("Uninstalling leaves nothing behind", ["TestLifecycle/Uninstall", S + "Uninstall", "TestSidecar/Uninstall"]),
+    ("An alert arrives signed at a webhook and in a Matrix room, and changes nothing", [S + "Access/Alerts"]),
+    ("An application connected through MCP gets only what its person allowed", [S + "Access/Browser"]),
     ("Every emitted event validates against the pinned OCSF schema", ["TestLifecycle/EventsMatchTheSchema", "TestSidecar/EventsMatchTheSchema"]),
 ]
 

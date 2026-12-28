@@ -10,7 +10,9 @@ What this can miss: a fault that shows only now and then, and a fault that shows
 
 There is older evidence against the second kind. On 2026-12-27, the complete suite ran once on every profile, at commit `a07b252` and with kernel 7.0.0-28. All tests passed on `flannel`, `ambient`, `cilium`, `multinode` and `multi`. On `airgap`, 282 passed and 2 failed, because of the fault that decision 70 describes. It was fixed, and all tests of the server then passed on `airgap`. The performance was measured on the same day and not again.
 
-The tables show the run at commit `655f006`: 729 tests in 29 min 41 s. Afterwards, `make verify` passed from a clean clone with empty caches, at commit `093907a`: the same 729 tests in 44 min, with all downloads. Only scripts and documents changed between the two. A first try from a clean clone stopped before the tests, because Docker Hub was slow and Kubernetes gives up on a download after 30 s. The scripts now download these images themselves and try again.
+The tables show the run at commit `e69cb39`, with the new UI, alerts and MCP: 730 tests, none failed or skipped, in 30 min 31 s. That was 31 s over the limit. The script waited for a minute while Istio was installed, although that takes about 15 s. It now goes on when Istio is ready. With that, `ambient` ran again at commit `ae86633`: all 176 tests passed, in 340 s instead of 382 s, so the whole takes about 30 minutes or slightly less. The complete run was not repeated for this.
+
+`make verify` last ran from a clean clone at commit `093907a`, before these three were added. It passed in 44 min, with all downloads.
 
 `make verify FULL=1` still runs everything on every profile. It takes hours.
 
@@ -56,6 +58,7 @@ No test was deleted, skipped, loosened or retried to make it pass. These were wr
 | Requests over a restart of the server | It gave an agent 15 s to report a connection that was tried while the server was away. An agent waits up to 15 s before it connects again, so the report could be later | It waits up to 40 s. What it checks is the same |
 | Images for the air gap | The local registry forgets the names of its images when it stops, so every run asked Docker Hub again, and failed when that did not answer | The images are kept on disk. Only the first run needs the internet |
 | Images of the test servers | They were downloaded in the middle of the tests, so an outage of the internet looked like a failure | They are downloaded while the cluster is made |
+| New connection approved through MCP | The port had no test server, so the released connection was refused by its target | The test server listens on it |
 | Start of the cluster | kube-proxy makes its `mangle` tables some seconds after its start. A test run that began sooner than that took them for a change of the host | The script waits until kube-proxy has made them. The check is the same |
 
 One run failed and no test was wrong: the daily upgrade of Ubuntu restarted `systemd-networkd` in the middle of a run on Cilium. That removed the IPv6 address of the test cluster from the network card. All 307 tests passed, but the check for changes of the host failed, and it was left as it is. The verification started again from zero.
@@ -70,6 +73,9 @@ One run failed and no test was wrong: the daily upgrade of Ubuntu restarted `sys
 | Nodes with a kernel of their own | The nodes of `multinode` and `multi` are containers on one kernel |
 | Istio ambient and Cilium across nodes | Tested on one node only |
 | Two servers on different nodes, with a failure of the node itself | Two servers are tested, also across nodes, but a node fails only as a restart of all |
+| A real Matrix homeserver | The test receiver checks the address, the token and the body as the Matrix specification describes them. No message was sent to a real room |
+| Real MCP applications, such as Claude | The tests use the MCP library in Go and plain HTTP, with a real browser for the login. Client documents are tested only with unit tests, as the test clusters do not use the internet |
+| Alerts about silent agents, denied connections and ending rules on k3s | Tested against a real database. On k3s, the alerts about waiting requests and about restrictive mode are tested |
 | 100 pods on each of three nodes at once | Not enough memory: 4 GB in this VM. Kubernetes needed over 4 GB of swap. An estimate, not a measurement: 8 to 12 GB would do |
 | Other CNIs, such as Calico, and other Kubernetes distributions | Not part of the test profiles |
 | Kyverno and OPA Gatekeeper | `docs/admission.md` has an example for the admission policy that is built into Kubernetes, and only that is tested |

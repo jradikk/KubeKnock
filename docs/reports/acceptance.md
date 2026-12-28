@@ -92,6 +92,18 @@ The list of section 15 of [SPEC.md](../../SPEC.md), with the tests that prove ea
 | server / uninstall | – | – | 1 of 1 | 1 of 1 | – | 1 of 1 |
 | sidecar / uninstall | – | 1 of 1 | – | – | – | – |
 
+## An alert arrives signed at a webhook and in a Matrix room, and changes nothing
+
+| Test | flannel | ambient | cilium | multinode | multi | airgap |
+|---|---|---|---|---|---|---|
+| server / access / alerts | – | – | – | – | – | 1 of 1 |
+
+## An application connected through MCP gets only what its person allowed
+
+| Test | flannel | ambient | cilium | multinode | multi | airgap |
+|---|---|---|---|---|---|---|
+| server / access / browser | – | – | – | – | – | 1 of 1 |
+
 ## Every emitted event validates against the pinned OCSF schema
 
 | Test | flannel | ambient | cilium | multinode | multi | airgap |
