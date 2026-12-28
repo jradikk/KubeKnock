@@ -1,0 +1,48 @@
+# Which profiles run a part of the suite in "make verify". What is not listed runs on
+# every profile, because it depends on the CNI, the mesh or the number of nodes. The rest
+# does not, and each part runs at least once. "make verify FULL=1" runs all on all.
+TestRuleChanges                          airgap
+TestTrackerInPod                         flannel
+TestLifecycle/AgentRestart               flannel
+TestLifecycle/AgentKilled                flannel cilium multinode
+TestLifecycle/QueueFull                  flannel
+TestLifecycle/NamespaceFailurePolicy     flannel
+TestLifecycle/AgentDown                  flannel
+TestLifecycle/BlockUntilProtected        flannel
+TestLifecycle/EventsMatchTheSchema       flannel
+TestLifecycle/KubernetesRestart          flannel
+TestLifecycle/NodeRestart                flannel multinode
+TestLifecycle/BreakGlass                 flannel
+TestLifecycle/UninstallDetached          flannel
+TestServer                               cilium multinode airgap
+TestServer/Hostnames                     cilium
+TestServer/AcrossNodes                   multinode
+TestServer/DeniedNeverArrives            cilium
+TestServer/Program                       cilium
+TestServer/FirstPacket                   cilium
+TestServer/Inventory                     cilium
+TestServer/PushAndHistory                cilium
+TestServer/API                           cilium
+TestServer/Impostors                     cilium
+TestServer/Revoke                        cilium
+TestServer/ServerDown                    cilium
+TestServer/NetworkCut                    cilium
+TestServer/Certificates                  cilium
+TestServer/ControllerRestart             cilium
+TestServer/LogExport                     cilium
+TestServer/DatabaseConnectionsLost       multinode
+TestServer/DatabaseUnreachable           multinode
+TestServer/DatabaseDown                  multinode
+TestServer/ServerRestartKeepsCA          multinode airgap
+TestServer/Hold                          multinode
+TestServer/Access                        airgap
+TestServer/SampleClient                  airgap
+TestServer/RollingRestart                multinode
+TestServer/HighAvailability              multinode
+TestSidecar                              ambient
+TestSidecar/Hold/ApprovedAfterTimeout    -
+TestSidecar/Hold/TemporaryRuleEnds       -
+TestSidecar/Hold/ReplicasMakeOneRequest  -
+TestSidecar/Hold/PortScan                -
+TestSidecar/Hold/SevenDays               -
+TestUpgrade                              airgap

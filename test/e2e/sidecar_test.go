@@ -251,7 +251,7 @@ func injectorDown(t *testing.T) {
 }
 
 func sidecarKilled(t *testing.T) {
-	check := streams(t, 15*time.Second)
+	check := streams(t)
 	script(t, "node.sh", "kill-agent")
 	if r := dial(t, "strict/c-none", "tcp4", join(ext1v4, 8080), "--timeout", "1s")[0]; r.Kind == "ok" {
 		t.Error("a new connection passed while the agent was dead")

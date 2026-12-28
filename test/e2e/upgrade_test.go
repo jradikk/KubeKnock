@@ -58,7 +58,7 @@ func TestUpgrade(t *testing.T) {
 	step := func(name, wanted string, change func(t *testing.T)) {
 		t.Helper()
 		if !t.Run(name, func(t *testing.T) {
-			check := streams(t, 60*time.Second)
+			check := streams(t)
 			change(t)
 			connected()
 			version(wanted)

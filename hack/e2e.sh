@@ -12,7 +12,12 @@ kubectl -n kube-system rollout restart deploy/coredns >/dev/null; kubectl -n kub
 kubectl apply -f "$ROOT/test/e2e/testdata/workloads.yaml" >/dev/null 2>"$STATE/$PROFILE/apply.log" || { cat "$STATE/$PROFILE/apply.log" >&2; die "workloads"; }
 for ns in peers strict gated; do kubectl -n $ns wait pod --all --for=condition=Ready --timeout=180s >/dev/null; done
 done; KUBECONFIG="${all%% *}"
-if [ "$PROFILE" = multi ]; then set -- -run TestMulti "$@"; else set -- -skip TestMulti "$@"; fi
+if [ "$PROFILE" = multi ]; then set -- -run TestMulti "$@"; else
+  skip=TestMulti
+  # verify.sh runs some parts on some profiles only; "-" is for none.
+  [ -z "${PARTS:-}" ] || skip="$skip$(awk -v p="$PROFILE" '!/^#/ && NF { on=0; for (i=2; i<=NF; i++) if ($i == p) on=1; if (!on) { gsub("/", "$/^", $1); printf "|^%s$", $1 } }' "$ROOT/test/e2e/parts.txt")"
+  set -- -skip "$skip" "$@"
+fi
 "$ROOT/hack/hostsnap.sh" save "$STATE/$PROFILE/e2e-before"
 (cd "$ROOT/ui" && PLAYWRIGHT_BROWSERS_PATH="$TOOLS/browsers" npx playwright install --only-shell chromium >/dev/null)
 cd "$ROOT/test/e2e"

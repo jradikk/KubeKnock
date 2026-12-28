@@ -80,8 +80,9 @@ spec:
 }
 
 // streams keeps established connections busy while something is broken. They run
-// without us, because "kubectl exec" itself breaks when Kubernetes restarts.
-func streams(t *testing.T, d time.Duration) (check func()) {
+// without us, because "kubectl exec" itself breaks when Kubernetes restarts. check ends
+// them, so they last as long as the step.
+func streams(t *testing.T) (check func()) {
 	t.Helper()
 	id := fmt.Sprintf("stream-%d", time.Now().UnixNano())
 	says := func(pod, what string) bool {
@@ -90,15 +91,23 @@ func streams(t *testing.T, d time.Duration) (check func()) {
 		return err == nil && strings.Contains(out, id+" "+what)
 	}
 	targets := map[string]string{"strict/c-cidr": join(ext1v4, 8080), "peers/client": join(addr(t, "peers", "app=web", false), 8080), "strict/c-to-gated": join(addr(t, "gated", "app=server", false), 8080)}
-	end := time.Now().Add(d)
 	for p, to := range targets {
-		tool(t, p, "stream", "--to", to, "--for", d.String(), "--name", id, "--detach")
+		tool(t, p, "stream", "--to", to, "--for", "10m", "--name", id, "--detach")
 	}
 	for p := range targets {
 		eventually(t, 10*time.Second, "a connection of "+p, func() bool { return says(p, "connected") })
 	}
 	return func() {
 		t.Helper()
+		time.Sleep(3 * time.Second) // what happened last may break them a moment later
+		for p := range targets {
+			if ns, name, _ := strings.Cut(p, "/"); !says(p, "broke") {
+				if out, err := run(20*time.Second, "", "kubectl", "-n", ns, "exec", name, "--", "/tool", "stream-stop", id); err != nil {
+					t.Errorf("%s: %s %v", p, out, err)
+				}
+			}
+		}
+		end := time.Now()
 		for p := range targets {
 			for done := false; !done; time.Sleep(200 * time.Millisecond) {
 				broke := says(p, "broke")
@@ -142,7 +151,7 @@ func TestLifecycle(t *testing.T) {
 }
 
 func agentRestart(t *testing.T) {
-	check := streams(t, 25*time.Second)
+	check := streams(t)
 	restartAgents(t)
 	ready(t)
 	stillEnforced(t)
@@ -150,7 +159,7 @@ func agentRestart(t *testing.T) {
 }
 
 func agentKilled(t *testing.T) {
-	check := streams(t, 15*time.Second)
+	check := streams(t)
 	script(t, "node.sh", "kill-agent")
 	// At once, before the kubelet has started a new one.
 	if r := dial(t, "strict/c-none", "tcp4", join(ext1v4, 8080), "--timeout", "1s")[0]; r.Kind == "ok" {
@@ -167,7 +176,7 @@ func agentKilled(t *testing.T) {
 // queueFull freezes the agent, so that nobody empties the queues, and then opens
 // more connections than they hold: 4 queues of 4096 packets.
 func queueFull(t *testing.T) {
-	check := streams(t, 40*time.Second)
+	check := streams(t)
 	script(t, "node.sh", "pause-agent")
 	resumed := false
 	resume := func() {
@@ -217,7 +226,7 @@ func namespaceFailurePolicy(t *testing.T) {
 }
 
 func agentIsDown(t *testing.T) {
-	check := streams(t, 30*time.Second)
+	check := streams(t)
 	agentDown(t)
 	if r := dial(t, "strict/c-cidr", "tcp4", join(ext1v4, 8080), "--timeout", "2s")[0]; r.Kind != "timeout" {
 		t.Errorf("fail-closed: a new connection must wait: %+v", r)
@@ -322,7 +331,7 @@ func eventsMatchTheSchema(t *testing.T) {
 }
 
 func kubernetesRestart(t *testing.T) {
-	check := streams(t, 40*time.Second)
+	check := streams(t)
 	script(t, "node.sh", "restart-k3s")
 	ready(t)
 	script(t, "node.sh", "wait-cni", `"kubeknock"`)
@@ -390,7 +399,7 @@ func uninstallDetached(t *testing.T) {
 }
 
 func uninstall(t *testing.T) {
-	check := streams(t, 20*time.Second)
+	check := streams(t)
 	if _, err := run(2*time.Minute, "", "helm", "uninstall", agentDS, "-n", agentNS, "--wait"); err != nil {
 		t.Fatal(err)
 	}

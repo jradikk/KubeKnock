@@ -13,6 +13,10 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -36,6 +40,8 @@ func main() {
 		serveMain(a)
 	case "dial":
 		dialMain(a)
+	case "stream-stop":
+		streamStop(os.Args[2])
 	case "stream":
 		streamMain(a)
 	case "bench":
@@ -224,8 +230,15 @@ func streamMain(args []string) {
 	_, err = c.Read(b) // the greeting
 	check(err)
 	fmt.Println(*name, "connected")
-	n := 0
-	for end := time.Now().Add(*d); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+	n, last := 0, false
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGTERM)
+	for end := time.Now().Add(*d); time.Now().Before(end) && !last; time.Sleep(50 * time.Millisecond) {
+		select {
+		case <-stop:
+			last = true // but the connection must still work once more
+		default:
+		}
 		check(c.SetDeadline(time.Now().Add(5 * time.Second)))
 		_, err := c.Write([]byte("ping"))
 		check(err)
@@ -234,6 +247,22 @@ func streamMain(args []string) {
 		n++
 	}
 	fmt.Printf("%s roundtrips %d\n", *name, n)
+}
+
+// streamStop tells the stream with this name in the same pod to end.
+func streamStop(name string) {
+	dirs, err := filepath.Glob("/proc/[0-9]*")
+	check(err)
+	for _, d := range dirs {
+		b, _ := os.ReadFile(d + "/cmdline")
+		if a := strings.Split(string(b), "\x00"); len(a) > 2 && a[1] == "stream" && slices.Contains(a, name) {
+			pid, err := strconv.Atoi(filepath.Base(d))
+			check(err)
+			check(syscall.Kill(pid, syscall.SIGTERM))
+			return
+		}
+	}
+	log.Fatal("no stream ", name)
 }
 
 // flushMain removes every nftables rule of the pod, as an attacker with NET_ADMIN

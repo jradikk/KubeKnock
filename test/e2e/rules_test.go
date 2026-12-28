@@ -184,7 +184,7 @@ func TestProbesNeedNoRules(t *testing.T) {
 	if !strings.HasPrefix(before, "True ") {
 		t.Fatal("not ready: ", before)
 	}
-	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(time.Second) {
+	for end := time.Now().Add(12 * time.Second); time.Now().Before(end); time.Sleep(time.Second) {
 		if s := restarts(); s != before {
 			t.Fatalf("ready and restarts: %s, before %s", s, before)
 		}

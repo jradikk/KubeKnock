@@ -117,7 +117,7 @@ func decide(t testing.TB, r *request, what map[string]any) {
 }
 
 func approvalReleases(t *testing.T) {
-	check := streams(t, 25*time.Second) // other connections go on meanwhile
+	check := streams(t) // other connections go on meanwhile
 	a := background(t, "strict/c-none", "tcp4", join(ext1v4, 8443), "60s")
 	r := waitRequest(t, "c-none", 8443)
 	a.waits(t, 8*time.Second) // longer than the first retransmissions of the SYN
@@ -170,7 +170,7 @@ func approvedAfterTimeout(t *testing.T) {
 	r := waitRequest(t, "c-none", 8080, ext2v4)
 	background(t, "strict/c-none", "tcp4", to, "2s").ends(t, 20*time.Second, "timeout")
 	eventually(t, 10*time.Second, "both attempts are counted on one request", func() bool { return waitRequest(t, "c-none", 8080, ext2v4).Attempts == "2" })
-	decide(t, r, map[string]any{"action": "ACTION_ALLOW", "period": "20s"})
+	decide(t, r, map[string]any{"action": "ACTION_ALLOW", "period": "10s"})
 	eventually(t, 3*time.Second, "the next attempt works", func() bool { return dial(t, "strict/c-none", "tcp4", to, "--timeout", "1s")[0].Kind == "ok" })
 }
 
@@ -201,7 +201,7 @@ func holdIngress(t *testing.T) {
 	to := join(addr(t, "gated", "app=server", false), 9090)
 	a := background(t, "peers/client", "tcp4", to, "9s") // ztunnel gives up after 10 s
 	r := waitRequest(t, "server", 9090)
-	decide(t, r, map[string]any{"action": "ACTION_ALLOW", "period": "30s"})
+	decide(t, r, map[string]any{"action": "ACTION_ALLOW", "period": "12s"})
 	a.ends(t, 8*time.Second, "ok")
 	eventually(t, 60*time.Second, "the rule has ended", func() bool { return dial(t, "peers/client", "tcp4", to, "--timeout", "1s")[0].Kind != "ok" })
 }

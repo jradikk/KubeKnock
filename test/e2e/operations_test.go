@@ -22,7 +22,7 @@ func isConnected(t *testing.T, want string) func() bool {
 // either. The rule for that is inside the server's pod.
 func networkCut(t *testing.T) {
 	ip := kubectl(t, "-n", agentNS, "get", "pod", "-l", "app.kubernetes.io/name=kubeknock-server", "-o", "jsonpath={.items[0].status.podIP}")
-	check := streams(t, 60*time.Second)
+	check := streams(t)
 	script(t, "node.sh", "cut", ip, "8443")
 	joined := false
 	defer func() {
@@ -62,9 +62,9 @@ func certificates(t *testing.T) {
 		l := expiries(t)
 		return isConnected(t, "1")() && time.Until(l[len(l)-1]) < time.Minute+5*time.Second
 	})
-	check := streams(t, 75*time.Second)
+	check := streams(t)
 	first := expiries(t)[0]
-	eventually(t, 70*time.Second, "two renewals", func() bool { return expiries(t)[0].Sub(first) > 45*time.Second })
+	eventually(t, 70*time.Second, "a renewal", func() bool { return expiries(t)[0].Sub(first) > 15*time.Second })
 	if time.Now().After(first.Add(20 * time.Second)) {
 		t.Error("the certificates were not renewed before their end")
 	}

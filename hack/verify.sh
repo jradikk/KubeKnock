@@ -4,10 +4,13 @@
 #   verify.sh [rounds] [profile...]
 # With REPORT=<directory>, the result of every test is appended to results.tsv there.
 # With PERF=1, the first round also measures the performance of each profile.
+# Each profile runs its parts of the suite, see test/e2e/parts.txt. With FULL=1, every
+# profile runs all of it, which takes hours.
 # Without a list of profiles, it also follows the installation guide on a new cluster.
 # It stops at the first failure and leaves that cluster running, to look into it.
 source "$(dirname "$0")/lib.sh"
 cd "$ROOT" || exit 1
+[ -n "${FULL:-}" ] || export PARTS=1
 ROUNDS=${1:-1}; shift || true
 GUIDE=; [ $# -gt 0 ] || GUIDE=1
 read -r -a LIST <<<"${*:-flannel ambient cilium multinode multi airgap}"
@@ -23,6 +26,10 @@ for r in $(seq "$ROUNDS"); do
     start=$(date +%s); out="$STATE/verify-$r-$p.log"
     hack/cluster.sh up "$p" >"$out" 2>&1 || { tail -n 20 "$out" >&2; die "round $r, $p: no cluster"; }
     v="$(versions "$p")"
+    if [ $GUIDE ] && [ "$p" = flannel ]; then # on a new cluster, as its first user
+      hack/guide-check.sh flannel >"$STATE/verify-guide.log" 2>&1 || { tail -n 40 "$STATE/verify-guide.log" >&2; die "the installation guide does not work"; }
+      GUIDE=; log "every command of docs/install.md works"
+    fi
     hack/deploy.sh "$p" >>"$out" 2>&1 || { tail -n 20 "$out" >&2; die "round $r, $p: not installed"; }
     rc=0; hack/e2e.sh "$p" >>"$out" 2>&1 || rc=$?
     pass=$(grep -cE '^\s*--- PASS' "$out" || true); fail=$(grep -cE '^\s*--- FAIL' "$out" || true); skip=$(grep -cE '^\s*--- SKIP' "$out" || true)
@@ -41,8 +48,4 @@ for r in $(seq "$ROUNDS"); do
     hack/cluster.sh down "$p" >>"$out" 2>&1 || { tail -n 20 "$out" >&2; die "round $r, $p: not removed"; }
   done
 done
-if [ $GUIDE ]; then
-  { hack/cluster.sh up flannel && hack/guide-check.sh flannel && hack/cluster.sh down flannel; } >"$STATE/verify-guide.log" 2>&1 || { tail -n 40 "$STATE/verify-guide.log" >&2; die "the installation guide does not work"; }
-  log "every command of docs/install.md works"
-fi
 log "all of ${LIST[*]} passed, $ROUNDS time(s)"
