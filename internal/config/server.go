@@ -59,6 +59,14 @@ type Server struct {
 		// off if the server cannot reach the internet; applications then register here.
 		ClientDocuments bool `json:"clientDocuments"`
 	} `json:"mcp"`
+	// LocalCluster is the cluster that the server runs in, which it then registers itself.
+	// Without a name, every cluster is registered through the API.
+	LocalCluster struct {
+		Name                     string `json:"name"`
+		AgentNamespace           string `json:"agentNamespace"`
+		AgentServiceAccount      string `json:"agentServiceAccount"`
+		ControllerServiceAccount string `json:"controllerServiceAccount"`
+	} `json:"localCluster"`
 	// BootstrapAdmin is optional once single sign-on works.
 	BootstrapAdmin struct {
 		TokenFile string `json:"tokenFile"`
@@ -144,6 +152,14 @@ func parseServer(b []byte) (*Server, error) {
 	}
 	if d := c.MCP.LoginLifetime.Duration; c.MCP.Enabled && (c.URL == "" || !c.UI.Enabled || d < time.Hour || d > 30*24*time.Hour) {
 		errs = append(errs, errors.New("mcp needs url, the UI for the login, and a loginLifetime between 1h and 720h"))
+	}
+	if l := c.LocalCluster; l.Name != "" {
+		if l.AgentNamespace == "" || l.AgentServiceAccount == "" || l.ControllerServiceAccount == "" || l.AgentServiceAccount == l.ControllerServiceAccount {
+			errs = append(errs, errors.New("localCluster needs agentNamespace, and different names in agentServiceAccount and controllerServiceAccount"))
+		}
+		if _, err := (identity.ID{TrustDomain: "x", Cluster: l.Name, Kind: identity.Controller}).URI(); err != nil {
+			errs = append(errs, fmt.Errorf("localCluster.name: %w", err))
+		}
 	}
 	names := map[string]bool{}
 	for _, w := range c.Webhooks {

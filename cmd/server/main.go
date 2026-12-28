@@ -274,6 +274,12 @@ func run(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
+	var local *server.LocalCluster
+	if o := c.LocalCluster; o.Name != "" {
+		if local, err = server.NewLocalCluster(st, store.Cluster{Name: o.Name, AgentNamespace: o.AgentNamespace, AgentAccount: o.AgentServiceAccount, ControllerAccount: o.ControllerServiceAccount}); err != nil {
+			return err
+		}
+	}
 	api := &http.Server{Addr: c.API.Address, Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: time.Minute, WriteTimeout: time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10}
 	mm := http.NewServeMux()
 	mm.Handle("GET /metrics", promhttp.Handler())
@@ -290,6 +296,9 @@ func run(ctx context.Context, path string) error {
 		})
 	}
 	start("changes", func() error { state.Run(ctx); return nil })
+	if local != nil {
+		start("own cluster", func() error { local.Run(ctx); return nil })
+	}
 	start("webhooks", func() error { hooks.Run(ctx); return nil })
 	if a.Alerts != nil {
 		start("alerts", func() error { a.Alerts.Run(ctx); return nil })

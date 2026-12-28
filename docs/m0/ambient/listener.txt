@@ -1,7 +1,0 @@
-# listener on ambient, 2026-12-26T09:03:16+00:00, kernel 7.0.0-28-generic
-ztunnel cgroup id: 19238
-
-### sock_diag lookup of 15008 in the server pod's namespace
-State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess                                                                                                                                                                                                                                                                       
-LISTEN 0      4096               *:8080             *:*    users:(("m0",pid=43144,fd=16))      ino:2720167 sk:100d cgroup:/kubepods.slice/kubepods-besteffort.slice/kubepods-besteffort-podc6856b9e_4224_41e7_ad9e_08379807d58e.slice/cri-containerd-7e6002e582a81d2cf56808b63bfc21ebaadf37ce01571b0e83b11605697ebc0b.scope v6only:0 <->
-LISTEN 0      128                *:15008            *:*    users:(("ztunnel",pid=42278,fd=45)) ino:2718395 sk:100e fwmark:0x539 cgroup:/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-poded44618e_fd9f_447c_82b3_75b139037039.slice/cri-containerd-6d92ecca990dc6ea4a5c655d1b63f3da34fb45334b50b12ce236d8c66e7d9835.scope v6only:0 <->

@@ -17,11 +17,12 @@ KubeKnock has its own UI, but everything the UI does goes through the public API
 Call the API with the ID token of the **person**, not with a token of your platform. KubeKnock then applies that person's role, and the audit log names them. There is no shared super-user token.
 
 1. Register your platform as a client of the same identity provider that KubeKnock uses.
-2. Tell KubeKnock to accept tokens of this client, in the values of the server chart:
+2. Tell KubeKnock to accept tokens of this client, in the [settings](configuration.md):
 
    ```yaml
-   oidc:
-     audiences: [my-platform]
+   server:
+     oidc:
+       audiences: [my-platform]
    ```
 
 3. Send the token with every call: `Authorization: Bearer <ID token>`.
@@ -51,13 +52,14 @@ curl -H "Authorization: Bearer $TOKEN" -X POST "$URL/api/v1/requests/$ID/decide"
 
 ## 3. Receive webhooks
 
-In the values of the server chart:
+In the [settings](configuration.md):
 
 ```yaml
-webhooks:
-  - name: my-platform
-    url: https://platform.example.com/hooks/kubeknock
-    existingSecret: my-platform-hook   # key "secret", at least 24 characters
+server:
+  webhooks:
+    - name: my-platform
+      url: https://platform.example.com/hooks/kubeknock
+      existingSecret: my-platform-hook   # key "secret", at least 24 characters
 ```
 
 Every message has a `type`, `request.created` or `request.resolved`, and the request in `data`. Messages follow the [Standard Webhooks](https://www.standardwebhooks.com) specification:
@@ -86,12 +88,13 @@ For Matrix, create an account for KubeKnock, invite it to a room without encrypt
 
 ## 4. Connect an AI application with MCP
 
-In the values of the server chart:
+In the [settings](configuration.md):
 
 ```yaml
-url: https://kubeknock.example.com   # where people open the UI
-mcp:
-  enabled: true
+server:
+  url: https://kubeknock.example.com   # where people open the UI
+  mcp:
+    enabled: true
 ```
 
 Then add `https://kubeknock.example.com/mcp` to the application as a remote MCP server (Streamable HTTP). For Claude Code:
@@ -104,9 +107,9 @@ The application opens a browser. There, the person logs in and chooses what to a
 
 - *Settings* → *Connected apps* lists the applications, and disconnects them at once.
 - The audit log names the person and the application.
-- After 7 days, the person has to connect it again. `mcp.loginLifetime` changes that.
+- After 7 days, the person has to connect it again. `server.mcp.loginLifetime` changes that.
 - The application must trust the certificate of KubeKnock.
-- If the server has no internet, set `mcp.clientDocuments: false`.
+- If the server has no internet, set `server.mcp.clientDocuments: false`.
 - Host names and program names in the answers come from outside. Somebody could write instructions for the AI into them. Allow an application to decide or to change rules only if you accept that.
 
 ## 5. Collect events

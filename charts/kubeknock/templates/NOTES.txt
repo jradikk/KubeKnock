@@ -1,0 +1,27 @@
+{{- if .Values.server.enabled -}}
+KubeKnock is starting. It only watches at first, and blocks nothing.
+
+1. Open the UI:
+{{- $url := .Values.server.url }}
+{{- if and (not $url) (.Values.server.ingress).enabled }}{{ $url = printf "https://%s" .Values.server.ingress.host }}{{ end }}
+{{- if $url }}
+
+   {{ $url }}
+{{- else }}
+
+   kubectl -n {{ .Release.Namespace }} port-forward svc/kubeknock-server-api 8080
+
+   http://localhost:8080
+{{- end }}
+
+2. Log in as "admin". This prints the password:
+
+   kubectl -n {{ .Release.Namespace }} get secret kubeknock-server-admin -o jsonpath='{.data.token}' | base64 -d; echo
+{{- if not (.Values.server.database).existingSecret }}
+
+The database runs in this cluster and has no backups. For anything important, use your own:
+https://github.com/jradikk/KubeKnock/blob/main/docs/configuration.md
+{{- end }}
+{{- else -}}
+The agents of the cluster "{{ .Values.global.clusterName }}" connect to {{ tpl .Values.agent.server.address . }}.
+{{- end }}

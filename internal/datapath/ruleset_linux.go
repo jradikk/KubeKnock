@@ -75,8 +75,7 @@ func join(parts ...any) (r rule) {
 	return r
 }
 
-// connRules returns the rules of the output or the input chain. SPEC section 5.1
-// shows the same rules in nft syntax and explains them.
+// connRules returns the rules of the output or the input chain.
 func connRules(m marks, mode Mode, input bool) []rule {
 	var out []rule
 	first := uint16(queueOut)

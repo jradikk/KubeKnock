@@ -19,7 +19,7 @@ import (
 
 func helm(t *testing.T, set ...string) {
 	t.Helper()
-	args := []string{"upgrade", agentDS, root + "/charts/agent", "-n", agentNS, "--reuse-values"}
+	args := []string{"upgrade", agentDS, root + "/charts/kubeknock/charts/agent", "-n", agentNS, "--reuse-values"}
 	for _, s := range set {
 		args = append(args, "--set", s)
 	}
@@ -362,7 +362,7 @@ func breakGlass(t *testing.T) {
 			}
 		}
 	}
-	cmd("detach", "--all") // as in docs/install.md
+	cmd("detach", "--all") // as the documentation says
 	eventually(t, 40*time.Second, "everything flows", func() bool { return dial(t, "strict/c-none", "tcp4", join(ext1v4, 8080))[0].Kind == "ok" })
 	time.Sleep(20 * time.Second) // longer than the interval in which rules are restored
 	expect(t, "strict/c-none", "tcp4", join(ext1v4, 8080), open)

@@ -6,7 +6,7 @@
 # With PERF=1, the first round also measures the performance of each profile.
 # Each profile runs its parts of the suite, see test/e2e/parts.txt. With FULL=1, every
 # profile runs all of it, which takes hours.
-# Without a list of profiles, or with GUIDE=1, it also follows the installation guide on a
+# Without a list of profiles, or with GUIDE=1, it also installs as the README says, on a
 # new cluster of the profile flannel.
 # It stops at the first failure and leaves that cluster running, to look into it.
 source "$(dirname "$0")/lib.sh"
@@ -32,8 +32,8 @@ for r in $(seq "$ROUNDS"); do
     hack/cluster.sh up "$p" >"$out" 2>&1 || { tail -n 20 "$out" | show; die "round $r, $p: no cluster"; }
     v="$(versions "$p")"
     if [ -n "${GUIDE:-}" ] && [ "$p" = flannel ]; then # on a new cluster, as its first user
-      hack/guide-check.sh flannel >"$STATE/verify-guide.log" 2>&1 || { tail -n 40 "$STATE/verify-guide.log" | show; die "the installation guide does not work"; }
-      GUIDE=; log "every command of docs/install.md works"
+      hack/install-check.sh flannel >"$STATE/verify-guide.log" 2>&1 || { tail -n 40 "$STATE/verify-guide.log" | show; die "the installation from the README does not work"; }
+      GUIDE=; log "the installation from the README works"
     fi
     hack/deploy.sh "$p" >>"$out" 2>&1 || { tail -n 20 "$out" | show; die "round $r, $p: not installed"; }
     rc=0; hack/e2e.sh "$p" >>"$out" 2>&1 || rc=$?

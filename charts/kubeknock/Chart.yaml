@@ -1,0 +1,21 @@
+apiVersion: v2
+name: kubeknock
+description: An interactive connection firewall for Kubernetes. See, approve and block the connections of every pod.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.30.0-0"
+home: https://github.com/jradikk/KubeKnock
+sources: [https://github.com/jradikk/KubeKnock]
+icon: https://raw.githubusercontent.com/jradikk/KubeKnock/main/ui/public/icon.png
+keywords: [security, firewall, network, zero-trust]
+# Both are in the directory charts, so nothing has to be downloaded.
+dependencies:
+  - name: kubeknock-server
+    alias: server
+    version: 0.1.0
+    condition: server.enabled
+  - name: kubeknock-agent
+    alias: agent
+    version: 0.1.0
+    condition: agent.enabled

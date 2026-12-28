@@ -25,7 +25,7 @@ for i in $ours; do
   if [ -n "$nodes" ]; then for n in $nodes; do load $i "$n"; done; else load $i ""; fi
   echo "$id" >"$STATE/$PROFILE/image-$i"
 done
-CHARTS="$ROOT/charts"
+CHARTS="$ROOT/charts/kubeknock/charts"
 if [ "${FROM:-}" = previous ]; then
   CHARTS="$STATE/previous/src/charts"
   mkdir -p "$STATE/images"
@@ -86,7 +86,7 @@ $K -n kubeknock-idp rollout status deployment/dex --timeout=180s >/dev/null
 # 3. The server.
 $H upgrade --install kubeknock-server "$CHARTS/server" -n kubeknock --reset-values -f "$T/values-server.yaml" "${SERVER[@]}" \
   --set "oidc.issuer=https://$node:30556/dex" --set "url=https://$node:30080" --set "oidc.url=https://$node:30080" --set "agents.names={$node}" --wait --timeout 6m >/dev/null
-# Servers before M6 stop at once, and until every node knows, connections to them hang. So
+# Older servers stop at once, and until every node knows, connections to them hang. So
 # wait until the old one is told to end, until it is gone, and until all connections work.
 $K -n kubeknock rollout status deploy/kubeknock-server --timeout=120s >/dev/null
 for _ in $(seq 60); do [ -n "$($K -n kubeknock get pod -l app.kubernetes.io/name=kubeknock-server -o jsonpath='{.items[*].metadata.deletionTimestamp}')" ] || break; sleep 1; done
@@ -104,9 +104,15 @@ connect() { # kubeconfig, name of the cluster, address of the server
     '{cluster: {issuer: $iss, jwks: ., agentNamespace: "kubeknock", agentServiceAccount: "kubeknock-agent", controllerServiceAccount: "kubeknock-agent-controller"}, comment: "test"}' |
     curl -fsS -m 20 --cacert "$STATE/$PROFILE/ca.crt" -X PUT -H "Authorization: Bearer $(field kubeknock-server-admin token)" -H 'Content-Type: application/json' -d @- "https://$node:30080/api/v1/clusters/$2" >/dev/null
   # 5. The agents and the controller, with the root certificate of the server.
+  if [ -n "${PART:-}" ] && [ "${FROM:-}" != previous ]; then # with the chart for everything, but without its server
+    helm --kubeconfig "$1" upgrade --install kubeknock "$ROOT/charts/kubeknock" -n kubeknock --create-namespace --reset-values -f <(echo agent:; sed 's/^/  /' "$T/values.yaml") \
+      --set server.enabled=false --set global.clusterName="$2" --set agent.cluster.name= --set agent.agentMode.default=$mode --set agent.server.address="$3" \
+      --set agent.server.existingCAConfigMap= --set-file agent.server.caCert=<(field kubeknock-server-ca 'tls\.crt') --wait --timeout 4m >/dev/null
+    return
+  fi
   helm --kubeconfig "$1" upgrade --install kubeknock-agent "$CHARTS/agent" -n kubeknock --create-namespace --reset-values -f "$T/values.yaml" "${AGENT[@]}" \
     --set cluster.name="$2" --set agentMode.default=$mode --set server.address="$3" --set-file server.caCert=<(field kubeknock-server-ca 'tls\.crt') --wait --timeout 4m >/dev/null
 }
 connect "$KC" e2e kubeknock-server-agents.kubeknock.svc:8443
-[ "$PROFILE" != multi ] || connect "$KC-b" e2e-b "$node:30443"
+[ "$PROFILE" != multi ] || PART=1 connect "$KC-b" e2e-b "$node:30443"
 log "server, controller and agents installed on $PROFILE"

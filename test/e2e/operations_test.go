@@ -46,7 +46,7 @@ func networkCut(t *testing.T) {
 func certificates(t *testing.T) {
 	server := func(set string) {
 		t.Helper()
-		if _, err := run(3*time.Minute, "", "helm", "upgrade", "kubeknock-server", root+"/charts/server", "-n", agentNS, "--reuse-values", "--set", set, "--wait"); err != nil {
+		if _, err := run(3*time.Minute, "", "helm", "upgrade", "kubeknock-server", root+"/charts/kubeknock/charts/server", "-n", agentNS, "--reuse-values", "--set", set, "--wait"); err != nil {
 			t.Fatal(err)
 		}
 	}

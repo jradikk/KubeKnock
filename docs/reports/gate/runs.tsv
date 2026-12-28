@@ -1,6 +1,0 @@
-1	flannel	PASS	92 passed, 0 failed, 0 skipped	341 s	k3s v1.37.4+k3s1, containerd 2.3.8-k3s1, kernel 7.0.0-48-generic, Flannel of k3s
-1	ambient	PASS	176 passed, 0 failed, 0 skipped	382 s	k3s v1.37.4+k3s1, containerd 2.3.8-k3s1, kernel 7.0.0-48-generic, Flannel of k3s, Istio 1.32.2-distroless
-1	cilium	PASS	151 passed, 0 failed, 0 skipped	331 s	k3s v1.37.4+k3s1, containerd 2.3.8-k3s1, kernel 7.0.0-48-generic, Cilium v1.20.6
-1	multinode	PASS	156 passed, 0 failed, 0 skipped	332 s	k3s v1.37.4+k3s1, containerd 2.3.8-k3s1, kernel 7.0.0-48-generic, Flannel of k3s
-1	multi	PASS	8 passed, 0 failed, 0 skipped	81 s	k3s v1.37.4+k3s1, containerd 2.3.8-k3s1, kernel 7.0.0-48-generic, Flannel of k3s
-1	airgap	PASS	147 passed, 0 failed, 0 skipped	274 s	k3s v1.37.4+k3s1, containerd 2.3.8-k3s1, kernel 7.0.0-48-generic, Flannel of k3s

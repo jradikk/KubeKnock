@@ -1,0 +1,23 @@
+# These defaults install everything into one cluster. Nothing here has to be changed.
+# All settings of the two parts are in charts/server/values.yaml and
+# charts/agent/values.yaml. Put them below "server" and "agent".
+
+global:
+  # The name of this cluster in the UI.
+  clusterName: main
+
+# Rules, history, UI and API, with a small PostgreSQL. One server is enough for many
+# clusters: turn it off in the others, and see docs/configuration.md.
+server:
+  enabled: true
+  fullnameOverride: kubeknock-server
+  localCluster:
+    enabled: true
+
+# On every node. It starts by watching only, and blocks nothing.
+agent:
+  enabled: true
+  fullnameOverride: kubeknock-agent
+  server:
+    address: "kubeknock-server-agents.{{ .Release.Namespace }}.svc:8443"
+    existingCAConfigMap: kubeknock-server-ca

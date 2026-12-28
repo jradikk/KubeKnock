@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check the tag, and that the charts name the images of this repository
+      - name: Check the tag, and that the chart names the images of this repository
         id: version
         env:
           TAG: ${{ github.ref_name }}
@@ -33,7 +33,8 @@ jobs:
         run: |
           [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?$ ]] || { echo "::error::the tag must be vX.Y.Z or vX.Y.Z-rc.N"; exit 1; }
           for i in server:server agent:agent agent:controller; do
-            grep -q "repository: ghcr.io/$OWNER/kubeknock-${i#*:}\$" "charts/${i%:*}/values.yaml" || { echo "::error::charts/${i%:*} does not name ghcr.io/$OWNER/kubeknock-${i#*:}"; exit 1; }
+            f="charts/kubeknock/charts/${i%:*}/values.yaml"
+            grep -q "repository: ghcr.io/$OWNER/kubeknock-${i#*:}\$" "$f" || { echo "::error::$f does not name ghcr.io/$OWNER/kubeknock-${i#*:}"; exit 1; }
           done
           echo "version=${TAG#v}" >>"$GITHUB_OUTPUT"
           [[ "$TAG" == *-rc.* ]] && echo prerelease=true >>"$GITHUB_OUTPUT" || echo prerelease=false >>"$GITHUB_OUTPUT"
@@ -152,7 +153,7 @@ jobs:
           path: digest-*.txt
           if-no-files-found: error
 
-  charts:
+  chart:
     needs: [validate, images]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
@@ -168,30 +169,28 @@ jobs:
         with:
           persist-credentials: false
       - run: make tools # the pinned Helm
-      - name: Package the charts
-        run: |
-          mkdir dist
-          for c in server agent; do .tools/bin/helm package "charts/$c" --version "$VERSION" --app-version "$VERSION" --destination dist; done
+      - name: Package the chart
+        run: mkdir dist && hack/package-chart.sh "$VERSION" dist
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         if: ${{ !github.event.repository.private }}
         with:
           subject-path: dist/*.tgz
-      - name: Publish the charts
+      - name: Publish the chart
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           USER_NAME: ${{ github.actor }}
           OWNER: ${{ github.repository_owner }}
         run: |
           .tools/bin/helm registry login ghcr.io -u "$USER_NAME" --password-stdin <<<"$TOKEN"
-          for c in dist/*.tgz; do .tools/bin/helm push "$c" "oci://ghcr.io/$OWNER/charts"; done
+          .tools/bin/helm push "dist/kubeknock-$VERSION.tgz" "oci://ghcr.io/$OWNER/charts"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-charts
+          name: release-chart
           path: dist/*.tgz
           if-no-files-found: error
 
   publish:
-    needs: [validate, build, images, charts]
+    needs: [validate, build, images, chart]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -210,7 +209,7 @@ jobs:
       - name: Checksums and digests
         run: |
           sort digests/digest-*.txt >dist/IMAGE-DIGESTS.txt
-          [ "$(wc -l <dist/IMAGE-DIGESTS.txt)" = 3 ] && [ "$(find dist -name 'kubeknock-*' | wc -l)" = 6 ] # four clients, two charts
+          [ "$(wc -l <dist/IMAGE-DIGESTS.txt)" = 3 ] && [ "$(find dist -name 'kubeknock-*' | wc -l)" = 5 ] # four clients and the chart
           cd dist && sha256sum -- * >../SHA256SUMS && mv ../SHA256SUMS .
           cat IMAGE-DIGESTS.txt SHA256SUMS
       - name: Create the release
@@ -223,5 +222,5 @@ jobs:
           PRERELEASE: ${{ needs.validate.outputs.prerelease }}
         run: |
           # shellcheck disable=SC2016
-          printf 'Charts: `oci://ghcr.io/%s/charts/kubeknock-server` and `kubeknock-agent`, version `%s`. They use the images listed in `IMAGE-DIGESTS.txt`.\n' "$OWNER" "$VERSION" >notes.md
+          printf '```sh\nhelm install kubeknock oci://ghcr.io/%s/charts/kubeknock --version %s --namespace kubeknock --create-namespace\n```\n' "$OWNER" "$VERSION" >notes.md
           gh release create "$TAG" dist/* --verify-tag --title "KubeKnock $VERSION" --notes-file notes.md --generate-notes --prerelease="$PRERELEASE"

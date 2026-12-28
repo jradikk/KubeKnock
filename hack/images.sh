@@ -13,7 +13,7 @@ mkdir -p "$STATE/images"
 for arch in arm64 amd64; do
   for i in agent server controller tool; do
     out="$STATE/images/$i.tar"; [ $arch = arm64 ] || out="$STATE/images/$i-$arch.tar"
-    sudo docker buildx build -q --platform "linux/$arch" --provenance=false --target "$i" -t "kubeknock-$i:dev" --output "type=docker,dest=$out" .
+    sudo docker buildx build -q --platform "linux/$arch" --provenance=false --target "$i" -t "kubeknock-$i:dev" --output "type=docker,dest=$out" . >/dev/null 2>"$STATE/image.log" || { show <"$STATE/image.log"; die "cannot build the image $i for $arch"; }
     sudo chown "$(id -u):$(id -g)" "$out"
   done
 done

@@ -1,1 +1,0 @@
-# deploy on flannel, 2026-12-26T12:07:27+00:00, kernel 7.0.0-28-generic

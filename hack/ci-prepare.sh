@@ -20,9 +20,10 @@ fi
 err="$(sudo bpftool -j prog 2>&1 >/dev/null)" || die "bpftool does not work, so the checks would prove nothing: $err"
 missing=""; for m in nfnetlink_queue nft_queue nft_ct nft_socket nft_reject_inet nf_conntrack_netlink inet_diag; do sudo modprobe "$m" || missing="$missing $m"; done
 [ -z "$missing" ] || die "kernel $(uname -r) has no$missing"
-# As in setup-host.sh: Docker must not block the networks of the clusters.
+# As in setup-host.sh: Docker must not block the networks of the clusters. The older image
+# store of Docker, which GitHub still uses, cannot write images to files.
 sudo mkdir -p /etc/docker; [ -s /etc/docker/daemon.json ] || echo '{}' | sudo tee /etc/docker/daemon.json >/dev/null
-new="$(sudo jq '. + {"ip-forward-no-drop": true}' /etc/docker/daemon.json)"; echo "$new" | sudo tee /etc/docker/daemon.json >/dev/null
+new="$(sudo jq '. + {"ip-forward-no-drop": true, "features": {"containerd-snapshotter": true}}' /etc/docker/daemon.json)"; echo "$new" | sudo tee /etc/docker/daemon.json >/dev/null
 # It runs already and has done so. setup-host.sh stops it next, which restores these settings.
 sudo iptables -P FORWARD ACCEPT; sudo ip6tables -P FORWARD ACCEPT
 sudo mkdir -p /var/lib/kubeknock-test

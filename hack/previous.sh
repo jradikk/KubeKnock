@@ -14,7 +14,7 @@ for c in agent:cmd/agent sidecar:cmd/sidecar cni:cmd/cni server:cmd/server contr
   nice -n 10 go build -trimpath -ldflags "-s -w -X kubeknock/internal/product.Version=previous" -o "bin/linux-$arch/${c%%:*}" "./${c#*:}"
 done
 for i in agent server controller; do
-  sudo docker buildx build -q --platform "linux/$arch" --provenance=false --target "$i" -t "kubeknock-$i:previous" --output "type=docker,dest=$D/$i.tar" . >/dev/null
+  sudo docker buildx build -q --platform "linux/$arch" --provenance=false --target "$i" -t "kubeknock-$i:previous" --output "type=docker,dest=$D/$i.tar" . >/dev/null 2>"$STATE/image.log" || { show <"$STATE/image.log"; die "cannot build the older image $i"; }
   sudo chown "$(id -u):$(id -g)" "$D/$i.tar"
 done
 rm -rf bin; echo "$id" >"$D/id"

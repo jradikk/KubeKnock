@@ -39,7 +39,11 @@ func TestParseServer(t *testing.T) {
 	if c, err := parseServer([]byte(good + "oidc: {url: https://old.example}\n")); err != nil || c.URL != "https://old.example" {
 		t.Error(c, err)
 	}
-	for _, bad := range []string{strings.Replace(good, "names: [x]", "names: []", 1), strings.Replace(good, "trustDomain: t\n", "", 1), good + "typo: 1\n", good + "api: {certFile: x}\n", good + "url: http://kk.example\n", good + "url: https://kk.example/x\n", good + "mcp: {enabled: true}\n",
+	const local = "localCluster: {name: main, agentNamespace: kk, agentServiceAccount: a, controllerServiceAccount: c}\n"
+	if c, err := parseServer([]byte(good + local)); err != nil || c.LocalCluster.Name != "main" {
+		t.Error(c, err)
+	}
+	for _, bad := range []string{good + "localCluster: {name: main}\n", good + strings.Replace(local, "main", "a/b", 1), good + strings.Replace(local, "Account: c", "Account: a", 1), strings.Replace(good, "names: [x]", "names: []", 1), strings.Replace(good, "trustDomain: t\n", "", 1), good + "typo: 1\n", good + "api: {certFile: x}\n", good + "url: http://kk.example\n", good + "url: https://kk.example/x\n", good + "mcp: {enabled: true}\n",
 		good + "url: https://kk.example\nmcp: {enabled: true, loginLifetime: 1m}\n", good + "url: https://kk.example\nmcp: {enabled: true}\nui: {enabled: false}\n", strings.Replace(good, "ServerConfig", "AgentConfig", 1)} {
 		if _, err := parseServer([]byte(bad)); err == nil {
 			t.Errorf("accepted:\n%s", bad)

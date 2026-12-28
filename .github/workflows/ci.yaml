@@ -125,7 +125,7 @@ jobs:
       - name: Create the cluster, run the tests, remove it
         env:
           SKIP_BUILD: 1
-          GUIDE: 1 # only the profile flannel follows the guide
+          GUIDE: 1 # only the profile flannel installs as the README says
           REPORT: ${{ github.workspace }}/.state/report
         run: hack/verify.sh 1 "$PROFILE"
       - name: Result

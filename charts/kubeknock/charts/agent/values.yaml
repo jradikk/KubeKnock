@@ -1,0 +1,154 @@
+# Replaces the name of the release in the names of all objects.
+fullnameOverride: ""
+
+# Name of this cluster in events. Required.
+cluster:
+  name: ""
+  # DNS servers that workloads may always reach, and whose answers are trusted for
+  # host names. Empty: the resolvers of the cluster, found automatically.
+  resolvers: []
+
+image:
+  # For an installation without internet access, point this at your own registry.
+  repository: ghcr.io/jradikk/kubeknock-agent
+  tag: ""
+  # Set the digest to pin the image. It takes precedence over the tag.
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Who protects the pods of a namespace. daemonset: the agent on their node. sidecar: an
+# agent in each pod, added when the pod is created; this needs a server, and is meant
+# for nodes on which nothing privileged may run. kube-system and the namespace of this
+# release never get sidecars. Existing pods change over when they are created again.
+agentMode:
+  default: daemonset
+  # Namespaces that differ, for example {team-a: sidecar}.
+  namespaces: {}
+
+sidecar:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 24Mi
+    limits:
+      memory: 96Mi
+  webhook:
+    port: 9443
+    # A Secret with tls.crt, tls.key and ca.crt for <release>-webhook.<namespace>.svc.
+    # Empty: the chart makes one. Set it when you render the chart without access to
+    # the cluster, because every rendering would make a new one.
+    existingSecret: ""
+    # The same ca.crt as text. Required with existingSecret.
+    caCert: ""
+
+defaults:
+  # permissive: log only. restrictive: block what no rule allows.
+  mode: permissive
+  # What happens to connections that no rule covers in restrictive mode. hold: they
+  # wait for an approval, which needs a server. deny: they are refused. Empty: hold
+  # with a server, deny without.
+  onUnmatched: ""
+  # What happens to new connections in restrictive mode while the agent is down:
+  # closed blocks them, open lets them pass.
+  failurePolicy: closed
+  # Namespaces that differ, for example {ingress: open}.
+  namespaceFailurePolicy: {}
+
+# With a server, rules and modes come from there, and the two settings below for rules
+# as files cannot be used.
+server:
+  # host:port, for example kubeknock-server-agents.kubeknock.svc:8443
+  address: ""
+  # Root certificates of the server (PEM). Required with an address: a server is
+  # never trusted on first use.
+  caCert: ""
+  # Use a ConfigMap with the key "ca.crt" instead.
+  existingCAConfigMap: ""
+  # How often an agent compares its rules with the server, besides getting changes
+  # at once.
+  syncInterval: 10s
+
+# Reports pods and Services to the server. Runs only if there is one.
+controller:
+  image:
+    repository: ghcr.io/jradikk/kubeknock-controller
+    tag: ""
+    digest: ""
+  port: 9466
+  resources:
+    requests:
+      cpu: 20m
+      memory: 48Mi
+    limits:
+      memory: 256Mi
+
+# Rules and modes as files, for example:
+#   web.yaml: |
+#     apiVersion: kubeknock.io/v1alpha1
+#     kind: ConnectionRule
+#     ...
+rules: {}
+# Use a ConfigMap that you manage yourself instead.
+existingRulesConfigMap: ""
+
+# Limits for connections that wait for an approval. An approval request stays open in
+# any case, and the application only sees that its connection is slow.
+hold:
+  packetMaxAge:
+    tcp: 180s
+    udp: 30s
+  maxPerPod: 256
+  maxPerNode: 4096
+
+cni:
+  # Protects pods from their first packet. Without it, a new pod is unprotected
+  # until the agent finds it.
+  enabled: true
+  # allow: a pod starts unprotected if the agent does not answer, and an alert is
+  # raised. block: the pod waits.
+  onAgentUnavailable: allow
+  # Empty: ask the container runtime.
+  confDir: ""
+  binDir: ""
+  runtimeSocket: ""
+
+mesh:
+  # Where Istio's ztunnel runs, if Istio ambient is installed.
+  namespace: istio-system
+  daemonSet: ztunnel
+
+datapath:
+  conntrackMarkMask: "0x30000000"
+  # Record which program opens a connection, with small eBPF programs on the node.
+  # Rules can then name a program. Sidecars cannot do this.
+  processAttribution: true
+
+logging:
+  # all, aggregated or denied
+  level: aggregated
+  aggregationInterval: 60s
+  # Send the events also to an OpenTelemetry collector, with OTLP over HTTP, for example
+  # to http://collector.observability.svc:4318. They always go to stdout as well.
+  otlp:
+    enabled: false
+    endpoint: ""
+    # Root certificate of the collector (PEM). Required with https.
+    caCert: ""
+
+metrics:
+  port: 9464
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+priorityClassName: system-node-critical
+nodeSelector:
+  kubernetes.io/os: linux
+# Every node needs the agent, whatever its taints.
+tolerations:
+  - operator: Exists

@@ -117,7 +117,7 @@ leftovers() {
     sudo nft list ruleset 2>/dev/null | grep -E 'KUBE-|CNI-|FLANNEL|CILIUM|ISTIO|kubeknock|kk_airgap' | head -5 || true
     ip rule | grep -vE '^(0|32766|32767):' || true
     sudo bpftool -j prog 2>/dev/null | jq -r '.[].name // empty' | grep -E '^(cil_|tail_|sock[46]_|kk_)' || true
-    pgrep -af 'containerd-shim|k3s |bin/m0 agent|^/agent run|^/sidecar run' || true
+    pgrep -af 'containerd-shim|k3s |^/agent run|^/sidecar run' || true
   } | sort -u
 }
 

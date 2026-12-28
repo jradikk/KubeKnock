@@ -1,0 +1,160 @@
+# Replaces the name of the release in the names of all objects.
+fullnameOverride: ""
+
+image:
+  # For an installation without internet access, point this at your own registry.
+  repository: ghcr.io/jradikk/kubeknock-server
+  tag: ""
+  # Set the digest to pin the image. It takes precedence over the tag.
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Two or more give high availability. They share all state through PostgreSQL.
+replicas: 1
+
+# First part of every identity: spiffe://<trustDomain>/cluster/... Changing it later
+# means that every agent has to enrol again.
+trustDomain: kubeknock.local
+
+database:
+  # A Secret with the key "url", for example
+  # postgres://user:password@host:5432/name?sslmode=verify-full, for PostgreSQL 15 or
+  # later. Empty: the chart runs a small PostgreSQL of its own. It has no backups and
+  # no second copy, so take your own database for anything important.
+  existingSecret: ""
+  # The rest is for the database of the chart.
+  image: docker.io/library/postgres:18.7-alpine3.24@sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df
+  persistence:
+    # Without it, all rules and history are lost when the pod is replaced.
+    enabled: true
+    size: 5Gi
+    # Empty: the default StorageClass of the cluster.
+    storageClass: ""
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+# Register the cluster that the server runs in. The agents must be in the same namespace.
+localCluster:
+  enabled: false
+  name: ""
+  agentServiceAccount: kubeknock-agent
+  controllerServiceAccount: kubeknock-agent-controller
+
+ca:
+  # A Secret with tls.crt and tls.key of a certificate authority, as cert-manager
+  # makes them. During a rotation, the optional key "bundle.crt" has the other root.
+  # Empty: the chart makes one and keeps it, also after an uninstall. Set it when
+  # you render the chart without access to the cluster (helm template, Argo CD),
+  # because every rendering would make a new one.
+  # The chart puts the certificate, without its key, into the ConfigMap <release>-ca for
+  # the agents.
+  existingSecret: ""
+  # How long the certificates of agents and of the server are valid, from 1m to 24h.
+  # They are renewed after half of it. An agent that cannot renew keeps its rules.
+  certificateLifetime: 24h
+
+# Where people open the UI, for example https://kubeknock.example.com. Single sign-on
+# and MCP need it, and alerts link to it. It must be HTTPS, without a path.
+url: ""
+
+# Opens the UI and the API to people through the ingress controller of the cluster. "url"
+# is then https://<host>, if it is empty.
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  annotations: {}
+  # A Secret of the type kubernetes.io/tls. Empty: the certificate of the controller.
+  tlsSecret: ""
+
+ui:
+  # The API is the same without the UI.
+  enabled: true
+
+bootstrapAdmin:
+  # A Secret with the key "token", of at least 32 characters. Empty: the chart
+  # makes one, with the same restriction as above.
+  existingSecret: ""
+  # Set this to false once an administrator can log in through OIDC.
+  enabled: true
+
+oidc:
+  # Address of the identity provider. Empty: only the bootstrap administrator can
+  # log in. Register https://<host of url>/auth/callback there.
+  issuer: ""
+  clientID: ""
+  # A Secret with the key "clientSecret". Empty for a public client.
+  existingSecret: ""
+  # A ConfigMap with the key "ca.crt", if the provider has a private root certificate.
+  caConfigMap: ""
+  # The older place of the setting "url" above. It is used if that one is empty.
+  url: ""
+  scopes: [profile, email]
+  usernameClaim: preferred_username
+  groupsClaim: groups
+  # Further clients of the provider whose tokens the API accepts.
+  audiences: []
+
+mcp:
+  # Let people connect AI applications at <url>/mcp, which then act for them. Such an
+  # application gets what its person allows, but never the rights of an administrator.
+  enabled: false
+  # After this, the person has to connect the application again. From 1h to 720h.
+  loginLifetime: 168h
+  # Read the descriptions that applications publish at public addresses. Turn it off
+  # if the server cannot reach the internet; applications then register at the server.
+  clientDocuments: true
+
+# The key for the access tokens and secrets of alert destinations in the database.
+secretKey:
+  # A Secret with the key "key", of at least 32 characters. Empty: the chart makes one
+  # and keeps it, with the same restriction as for the certificate authority.
+  existingSecret: ""
+
+# Alerts are set up in the UI, not here. The following is for programs.
+# Addresses that hear about new and resolved approval requests, for example
+#   - name: chat
+#     url: https://hooks.example.com/kubeknock
+#     existingSecret: chat-hook   # with the key "secret", at least 24 characters
+# The messages are signed as the Standard Webhooks specification describes.
+webhooks: []
+
+agents:
+  # Further DNS names or addresses under which agents reach this server from other
+  # clusters. The names of the Service are always included.
+  names: []
+  service:
+    type: ClusterIP
+    port: 8443
+    nodePort: null
+    annotations: {}
+
+api:
+  # A Secret of the type kubernetes.io/tls. Without it the API is plain HTTP, so put
+  # an ingress with TLS in front of it.
+  tlsSecret: ""
+  service:
+    type: ClusterIP
+    port: 8080
+    nodePort: null
+    annotations: {}
+
+metrics:
+  port: 9465
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 512Mi
+
+nodeSelector:
+  kubernetes.io/os: linux
+tolerations: []
+affinity: {}
