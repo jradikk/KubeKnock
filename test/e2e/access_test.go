@@ -217,11 +217,12 @@ func alerts(t *testing.T) {
 		t.Helper()
 		api(t, "PUT", "alerts/"+kind, map[string]any{"alert": map[string]any{"enabled": true, "limit": limit, "destinationId": to}})
 	}
-	set("ALERT_KIND_REQUEST_WAITING", 0, web)
 	set("ALERT_KIND_RESTRICTIVE_OFF", 0, room)
 
 	background(t, "strict/c-none", "tcp4", join(ext1v4, 8104), "2s").ends(t, 20*time.Second, "timeout")
 	r := waitRequest(t, "c-none", 8104)
+	// Only now: older requests of the same pod wait too, and one alert covers a workload.
+	set("ALERT_KIND_REQUEST_WAITING", 0, web)
 	mode := func(m string) {
 		t.Helper()
 		api(t, "PUT", "modes", map[string]any{"mode": map[string]any{"cluster": cluster, "namespace": "learn", "mode": m}, "comment": "e2e"})

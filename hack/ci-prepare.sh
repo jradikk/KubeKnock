@@ -3,7 +3,7 @@
 # which exist for one job: it removes programs that are installed there.
 source "$(dirname "$0")/lib.sh"
 on_github || die "this is only for the machines of GitHub"
-sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/share/swift /etc/cni /opt/cni
+sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/share/swift /etc/cni /opt/cni /var/lib/cni
 # The checks for changes of the machine need bpftool, and the agent kernel modules.
 sudo apt-get update -qq
 for p in "linux-tools-$(uname -r)" "linux-modules-extra-$(uname -r)"; do
