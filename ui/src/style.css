@@ -89,6 +89,7 @@ details[open] > summary { margin-bottom: 12px }
 .t button.compact { min-height: 40px; padding: 0 12px; white-space: nowrap }
 .w560 { min-width: 560px } .w620 { min-width: 620px } .w660 { min-width: 660px } .w980 { min-width: 980px }
 .glyph { flex: none }
+.glyph.back { transform: scaleX(-1) }
 .ticks { margin-top: 4px; height: 8px; max-width: 60px; background: repeating-linear-gradient(90deg, var(--orange) 0 2px, transparent 2px 5px) }
 
 /* --- the frame */

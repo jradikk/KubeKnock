@@ -111,6 +111,9 @@ test('connections: filter and create a rule from one', async ({ page }) => {
   await login(page)
   await open(page, 'Connections')
   await expect(page.getByRole('row', { name: /kube-dns/ })).toContainText('Built-in: Cluster DNS')
+  const incoming = page.getByRole('row', { name: /shop\/db.*from monitoring\/exporter on port 5432/ }), outgoing = page.getByRole('row', { name: /shop\/db.*to backup\.example:443/ })
+  await expect(incoming.locator('.glyph')).toHaveCSS('transform', 'matrix(-1, 0, 0, 1, 0, 0)')
+  await expect(outgoing.locator('.glyph')).toHaveCSS('transform', 'none')
   await shot(page, 'connections')
   await page.getByLabel('Only what restrictive mode would block').check()
   await expect(page.getByRole('row', { name: /kube-dns/ })).toHaveCount(0)
@@ -223,6 +226,10 @@ test('suggestions become rules', async ({ page }) => {
   await page.getByRole('button', { name: 'c1' }).click()
   const bank = page.getByRole('region', { name: 'Namespace bank' })
   await expect(bank).toContainText('rates.example:80')
+  // The arrow runs from the side that connects to the side that accepts, which has the port.
+  const incoming = page.getByRole('region', { name: 'Namespace shop' }).locator('.what', { hasText: 'monitoring/exporter' })
+  await expect(incoming).toHaveText('monitoring/exportershop/db:5432')
+  await expect(incoming.locator('.name')).toHaveText('shop/db')
   await expect(page.getByRole('button', { name: 'Save rules' })).toBeDisabled() // nothing is chosen for anybody
   await bank.getByRole('checkbox').check()
   await bank.getByRole('button', { name: 'Edit' }).click()

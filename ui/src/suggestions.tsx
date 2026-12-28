@@ -41,10 +41,11 @@ export function Suggestions() {
     {!where ? <ChooseCluster page="Suggestions" /> : !data ? !error && <Loading /> : !list.length ? <Empty title={`No suggestions for this ${namespace ? 'namespace' : 'cluster'}`}>Drafts appear when traffic passes without a rule.</Empty> : <>
       <p className="muted small">Check each one: a rule also allows what should not have happened.{data.more && ' There was more traffic than could be read. Come back after saving these.'}</p>
       <div className="groups">{groups.map(ns => <section key={ns} aria-label={`Namespace ${ns}`}><h2 className="group-name">{ns}</h2>{list.filter(s => (s.rule?.scope?.namespace ?? '') === ns).map(s => {
-        const k = keyOf(s), d = draft(s), may = mine.includes(s), to = d.direction === 'DIRECTION_INGRESS' ? 'from ' : ''
+        const k = keyOf(s), d = draft(s), may = mine.includes(s), incoming = d.direction === 'DIRECTION_INGRESS', port = <span className="muted">:{d.ports || 'Any'}</span>
         return <div key={k} className={open === k ? 'draft open' : 'draft'}>
-          <div className="line"><label className="check pick"><input type="checkbox" aria-label={`Select ${d.applies} ${to || 'to '}${d.peer}`} checked={picked.has(k) && may} disabled={!may} onChange={() => toggle(k)} /></label>
-            <div className="what mono"><span className="name">{d.applies}</span><Glyph look="draft" /><span>{to}{d.peer}<span className="muted">:{d.ports || 'Any'}</span></span></div>
+          <div className="line"><label className="check pick"><input type="checkbox" aria-label={`Select ${d.applies} ${incoming ? 'from' : 'to'} ${d.peer}`} checked={picked.has(k) && may} disabled={!may} onChange={() => toggle(k)} /></label>
+            <div className="what mono">{incoming ? <><span>{d.peer}</span><Glyph look="draft" /><span><span className="name">{d.applies}</span>{port}</span></>
+              : <><span className="name">{d.applies}</span><Glyph look="draft" /><span>{d.peer}{port}</span></>}</div>
             <span className="seen muted small" title={`Last seen ${fullTime(s.lastSeen)}`}>{count(s.connections)} {s.connections === '1' ? 'connection' : 'connections'}, 7 days</span>
             {may && <button type="button" aria-expanded={open === k} onClick={() => setOpen(open === k ? '' : k)}>{open === k ? 'Done' : 'Edit'}</button>}</div>
           {open === k && <div className="fields"><RuleFields draft={d} old={s.rule!} set={p => setDrafts(all => ({ ...all, [k]: { ...(all[k] ?? d), ...p } }))} /></div>}

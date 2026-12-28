@@ -127,13 +127,13 @@ export function Rules() {
       <section className="wide col" aria-label="All rules">
         <div className="search"><input type="search" aria-label="Find a rule" placeholder="Find a rule" value={filter} onChange={e => setFilter(e.target.value)} /><Segments label="Show" value={action} onChange={setAction} options={[['all', 'All'], ['Allow', 'Allow'], ['Deny', 'Deny']]} /></div>
         {!data ? !error && <Loading /> : !list.length ? <Empty title={data.rules?.length ? 'No rules match' : 'No rules yet'}>{data.rules?.length ? 'Try another word.' : 'Create one, or decide on a request under Approvals.'}</Empty>
-          : <div className="scroll"><table className="t w660"><thead><tr><th scope="col" style={{ width: '30%' }}>Rule</th><th scope="col" style={{ width: '23%' }}>Applies to</th><th scope="col" style={{ width: '25%' }}>Destination</th><th scope="col" style={{ width: '10%' }}>Ports</th><th scope="col">Ends</th></tr></thead>
+          : <div className="scroll"><table className="t w660"><thead><tr><th scope="col" style={{ width: '30%' }}>Rule</th><th scope="col" style={{ width: '23%' }}>Applies to</th><th scope="col" style={{ width: '25%' }}>To or from</th><th scope="col" style={{ width: '10%' }}>Ports</th><th scope="col">Ends</th></tr></thead>
             <tbody>{list.map(r => {
               const on = open?.rule.id === r.id
               return <tr key={r.id} className={on ? 'open' : ended(r) ? 'ended' : undefined}>
                 <th scope="row"><button type="button" className="whole" aria-pressed={on} onClick={() => show(r)}><Glyph look={r.action === 'ACTION_DENY' ? 'denied' : 'allowed'} /><span className="breaks"><strong>{r.name}</strong><br /><span className="muted small">{actionName(r)}</span></span></button></th>
                 <td><div className="mono">{scopeText(r.scope)}</div><div className="muted small">{clusterName(r)}</div></td>
-                <td className="mono">{directionName(r.direction) === 'from' && 'from '}{peerText(r.peer)}</td><td className="mono">{portsText(r.ports)}</td><td>{endsText(r)}</td></tr>
+                <td className="mono">{directionName(r.direction)} {peerText(r.peer)}</td><td className="mono">{portsText(r.ports)}</td><td>{endsText(r)}</td></tr>
             })}</tbody></table></div>}
       </section>
       {open && <Panel key={`${open.rule.id} ${open.turn}`} rule={open.rule} onSaved={(r, m) => { show(r, m); reload() }} onDeleted={() => { show(undefined, `Deleted “${open.rule.name}”.`); reload() }} />}

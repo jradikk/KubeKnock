@@ -181,3 +181,5 @@ Choices made while building KubeKnock that the specification left open, and smal
 **82. The first version of the API path for the repeat time could not be reached.** Another path matched first. The unit test had called the function and not the address. It is `/api/v1/alert-repeat` now, and the tests use HTTP.
 
 **83. Names in the audit log and in messages are readable**, such as `shop/db:5432`, and not the internal form.
+
+**84. An arrow points from the side that connects to the side that accepts.** The port stands at the side that accepts. The suggestions write an incoming connection as `caller → workload:port`, with the workload that the rule applies to in bold. In tables where the workload has its own column, the arrow is turned instead, and the text says `from caller on port …`. The audit log and the alerts use the same words. Before, the arrow always pointed away from the workload, and the port of an incoming connection stood at the caller.

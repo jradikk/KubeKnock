@@ -65,6 +65,13 @@ export const workload = (w?: Workload, ns?: string) => `${ns ? ns + '/' : ''}${w
 export const directionName = (d?: Direction) => (d === 'DIRECTION_INGRESS' ? 'from' : 'to')
 // TCP is not named, because nearly everything uses it.
 export const portText = (p?: Port) => (p?.protocol === 'PROTOCOL_UDP' ? `UDP${p.port ? ` ${p.port}` : ''}` : `${p?.port || 'TCP'}`)
+// wayText says who connects to what. The port belongs to the side that accepts: to the
+// peer of an outgoing connection, and to the workload itself of an incoming one.
+export function wayText(c: Port & { direction?: Direction; peer?: Peer }) {
+  const port = portText(c)
+  if (c.direction !== 'DIRECTION_INGRESS') return `to ${peerText(c.peer)}${c.peer ? `:${port}` : ''}`
+  return `from ${peerText(c.peer)}${c.peer ? ` on ${/^\d/.test(port) ? 'port ' : ''}${port}` : ''}`
+}
 export const portsText = (ps?: Port[]) => (ps?.length ? ps.map(portText).join(', ') : 'Any')
 export const scopeText = (s?: Scope) => (s?.workload ? workload(s.workload, s.namespace) : s?.namespace ? `${s.namespace}/*` : 'Every workload')
 export function peerText(p?: Peer): string {
@@ -115,9 +122,10 @@ const looks: Record<Look | 'draft', { color: string; line: string; mark: string;
   held: { color: '#C2500A', line: 'M1 8H20', mark: 'M22 1v14', width: 4 },
   denied: { color: '#152329', line: 'M1 8H18', mark: 'M21 1v14M28 1v14', width: 4 },
 }
-export function Glyph({ look }: { look: Look | 'draft' }) {
+// Glyph is an arrow away from the workload on its left. For an incoming connection, back turns it.
+export function Glyph({ look, back }: { look: Look | 'draft'; back?: boolean }) {
   const g = looks[look]
-  return <svg className="glyph" aria-hidden="true" width="44" height="16" viewBox="0 0 44 16" fill="none" stroke={g.color}><path d={g.line} strokeWidth="1.8" strokeDasharray={g.dash} /><path d={g.mark} strokeWidth={g.width} /></svg>
+  return <svg className={back ? 'glyph back' : 'glyph'} aria-hidden="true" width="44" height="16" viewBox="0 0 44 16" fill="none" stroke={g.color}><path d={g.line} strokeWidth="1.8" strokeDasharray={g.dash} /><path d={g.mark} strokeWidth={g.width} /></svg>
 }
 
 // --- building blocks

@@ -93,8 +93,9 @@ func PeerName(s *rules.PeerSpec) string {
 	return "any"
 }
 
-// PeerText turns a name from PeerName into what people read and write in the UI.
-func PeerText(name string, port uint32) string {
+// PeerText turns a name from PeerName into what people read and write in the UI. The port
+// belongs to the side that accepts. For an incoming connection that is not the peer.
+func PeerText(name string, port uint32, incoming bool) string {
 	kind, rest, _ := strings.Cut(name, "/")
 	switch kind {
 	case "":
@@ -110,10 +111,13 @@ func PeerText(name string, port uint32) string {
 	case "cidr":
 		if p, err := netip.ParsePrefix(rest); err == nil && p.IsSingleIP() {
 			rest = p.Addr().String()
-			if port > 0 && p.Addr().Is6() {
+			if port > 0 && !incoming && p.Addr().Is6() {
 				rest = "[" + rest + "]"
 			}
 		}
+	}
+	if port > 0 && incoming {
+		return rest + " on port " + strconv.Itoa(int(port))
 	}
 	if port > 0 {
 		rest += ":" + strconv.Itoa(int(port))

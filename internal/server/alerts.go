@@ -191,7 +191,7 @@ func (a *Alerts) message(b *store.AlertBody) *message {
 	case apiv1.AlertKind_ALERT_KIND_REQUEST_WAITING:
 		m.Type, m.Title, path = "alert.request_waiting", plural(n, "A workload waits for a decision", "%d workloads wait for a decision"), "/approvals"
 		line = func(i *store.AlertItem) string {
-			s := fmt.Sprintf("%s: %s, first at %s. Peers: %s", place(i), plural(int(i.Count), "1 request", "%d requests"), at(i.Since), strings.Join(i.To, ", "))
+			s := fmt.Sprintf("%s: %s, first at %s. Connections: %s", place(i), plural(int(i.Count), "1 request", "%d requests"), at(i.Since), strings.Join(i.To, ", "))
 			if int(i.Count) > len(i.To) {
 				s += " and more"
 			}

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { call, type Connection, type Mode, type ModeSetting, type WorkloadInfo } from './api'
-import { ChooseCluster, Empty, Field, Link, Loading, Note, Page, Problem, Segments, can, count, directionName, many, peerText, portText, upper, useAction, useApp, useData, workload } from './lib'
+import { ChooseCluster, Empty, Field, Link, Loading, Note, Page, Problem, Segments, can, count, many, upper, useAction, useApp, useData, wayText, workload } from './lib'
 
 const modes = [['MODE_PERMISSIVE', 'Permissive'], ['MODE_RESTRICTIVE', 'Restrictive']] as const
 type Set2 = 'MODE_PERMISSIVE' | 'MODE_RESTRICTIVE'
@@ -25,7 +25,7 @@ function Ask({ to, busy, onYes, onNo }: { to: ModeSetting; busy: boolean; onYes:
   return <section className="side col tinted" aria-label="Before you switch">
     <div><h2 className="breaks">Switch {place(to)} to restrictive?</h2><p className="muted small">{!data ? '' : list.length ? 'In the last 7 days, these connections would have been held or blocked.' : 'In the last 7 days, nothing would have been held or blocked.'}</p></div>
     <Problem>{error}</Problem>
-    {!data ? !error && <Loading /> : list.length > 0 && <ul className="lines hits">{list.map((c, i) => <li key={i}><div className="mono"><span className="name">{workload(c.workload, c.namespace)}</span><br /><span className="muted">{directionName(c.direction)} {peerText(c.peer)}{c.peer && `:${portText(c)}`}</span></div>
+    {!data ? !error && <Loading /> : list.length > 0 && <ul className="lines hits">{list.map((c, i) => <li key={i}><div className="mono"><span className="name">{workload(c.workload, c.namespace)}</span><br /><span className="muted">{wayText(c)}</span></div>
       <div className="n"><strong className="num">{count(c.count)}</strong><br />{c.currentAction === 'ACTION_DENY' ? 'blocked' : 'held'}</div></li>)}</ul>}
     {data?.more && <p className="small">There are more than can be shown here.</p>}
     <Field label="Reason (optional)"><input value={comment} maxLength={1000} onChange={e => setComment(e.target.value)} /></Field>

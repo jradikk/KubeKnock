@@ -352,7 +352,7 @@ func closeRequest(ctx context.Context, tx pgx.Tx, by Actor, r *requestRow, state
 		return err
 	}
 	return audit(ctx, tx, by, "request.close", r.Cluster+"/"+r.Namespace+"/"+r.Workload.Kind+"/"+r.Workload.Name,
-		map[string]string{"id": r.Id, "state": state.String(), "peer": hold.PeerText(peer, uint32(port)), "direction": r.Direction.String(), "rule": rule, "reason": by.Reason})
+		map[string]string{"id": r.Id, "state": state.String(), "peer": hold.PeerText(peer, uint32(port), r.Direction == apiv1.Direction_DIRECTION_INGRESS), "direction": r.Direction.String(), "rule": rule, "reason": by.Reason})
 }
 
 // Decision is what an approver chose.

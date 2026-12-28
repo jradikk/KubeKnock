@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Overview, Request } from './api'
-import { Empty, Link, Loading, Page, Problem, Segments, count, day, directionName, many, peerText, periods, portText, since as sinceText, upper, useApp, useData, verdicts, when, workload } from './lib'
+import { Empty, Link, Loading, Page, Problem, Segments, count, day, many, periods, since as sinceText, upper, useApp, useData, verdicts, wayText, when, workload } from './lib'
 
 const minute = 60_000, hour = 60 * minute
 // How many bars a period has, and how long each is.
@@ -65,7 +65,7 @@ function Waiting({ pending }: { pending: number }) {
   const list = data?.requests ?? []
   return <section className="narrow waiting" aria-label="Waiting requests">
     <div className="row"><strong className="big">{count(pending)}</strong><h2>{pending === 1 ? <>request is waiting<br />for a decision</> : <>requests are waiting<br />for a decision</>}</h2></div>
-    <ul className="lines">{list.map(r => <li key={r.id} className="mono"><span className="name">{workload(r.workload, r.namespace)}</span><span className="to">{directionName(r.direction)} {peerText(r.peer)}{r.peer && `:${portText(r)}`}</span></li>)}
+    <ul className="lines">{list.map(r => <li key={r.id} className="mono"><span className="name">{workload(r.workload, r.namespace)}</span><span className="to">{wayText(r)}</span></li>)}
       {pending > list.length && list.length > 0 && <li className="more small">and {count(pending - list.length)} more</li>}</ul>
     <Link className="button orange" to="/approvals">Review requests</Link>
   </section>

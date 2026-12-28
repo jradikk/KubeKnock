@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { call, type Me, type Request } from './api'
-import { Choice, Empty, Hidden, Loading, Note, Page, Problem, When, can, count, directionName, many, peerDetail, peerText, person, portText, useApp, useData, workload, type Options } from './lib'
+import { Choice, Empty, Hidden, Loading, Note, Page, Problem, When, can, count, directionName, many, peerDetail, peerText, person, portText, useApp, useData, wayText, workload, type Options } from './lib'
 
 type Sort = 'old' | 'new' | 'last' | 'attempts'
 type State = 'REQUEST_STATE_PENDING' | 'REQUEST_STATE_ALLOWED' | 'REQUEST_STATE_DENIED' | 'REQUEST_STATE_DISMISSED'
@@ -79,14 +79,14 @@ export function Approvals() {
           <Choice label="Order" value={sort} onChange={setSort} options={[['old', 'Oldest first'], ['new', 'Newest first'], ['last', 'Last attempt first'], ['attempts', 'Most attempts first']]} />
         </div>
         {!data ? !error && <Loading /> : !list.length ? (filter.trim() ? <Empty title="No requests match">Try another word.</Empty> : waiting ? <Empty title="Nothing is waiting">Every connection so far is covered by a rule or has been handled.</Empty> : <Empty title={`Nothing was ${word}`} />)
-          : <div className="scroll"><table className="t w660"><thead><tr>{approver && waiting && <th scope="col" style={{ width: 46 }}><Hidden>Select</Hidden></th>}<th scope="col" style={{ width: '27%' }}>Workload</th><th scope="col">Where to</th><th scope="col" style={{ width: '9%' }}>Port</th><th scope="col" style={{ width: '12%' }}>Attempts</th><th scope="col" style={{ width: '17%' }}>Seen</th>{!waiting && <th scope="col" style={{ width: '20%' }}>Decision</th>}</tr></thead>
+          : <div className="scroll"><table className="t w660"><thead><tr>{approver && waiting && <th scope="col" style={{ width: 46 }}><Hidden>Select</Hidden></th>}<th scope="col" style={{ width: '27%' }}>Workload</th><th scope="col">To or from</th><th scope="col" style={{ width: '9%' }}>Port</th><th scope="col" style={{ width: '12%' }}>Attempts</th><th scope="col" style={{ width: '17%' }}>Seen</th>{!waiting && <th scope="col" style={{ width: '20%' }}>Decision</th>}</tr></thead>
             <tbody>{list.map(r => {
               const more = [peerDetail(r.peer, r.lastPeer), r.process && `by ${r.process}`].filter(Boolean).join(', ')
               return <tr key={r.id} className={picked.includes(r) ? 'picked' : undefined}>
                 {approver && waiting && <td><label className="pick"><input type="checkbox" aria-label={`Select ${line(r)}`} checked={picked.includes(r)} disabled={busy || !mine.includes(r)} onChange={() => toggle(r.id)} /></label></td>}
                 <th scope="row"><div className="mono name">{workload(r.workload, r.namespace)}</div><div className="muted small">{r.cluster}{r.workloadGone && <span className="warn">, no longer running</span>}</div></th>
-                <td><div className="request"><svg className="glyph" aria-hidden="true" width="26" height="22" viewBox="0 0 26 22" fill="none"><path d="M0 11h15" stroke="#152329" strokeWidth="1.8" /><path d="M19 1v20" stroke="#C2500A" strokeWidth="4" /></svg>
-                  <div><span className="mono">{r.direction === 'DIRECTION_INGRESS' && 'from '}{peerText(r.peer)}</span>{more && <div className="muted small breaks">{more}</div>}</div></div></td>
+                <td><div className="request"><svg className={r.direction === 'DIRECTION_INGRESS' ? 'glyph back' : 'glyph'} aria-hidden="true" width="26" height="22" viewBox="0 0 26 22" fill="none"><path d="M0 11h15" stroke="#152329" strokeWidth="1.8" /><path d="M19 1v20" stroke="#C2500A" strokeWidth="4" /></svg>
+                  <div><span className="mono">{directionName(r.direction)} {peerText(r.peer)}</span>{more && <div className="muted small breaks">{more}</div>}</div></div></td>
                 <td className="mono">{r.peer && portText(r)}</td>
                 <td className="num"><strong>{count(r.attempts)}</strong><div aria-hidden="true" className="ticks" style={{ width: Math.min(Number(r.attempts), 12) * 5 }} /></td>
                 <td className="small num"><div>Last <When t={r.lastSeen} within /></div><div className="muted">First <When t={r.firstSeen} within /></div></td>
@@ -96,7 +96,7 @@ export function Approvals() {
       </section>
       {waiting && approver && <section className="side col" aria-label="Decision">
         <div><h2>{!picked.length ? 'Select a request to decide on it' : picked.length === 1 ? 'Let this connection through?' : `Decide on ${picked.length} requests`}</h2>
-          {picked.slice(0, 8).map(r => <div key={r.id} className="mono picked-one"><span className="name">{workload(r.workload, r.namespace)}</span><br /><span className="muted">{directionName(r.direction)} {peerText(r.peer)}{r.peer && `:${portText(r)}`}</span></div>)}
+          {picked.slice(0, 8).map(r => <div key={r.id} className="mono picked-one"><span className="name">{workload(r.workload, r.namespace)}</span><br /><span className="muted">{wayText(r)}</span></div>)}
           {picked.length > 8 && <p className="muted small">and {picked.length - 8} more</p>}</div>
         <fieldset><legend>For how long</legend><div className="options">{lengths.map(([v, t]) => <button key={v} type="button" aria-pressed={v === length} onClick={() => setLength(v)}>{t}</button>)}</div></fieldset>
         <div className="field"><label htmlFor="why">Reason <span className="muted plain-text">(optional)</span></label><textarea id="why" rows={2} value={reason} onChange={e => setReason(e.target.value)} maxLength={1000} /></div>
