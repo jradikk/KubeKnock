@@ -5,13 +5,11 @@ Last update: 2026-12-28
 | Milestone | State |
 |---|---|
 | M0 | Done. 261 of 261 checks passed in three rounds on three profiles; see `docs/m0-report.md` |
-| M1 to M6 | Written. The complete suite has run on every profile, some before the last fixes. The verification of at most 30 minutes (decision 71) has not passed in one piece yet |
+| M1 to M6 | Done. The verification passed on all six profiles on 2026-12-28, at commit `655f006`: 729 tests in 29 min 41 s, none failed or skipped. See `docs/reports/` |
 
 ## Next steps
 
-1. The verification: `REPORT=docs/reports/gate hack/verify.sh 1`, at most 30 minutes.
-2. `python3 -I hack/report.py docs/reports/gate` writes the reports. `docs/reports/notes.md` is written by hand.
-3. `make verify` from a clean clone.
+1. `make verify` from a clean clone.
 
 ## Things to know
 
