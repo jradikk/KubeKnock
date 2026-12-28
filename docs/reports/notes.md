@@ -10,6 +10,8 @@ What this can miss: a fault that shows only now and then, and a fault that shows
 
 There is older evidence against the second kind. On 2026-12-27, the complete suite ran once on every profile, at commit `a07b252` and with kernel 7.0.0-28. All tests passed on `flannel`, `ambient`, `cilium`, `multinode` and `multi`. On `airgap`, 282 passed and 2 failed, because of the fault that decision 70 describes. It was fixed, and all tests of the server then passed on `airgap`. The performance was measured on the same day and not again.
 
+The tables show the run at commit `655f006`: 729 tests in 29 min 41 s. Afterwards, `make verify` passed from a clean clone with empty caches, at commit `093907a`: the same 729 tests in 44 min, with all downloads. Only scripts and documents changed between the two. A first try from a clean clone stopped before the tests, because Docker Hub was slow and Kubernetes gives up on a download after 30 s. The scripts now download these images themselves and try again.
+
 `make verify FULL=1` still runs everything on every profile. It takes hours.
 
 ## Faults of the product that the tests on k3s found
