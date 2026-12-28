@@ -4,7 +4,7 @@ What the tables cannot say: the faults found on the way, the tests that were wro
 
 ## How much was run
 
-The whole verification may take 30 minutes at most. This was decided on 2026-12-28, see decision 71. So the tests ran once and not three times, and they are split over the profiles: `test/e2e/parts.txt` lists which profile runs what. Every test ran on at least one real cluster.
+The whole verification may take 30 minutes at most. This was decided on 2026-12-28, see decision 71. So the tests ran once and not three times, and they are split over the profiles: `test/e2e/parts.txt` lists which profile runs what. Every test ran on at least one real cluster. Five tests of held connections ran with the server and the DaemonSet, and not a second time with sidecars: approval after a timeout, port scan, 100 replicas, 7 days, and the end of a temporary rule. With sidecars, they passed in the complete suite of 2026-12-27.
 
 What this can miss: a fault that shows only now and then, and a fault that shows only on a profile that did not run that test. Three of the faults below were of the first kind.
 
