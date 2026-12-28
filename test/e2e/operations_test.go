@@ -53,8 +53,9 @@ func certificates(t *testing.T) {
 	server("ca.certificateLifetime=1m")
 	defer func() {
 		server("ca.certificateLifetime=24h")
-		// The next certificates are long again.
-		eventually(t, 90*time.Second, "certificates for a day", func() bool { return time.Until(expiries(t)[0]) > 23*time.Hour })
+		kubectl(t, "-n", agentNS, "rollout", "restart", "ds/"+agentDS) // not to wait for the next renewal
+		ready(t)
+		eventually(t, time.Minute, "certificates for a day", func() bool { return isConnected(t, "1")() && time.Until(expiries(t)[0]) > 23*time.Hour })
 	}()
 	kubectl(t, "-n", agentNS, "rollout", "restart", "ds/"+agentDS)
 	ready(t)

@@ -249,7 +249,7 @@ spec:
   expiresAt: "%s"
 `
 	defer setRules(t, base, "rules loaded")
-	until := time.Now().Add(45 * time.Second).UTC()
+	until := time.Now().Add(30 * time.Second).UTC()
 	setRules(t, fmt.Sprintf(allow, until.Format(time.RFC3339)), "rules loaded")
 	if time.Now().After(until.Add(-5 * time.Second)) {
 		t.Fatal("the cluster took too long to deliver the rules, so this proves nothing")
