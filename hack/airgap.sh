@@ -7,7 +7,8 @@ mirror_one() { # through a copy on disk: the registry forgets the manifests when
   local d; d="$TOOLS/cache/oci/$(tr '/:@' ___ <<<"$1")"
   if [ ! -e "$d" ]; then
     mkdir -p "$TOOLS/cache/oci" # a part from an earlier try is continued
-    "$CRANE" pull --format=oci "$1" "$d.part" && mv "$d.part" "$d" || return 1
+    wait_for 1800 "the download of $1" timeout 600 "$CRANE" pull --format=oci "$1" "$d.part"
+    mv "$d.part" "$d"
   fi
   "$CRANE" push "$d" "127.0.0.1:$REGISTRY_PORT/${1#docker.io/}"
 }
