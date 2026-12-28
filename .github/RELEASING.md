@@ -18,6 +18,8 @@ The end-to-end jobs run `hack/verify.sh`, the same script as `make verify`. The 
 
 ## Release
 
+If users must know something, such as a change in behaviour, write it into `.github/release-notes/X.Y.Z.md` first. It becomes part of the release text.
+
 ```console
 git tag -a v0.1.0 -m "KubeKnock 0.1.0"
 git push origin v0.1.0
