@@ -22,7 +22,7 @@ var accessSteps = []struct {
 	name string
 	fn   func(*testing.T)
 }{
-	{"Roles", roles}, {"Webhook", webhook}, {"Exemption", exemption}, {"LearnThenEnforce", learn}, {"Browser", browser},
+	{"Roles", roles}, {"Webhook", webhook}, {"Exemption", exemption}, {"LearnThenEnforce", learn}, {"Alerts", alerts}, {"Browser", browser},
 }
 
 func secretValue(t testing.TB, ns, name, key string) string {
@@ -190,10 +190,89 @@ func learn(t *testing.T) {
 	}
 }
 
-// browser approves a connection that really waits, with a login at the provider.
+// alerts sends to a webhook and to a room at a homeserver of Matrix. The receiver in
+// the cluster prints what arrives.
+func alerts(t *testing.T) {
+	if code, m := call(t, "GET", "alerts", nil, idToken(t, "ada", "kubeknock")); code != 403 {
+		t.Errorf("ada reads the alerts: %d %v", code, m)
+	}
+	key, token := fmt.Sprintf("alert-key-%d", time.Now().UnixNano()), fmt.Sprintf("matrix-token-%d", time.Now().UnixNano())
+	const hook = "http://hook.kubeknock-idp.svc:8080"
+	add := func(d map[string]any) string {
+		t.Helper()
+		id, _ := api(t, "PUT", "alert-destinations", map[string]any{"destination": d})["id"].(string)
+		if m := api(t, "POST", "alert-destinations/"+id+"/test", map[string]any{}); m["ok"] != true {
+			t.Fatalf("the test message did not arrive: %v", m)
+		}
+		return id
+	}
+	web := add(map[string]any{"name": "web", "type": "ALERT_DESTINATION_TYPE_WEBHOOK", "url": hook + "/alert", "secret": key})
+	defer api(t, "DELETE", "alert-destinations/"+web, nil)
+	room := add(map[string]any{"name": "room", "type": "ALERT_DESTINATION_TYPE_MATRIX", "url": hook, "room": "!e2e:example.test", "secret": token})
+	defer api(t, "DELETE", "alert-destinations/"+room, nil)
+	if b, _ := json.Marshal(api(t, "GET", "alerts", nil)); strings.Contains(string(b), key) || strings.Contains(string(b), token) {
+		t.Error("the API shows the secrets of the destinations")
+	}
+	set := func(kind string, limit int, to string) {
+		t.Helper()
+		api(t, "PUT", "alerts/"+kind, map[string]any{"alert": map[string]any{"enabled": true, "limit": limit, "destinationId": to}})
+	}
+	set("ALERT_KIND_REQUEST_WAITING", 0, web)
+	set("ALERT_KIND_RESTRICTIVE_OFF", 0, room)
+
+	background(t, "strict/c-none", "tcp4", join(ext1v4, 8104), "2s").ends(t, 20*time.Second, "timeout")
+	r := waitRequest(t, "c-none", 8104)
+	mode := func(m string) {
+		t.Helper()
+		api(t, "PUT", "modes", map[string]any{"mode": map[string]any{"cluster": cluster, "namespace": "learn", "mode": m}, "comment": "e2e"})
+	}
+	mode("MODE_RESTRICTIVE")
+	mode("MODE_PERMISSIVE")
+	defer mode("MODE_UNSPECIFIED")
+
+	type sent struct{ Method, Path, Body, Authorization, ID, Timestamp, Signature string }
+	arrives := func(what string, ok func(*sent) bool) {
+		t.Helper()
+		eventually(t, 60*time.Second, what, func() bool {
+			for _, l := range strings.Split(kubectl(t, "-n", "kubeknock-idp", "logs", "hook", "--tail=-1"), "\n") {
+				m := &sent{}
+				if json.Unmarshal([]byte(l), m) == nil && ok(m) {
+					return true
+				}
+			}
+			return false
+		})
+	}
+	arrives("the alert about the request at the webhook", func(m *sent) bool {
+		if m.Path != "/alert" || !strings.Contains(m.Body, `"alert.request_waiting"`) || !strings.Contains(m.Body, join(ext1v4, 8104)) {
+			return false
+		}
+		h := hmac.New(sha256.New, []byte(key))
+		fmt.Fprintf(h, "%s.%s.%s", m.ID, m.Timestamp, m.Body)
+		if m.Method != "POST" || m.Signature != "v1,"+base64.StdEncoding.EncodeToString(h.Sum(nil)) {
+			t.Fatalf("wrong signature: %+v", m)
+		}
+		return true
+	})
+	arrives("the alert about the mode in the room", func(m *sent) bool {
+		return m.Method == "PUT" && strings.HasPrefix(m.Path, "/_matrix/client/v3/rooms/!e2e:example.test/send/m.room.message/") && m.Authorization == "Bearer "+token && strings.Contains(m.Body, "learn")
+	})
+	// An alert only tells. The request goes on waiting, and nothing is let through.
+	if got := waitRequest(t, "c-none", 8104); got.ID != r.ID {
+		t.Errorf("another request: %+v", got)
+	}
+	background(t, "strict/c-none", "tcp4", join(ext1v4, 8104), "2s").ends(t, 20*time.Second, "timeout")
+	if s := kubectl(t, "-n", agentNS, "logs", "deploy/kubeknock-server", "--tail=-1"); strings.Contains(s, key) || strings.Contains(s, token) {
+		t.Error("the log of the server contains a secret")
+	}
+}
+
+// browser approves two connections that really wait, with a login at the provider: one
+// in the UI, and one as an application that uses MCP.
 func browser(t *testing.T) {
-	a := background(t, "strict/c-none", "tcp4", join(ext1v4, 8103), "150s")
+	a, b := background(t, "strict/c-none", "tcp4", join(ext1v4, 8103), "150s"), background(t, "strict/c-none", "tcp4", join(ext1v4, 8105), "150s")
 	waitRequest(t, "c-none", 8103)
+	waitRequest(t, "c-none", 8105)
 	t.Setenv("UI_URL", "https://"+nodeIP(t)+":30080")
 	t.Setenv("UI_TOKEN", admin(t))
 	t.Setenv("UI_PASSWORD", secretValue(t, "kubeknock-idp", "idp", "password"))
@@ -208,4 +287,5 @@ func browser(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.ends(t, 5*time.Second, "ok")
+	b.ends(t, 5*time.Second, "ok")
 }

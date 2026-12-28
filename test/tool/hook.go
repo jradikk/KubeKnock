@@ -23,8 +23,9 @@ func hookMain() {
 		if err != nil {
 			return
 		}
-		if r.URL.Path != "/" { // events for a log collector
-			b, err := json.Marshal(map[string]string{"path": r.URL.Path, "body": string(body)})
+		if r.URL.Path != "/" { // events for a log collector, and alerts
+			b, err := json.Marshal(map[string]string{"method": r.Method, "path": r.URL.Path, "body": string(body), "authorization": r.Header.Get("Authorization"),
+				"id": r.Header.Get("webhook-id"), "timestamp": r.Header.Get("webhook-timestamp"), "signature": r.Header.Get("webhook-signature")})
 			check(err)
 			fmt.Println(string(b))
 			return
