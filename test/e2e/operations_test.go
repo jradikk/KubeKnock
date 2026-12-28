@@ -49,6 +49,11 @@ func certificates(t *testing.T) {
 		if _, err := run(3*time.Minute, "", "helm", "upgrade", "kubeknock-server", root+"/charts/kubeknock/charts/server", "-n", agentNS, "--reuse-values", "--set", set, "--wait"); err != nil {
 			t.Fatal(err)
 		}
+		// The old server serves for some seconds more, and an agent that reaches it gets a
+		// certificate with the old lifetime.
+		eventually(t, time.Minute, "the old server is gone", func() bool {
+			return len(strings.Fields(kubectl(t, "-n", agentNS, "get", "pod", "-l", "app.kubernetes.io/name=kubeknock-server", "-o", "name"))) == 1
+		})
 	}
 	server("ca.certificateLifetime=1m")
 	defer func() {
@@ -59,6 +64,12 @@ func certificates(t *testing.T) {
 	}()
 	kubectl(t, "-n", agentNS, "rollout", "restart", "ds/"+agentDS)
 	ready(t)
+	defer func() {
+		if t.Failed() {
+			_, msg := agentLog(t)
+			t.Logf("connected: %s, certificates until %v\nagent:\n%s", metric(t, "kubeknock_agent_server_connected"), expiries(t), msg)
+		}
+	}()
 	eventually(t, time.Minute, "short certificates", func() bool {
 		l := expiries(t)
 		return isConnected(t, "1")() && time.Until(l[len(l)-1]) < time.Minute+5*time.Second
