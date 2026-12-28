@@ -3,12 +3,20 @@
 REGISTRY_PORT=5000 REGISTRY_DIR="$TOOLS/cache/registry" GAP=kk_airgap
 CRANE="$TOOLS/bin/crane"
 
+mirror_one() { # through a copy on disk: the registry forgets the manifests when it stops
+  local d; d="$TOOLS/cache/oci/$(tr '/:@' ___ <<<"$1")"
+  if [ ! -e "$d" ]; then
+    mkdir -p "$TOOLS/cache/oci" # a part from an earlier try is continued
+    "$CRANE" pull --format=oci "$1" "$d.part" && mv "$d.part" "$d" || return 1
+  fi
+  "$CRANE" push "$d" "127.0.0.1:$REGISTRY_PORT/${1#docker.io/}"
+}
 mirror() { # copies with all architectures, so that the digests stay the same
   local i pids=()
   # shellcheck disable=SC2013
   for i in $(grep -v '^#' "$ROOT/hack/images.txt"); do
     "$CRANE" digest "127.0.0.1:$REGISTRY_PORT/${i#docker.io/}" >/dev/null 2>&1 && continue
-    log "mirror $i"; "$CRANE" copy "$i" "127.0.0.1:$REGISTRY_PORT/${i#docker.io/}" >>"$STATE/airgap/mirror.log" 2>&1 &
+    log "mirror $i"; mirror_one "$i" >>"$STATE/airgap/mirror.log" 2>&1 &
     pids+=($!)
   done
   for i in "${pids[@]}"; do wait "$i" || { tail -n 3 "$STATE/airgap/mirror.log" >&2; die "cannot copy an image"; }; done

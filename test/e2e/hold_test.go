@@ -300,7 +300,9 @@ func restartsKeep(t *testing.T) {
 	// Tried for the first time while the server is away.
 	background(t, "strict/c-expired", "tcp4", join(ext1v4, 9444), "2s").ends(t, 20*time.Second, "timeout")
 	scale(t, agentNS, serverDeploy, 1)
-	waitRequest(t, "c-expired", 9444)
+	eventually(t, 40*time.Second, "the attempt is reported", func() bool { // agents wait up to 15 s before they connect again
+		return len(requests(t, func(r *request) bool { return r.Workload.Name == "c-expired" && r.Port == 9444 })) == 1
+	})
 	if n := waitRequest(t, "c-expired", 9443); n.ID != r.ID {
 		t.Error("the restart opened another request")
 	}

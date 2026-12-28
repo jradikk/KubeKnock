@@ -19,7 +19,7 @@ MILESTONES = {
     "M1": ("Standalone agent", ["TestRules", "TestHostnames", "TestAcrossNodes", "TestDeniedNeverArrives", "TestPermissiveOnlyObserves", "TestProbesNeedNoRules", "TestFirstPacket",
                                 "TestRuleChanges", "TestNodeUntouchedInPod", "TestMarksCannotForge", "TestRawSocketsCannotSmuggle", "TestRemovedRulesComeBack", "TestLifecycle"]),
     "M2": ("Server and identity", [S + x for x in ("Install", "Import", "Rules", "Hostnames", "AcrossNodes", "DeniedNeverArrives", "FirstPacket", "Inventory", "PushAndHistory", "API",
-                                                   "Impostors", "Revoke", "ServerDown", "NetworkCut", "Certificates", "ControllerRestart", "DatabaseDown", "ServerRestartKeepsCA", "Uninstall")] + ["TestMulti"]),
+                                                   "Impostors", "Revoke", "ServerDown", "NetworkCut", "Certificates", "ControllerRestart", "DatabaseConnectionsLost", "DatabaseUnreachable", "DatabaseDown", "ServerRestartKeepsCA", "Uninstall")] + ["TestMulti"]),
     "M3": ("Hold and approve", ["TestServer/Hold"]),
     "M4": ("User interface, login and roles", ["TestServer/Access"]),
     "M5": ("Sidecar mode", ["TestSidecar"]),
@@ -75,7 +75,8 @@ def main():
         return out + [f"| {name} | " + " | ".join(cell(t, p) for p in profiles) + " |" for name, t in lines]
 
     tests = sorted({t for t, _ in results}, key=lambda t: t.split("/"))
-    common = ["## Runs", "", "Every round starts with a new cluster and ends with its removal and a check that nothing is left. Nothing is retried or skipped.", "",
+    common = ["## Runs", "", "Every round starts with a new cluster and ends with its removal and a check that nothing is left. Nothing is retried.",
+              "Tests that depend on the CNI, the mesh or the number of nodes run on every profile. The others run on some of them, as `test/e2e/parts.txt` says; – marks those that a profile does not run.", "",
               "| Round | Profile | Result | Tests, with their parts | Time | Versions |", "|---|---|---|---|---|---|"]
     common += ["| " + " | ".join(r) + " |" for r in runs]
     for m, (title, prefixes) in MILESTONES.items():
@@ -92,7 +93,7 @@ def main():
     for what, proofs in ACCEPTANCE:
         out += [f"## {what}", "", *table("Test", [(words(t), t) for t in proofs]), ""]
     (ROOT / "docs/reports/acceptance.md").write_text("\n".join(out))
-    out = ["# Performance", "", "The targets of section 14 of [SPEC.md](../../SPEC.md), measured by `hack/perf.sh` in the first round of each profile. The numbers are indicative only: client, server,",
+    out = ["# Performance", "", "The targets of section 14 of [SPEC.md](../../SPEC.md), measured by `make perf`. Each part says when. The numbers are indicative only: client, server,",
            "agent, database and Kubernetes share one virtual machine with 4 CPUs and 4 GB of memory. The memory of a sidecar is measured in the test Sidecar / Memory instead.", ""]
     for p in profiles:
         f = src / f"performance-{p}.md"
