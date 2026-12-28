@@ -2197,7 +2197,7 @@ func RegisterAlertServiceHandlerServer(ctx context.Context, mux *runtime.ServeMu
 		var stream runtime.ServerTransportStream
 		ctx = grpc.NewContextWithServerTransportStream(ctx, &stream)
 		inboundMarshaler, outboundMarshaler := runtime.MarshalerForRequest(mux, req)
-		annotatedContext, err := runtime.AnnotateIncomingContext(ctx, mux, req, "/api.v1.AlertService/SetAlertRepeat", runtime.WithHTTPPathPattern("/api/v1/alerts/repeat"))
+		annotatedContext, err := runtime.AnnotateIncomingContext(ctx, mux, req, "/api.v1.AlertService/SetAlertRepeat", runtime.WithHTTPPathPattern("/api/v1/alert-repeat"))
 		if err != nil {
 			runtime.HTTPError(ctx, mux, outboundMarshaler, w, req, err)
 			return
@@ -3164,7 +3164,7 @@ func RegisterAlertServiceHandlerClient(ctx context.Context, mux *runtime.ServeMu
 		ctx, cancel := context.WithCancel(req.Context())
 		defer cancel()
 		inboundMarshaler, outboundMarshaler := runtime.MarshalerForRequest(mux, req)
-		annotatedContext, err := runtime.AnnotateContext(ctx, mux, req, "/api.v1.AlertService/SetAlertRepeat", runtime.WithHTTPPathPattern("/api/v1/alerts/repeat"))
+		annotatedContext, err := runtime.AnnotateContext(ctx, mux, req, "/api.v1.AlertService/SetAlertRepeat", runtime.WithHTTPPathPattern("/api/v1/alert-repeat"))
 		if err != nil {
 			runtime.HTTPError(ctx, mux, outboundMarshaler, w, req, err)
 			return
@@ -3250,7 +3250,7 @@ func RegisterAlertServiceHandlerClient(ctx context.Context, mux *runtime.ServeMu
 
 var (
 	pattern_AlertService_GetAlerts_0              = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2}, []string{"api", "v1", "alerts"}, ""))
-	pattern_AlertService_SetAlertRepeat_0         = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 2, 3}, []string{"api", "v1", "alerts", "repeat"}, ""))
+	pattern_AlertService_SetAlertRepeat_0         = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2}, []string{"api", "v1", "alert-repeat"}, ""))
 	pattern_AlertService_SetAlert_0               = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3}, []string{"api", "v1", "alerts", "alert.kind"}, ""))
 	pattern_AlertService_PutAlertDestination_0    = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2}, []string{"api", "v1", "alert-destinations"}, ""))
 	pattern_AlertService_DeleteAlertDestination_0 = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2, 1, 0, 4, 1, 5, 3}, []string{"api", "v1", "alert-destinations", "id"}, ""))

@@ -254,7 +254,7 @@ type (
 	}
 	suggestInput struct {
 		Cluster   string `json:"cluster" jsonschema:"name of the cluster"`
-		Namespace string `json:"namespace"`
+		Namespace string `json:"namespace,omitempty"`
 		Hours     int    `json:"hours,omitempty" jsonschema:"how far to look back; 7 days if missing"`
 	}
 	decideInput struct {

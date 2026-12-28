@@ -5055,9 +5055,10 @@ func (x *AgentHealth) GetSilent() bool {
 }
 
 type SuggestRulesRequest struct {
-	state     protoimpl.MessageState `protogen:"open.v1"`
-	Cluster   string                 `protobuf:"bytes,1,opt,name=cluster,proto3" json:"cluster,omitempty"`
-	Namespace string                 `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Cluster string                 `protobuf:"bytes,1,opt,name=cluster,proto3" json:"cluster,omitempty"`
+	// Empty: all that the caller may see.
+	Namespace string `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	// As for connections, but missing means seven days.
 	Since         *durationpb.Duration `protobuf:"bytes,3,opt,name=since,proto3" json:"since,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -5629,10 +5630,10 @@ const file_api_v1_api_proto_rawDesc = "" +
 	"ListGrants\x12\x19.api.v1.ListGrantsRequest\x1a\x1a.api.v1.ListGrantsResponse\"\x16\x82\xd3\xe4\x93\x02\x10\x12\x0e/api/v1/grants\x12X\n" +
 	"\bPutGrant\x12\x17.api.v1.PutGrantRequest\x1a\x18.api.v1.PutGrantResponse\"\x19\x82\xd3\xe4\x93\x02\x13:\x01*\x1a\x0e/api/v1/grants\x12S\n" +
 	"\bListApps\x12\x17.api.v1.ListAppsRequest\x1a\x18.api.v1.ListAppsResponse\"\x14\x82\xd3\xe4\x93\x02\x0e\x12\f/api/v1/apps\x12g\n" +
-	"\rDisconnectApp\x12\x1c.api.v1.DisconnectAppRequest\x1a\x1d.api.v1.DisconnectAppResponse\"\x19\x82\xd3\xe4\x93\x02\x13*\x11/api/v1/apps/{id}2\xe6\x05\n" +
+	"\rDisconnectApp\x12\x1c.api.v1.DisconnectAppRequest\x1a\x1d.api.v1.DisconnectAppResponse\"\x19\x82\xd3\xe4\x93\x02\x13*\x11/api/v1/apps/{id}2\xe5\x05\n" +
 	"\fAlertService\x12X\n" +
-	"\tGetAlerts\x12\x18.api.v1.GetAlertsRequest\x1a\x19.api.v1.GetAlertsResponse\"\x16\x82\xd3\xe4\x93\x02\x10\x12\x0e/api/v1/alerts\x12q\n" +
-	"\x0eSetAlertRepeat\x12\x1d.api.v1.SetAlertRepeatRequest\x1a\x1e.api.v1.SetAlertRepeatResponse\" \x82\xd3\xe4\x93\x02\x1a:\x01*\x1a\x15/api/v1/alerts/repeat\x12e\n" +
+	"\tGetAlerts\x12\x18.api.v1.GetAlertsRequest\x1a\x19.api.v1.GetAlertsResponse\"\x16\x82\xd3\xe4\x93\x02\x10\x12\x0e/api/v1/alerts\x12p\n" +
+	"\x0eSetAlertRepeat\x12\x1d.api.v1.SetAlertRepeatRequest\x1a\x1e.api.v1.SetAlertRepeatResponse\"\x1f\x82\xd3\xe4\x93\x02\x19:\x01*\x1a\x14/api/v1/alert-repeat\x12e\n" +
 	"\bSetAlert\x12\x17.api.v1.SetAlertRequest\x1a\x18.api.v1.SetAlertResponse\"&\x82\xd3\xe4\x93\x02 :\x01*\x1a\x1b/api/v1/alerts/{alert.kind}\x12z\n" +
 	"\x13PutAlertDestination\x12\".api.v1.PutAlertDestinationRequest\x1a\x18.api.v1.AlertDestination\"%\x82\xd3\xe4\x93\x02\x1f:\x01*\x1a\x1a/api/v1/alert-destinations\x12\x90\x01\n" +
 	"\x16DeleteAlertDestination\x12%.api.v1.DeleteAlertDestinationRequest\x1a&.api.v1.DeleteAlertDestinationResponse\"'\x82\xd3\xe4\x93\x02!*\x1f/api/v1/alert-destinations/{id}\x12\x92\x01\n" +

@@ -3,6 +3,7 @@ package hold
 import (
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -90,6 +91,34 @@ func PeerName(s *rules.PeerSpec) string {
 		return "cidr/" + s.CIDR.String()
 	}
 	return "any"
+}
+
+// PeerText turns a name from PeerName into what people read and write in the UI.
+func PeerText(name string, port uint32) string {
+	kind, rest, _ := strings.Cut(name, "/")
+	switch kind {
+	case "":
+		return "more destinations"
+	case "any":
+		rest = "any address"
+	case "namespace":
+		rest += "/*"
+	case "workload":
+		if p := strings.Split(rest, "/"); len(p) == 3 {
+			rest = p[0] + "/" + p[2]
+		}
+	case "cidr":
+		if p, err := netip.ParsePrefix(rest); err == nil && p.IsSingleIP() {
+			rest = p.Addr().String()
+			if port > 0 && p.Addr().Is6() {
+				rest = "[" + rest + "]"
+			}
+		}
+	}
+	if port > 0 {
+		rest += ":" + strconv.Itoa(int(port))
+	}
+	return rest
 }
 
 // Attempts collects what the server has not confirmed yet. Its size is bounded by

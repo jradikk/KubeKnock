@@ -12,6 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
+	"kubeknock/internal/access"
 	agentv1 "kubeknock/internal/gen/agent/v1"
 	apiv1 "kubeknock/internal/gen/api/v1"
 	"kubeknock/internal/identity"
@@ -35,7 +38,19 @@ func TestDemo(t *testing.T) {
 	w.pods(&agentv1.Pod{Uid: "1", Namespace: "shop", Name: "web-1", Node: "n1", Workload: wl("Deployment", "web")}, &agentv1.Pod{Uid: "2", Namespace: "shop", Name: "web-2", Node: "n2", Workload: wl("Deployment", "web")},
 		&agentv1.Pod{Uid: "3", Namespace: "shop", Name: "db-0", Node: "n1", Workload: wl("StatefulSet", "db")}, &agentv1.Pod{Uid: "4", Namespace: "bank", Name: "ledger-1", Node: "n1", Workload: wl("Deployment", "ledger")},
 		&agentv1.Pod{Uid: "5", Namespace: "monitoring", Name: "exporter-1", Node: "n1", HostNetwork: true, Workload: wl("DaemonSet", "exporter")})
-	check(w.st.SawAgent(ctx, identity.ID{TrustDomain: "kk.test", Cluster: "c1", Kind: identity.NodeAgent, Node: "n1"}, "r", &agentv1.AgentStatus{Version: "demo", PodsProtected: 4}))
+	for c, nodes := range map[string][]string{"c1": {"n1", "n2", "n3", "n4", "n5", "n6"}, "c2": {"edge-1", "edge-2", "edge-3"}} {
+		for _, n := range nodes {
+			check(w.st.SawAgent(ctx, identity.ID{TrustDomain: "kk.test", Cluster: c, Kind: identity.NodeAgent, Node: n}, "r", &agentv1.AgentStatus{Version: "demo", PodsProtected: 4}))
+		}
+	}
+	keepAgents := func() {
+		db, err := pgx.Connect(ctx, w.dsn)
+		check(err)
+		defer db.Close(ctx)
+		_, err = db.Exec(ctx, "UPDATE agents SET last_seen = now() - CASE WHEN identity LIKE '%edge-3%' THEN interval '14 minutes' ELSE interval '0' END")
+		check(err)
+	}
+	keepAgents()
 	seen := func(ns, kind, name string, d apiv1.Direction, port uint32, p *apiv1.PeerInfo, n uint64, ago time.Duration) store.Attempt {
 		at := time.Now().Add(-ago)
 		return store.Attempt{Subject: rules.Subject{Cluster: "c1", Namespace: ns, Workload: rules.Workload{Kind: kind, Name: name}}, Direction: d, Protocol: apiv1.Protocol_PROTOCOL_TCP, Port: port, Peer: p, Count: n, First: at, Last: at}
@@ -63,19 +78,39 @@ func TestDemo(t *testing.T) {
 		}
 	}
 	check(w.st.AddConnections(ctx, "c1", stats))
+	check(w.st.PutGrant(ctx, store.Actor{Name: "demo"}, &store.Grant{Kind: "group", Subject: "payments-devs", Grant: access.Grant{Role: access.Editor, Cluster: "c1", Namespace: "shop"}}))
 	_, err := w.st.CreateRule(ctx, store.Actor{Name: "demo"}, &apiv1.Rule{Name: "deny-trackers", Action: apiv1.Action_ACTION_DENY, Direction: out, Scope: &apiv1.Scope{Cluster: "c1", Namespace: "shop"}, Peer: &apiv1.Peer{Kind: &apiv1.Peer_Cidr{Cidr: "203.0.113.0/24"}}})
 	check(err)
 	check(w.st.SetMode(ctx, store.Actor{Name: "demo"}, &apiv1.ModeSetting{Cluster: "c1", Namespace: "shop", Mode: apiv1.Mode_MODE_RESTRICTIVE}))
 
 	auth, err := NewBootstrapAdmin(strings.Repeat("demo", 8))
 	check(err)
-	h, err := NewHandler(ctx, &API{Store: w.st}, auth, func(context.Context) error { return nil }, LoginRoutes(false, auth), ui.Routes)
+	a := &API{Store: w.st, MCPURL: "http://localhost:8099/mcp"}
+	seal, err := NewSealer(strings.Repeat("k", 32))
 	check(err)
+	a.Alerts = &Alerts{Store: w.st, Seal: seal, Client: NewWebhookClient(), URL: "http://localhost:8099"}
+	go a.Alerts.Run(ctx)
+	o := &OAuth{Store: w.st, URL: "http://localhost:8099", Life: 7 * 24 * time.Hour, Bootstrap: auth, Grants: w.st.GrantsFor}
+	h, err := NewHandler(ctx, a, auth, func(context.Context) error { return nil }, LoginRoutes(false, auth), o.Routes(auth), NewMCP(a, o).Routes, ui.Routes)
+	check(err)
+	// A receiver for alerts: everything arrives, except at /broken.
+	hook, err := net.Listen("tcp", "127.0.0.1:8098")
+	check(err)
+	go func() {
+		_ = http.Serve(hook, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/broken" {
+				http.Error(rw, "no", http.StatusBadGateway)
+			}
+		}))
+	}()
 	l, err := net.Listen("tcp", os.Getenv("DEMO_ADDR"))
 	check(err)
 	go func() { _ = http.Serve(l, h) }()
 	fmt.Println("ready on", l.Addr())
-	for {
+	for i := 0; ; i++ {
+		if i%50 == 0 {
+			keepAgents()
+		}
 		if _, err := os.Stat(os.Getenv("DEMO_STOP")); err == nil {
 			return
 		}

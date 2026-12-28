@@ -16,7 +16,7 @@ export interface Peer {
   hostname?: string
   cidr?: string
 }
-export interface PeerInfo { address?: string; hostnames?: string[]; namespace?: string; workload?: Workload; services?: ObjectRef[]; backends?: unknown[] }
+export interface PeerInfo { address?: string; hostnames?: string[]; namespace?: string; workload?: Workload; services?: ObjectRef[]; backends?: { namespace?: string; workload?: Workload; port?: number }[] }
 export interface Port { protocol?: Protocol; port?: number }
 export interface Scope { cluster?: string; namespace?: string; workload?: Workload; serviceAccount?: string; matchLabels?: Record<string, string> }
 export interface Rule {
@@ -32,7 +32,7 @@ export interface Request {
 export interface Connection {
   cluster?: string; namespace?: string; workload?: Workload; direction?: Direction; protocol?: Protocol; port?: number
   peer?: Peer; lastPeer?: PeerInfo; verdict?: Verdict; count?: string; firstSeen?: string; lastSeen?: string; ruleId?: string
-  currentAction?: Action; currentRuleId?: string
+  currentAction?: Action; currentRuleId?: string; currentRuleName?: string
 }
 export interface WorkloadInfo {
   namespace?: string; workload?: Workload; pods?: number; mode?: Mode; unenforceable?: string
@@ -48,10 +48,24 @@ export interface AuditEntry { id?: string; at?: string; actor?: string; action?:
 export interface Overview {
   totals?: { verdict?: Verdict; count?: string }[]
   hours?: { hour?: string; verdict?: Verdict; count?: string }[]
-  topTalkers?: { cluster?: string; namespace?: string; workload?: Workload; count?: string }[]
+  topTalkers?: { cluster?: string; namespace?: string; workload?: Workload; count?: string; stopped?: string }[]
   pendingRequests?: number
-  clusters?: { cluster?: string; agents?: number; agentsSilent?: number; podsProtected?: number; podsFailed?: number }[]
+  clusters?: ClusterHealth[]
+  step?: string // seconds, for example "3600s"
 }
+export interface ClusterHealth {
+  cluster?: string; agents?: number; agentsSilent?: number; podsProtected?: number; podsFailed?: number
+  agentList?: { name?: string; lastSeen?: string; silent?: boolean }[]
+}
+export type AlertKind = 'ALERT_KIND_REQUEST_WAITING' | 'ALERT_KIND_AGENT_SILENT' | 'ALERT_KIND_DENIED_JUMP' | 'ALERT_KIND_RESTRICTIVE_OFF' | 'ALERT_KIND_RULE_ENDING'
+export interface Alert { kind: AlertKind; enabled?: boolean; limit?: number; destinationId?: string }
+export type DestinationType = 'ALERT_DESTINATION_TYPE_WEBHOOK' | 'ALERT_DESTINATION_TYPE_MATRIX'
+export interface Destination {
+  id?: string; name?: string; type?: DestinationType; url?: string; room?: string; secret?: string; hasSecret?: boolean
+  lastSent?: string; lastFailed?: string; error?: string
+}
+export interface Alerts { alerts?: Alert[]; destinations?: Destination[]; repeatAfter?: string }
+export interface ConnectedApp { id: string; name?: string; user?: string; scopes?: string[]; createdAt?: string; lastUsed?: string; expiresAt?: string }
 export interface Suggestion { rule?: Rule; connections?: string; lastSeen?: string }
 
 export class ApiError extends Error {
@@ -81,8 +95,21 @@ export const get = <T,>(path: string, query?: Query, signal?: AbortSignal) => ca
 
 export interface LoginMethods { oidc?: boolean; token?: boolean }
 export const loginMethods = async () => (await (await fetch('/auth/methods')).json()) as LoginMethods
-export async function loginWithToken(token: string) {
-  const r = await fetch('/auth/token', { method: 'POST', headers, body: JSON.stringify({ token }) })
-  if (!r.ok) throw new Error(r.status === 401 ? 'This token is not valid.' : 'The login did not work.')
+export async function loginWithToken(login: string, token: string) {
+  const r = await fetch('/auth/token', { method: 'POST', headers, body: JSON.stringify({ login, token }) })
+  if (r.status === 401) throw new Error('This login and password do not match. The administrator logs in as admin, with the token from the installation as the password.')
+  if (!r.ok) throw new Error('The login did not work.')
 }
 export const logout = () => fetch('/auth/logout', { method: 'POST', headers })
+
+// --- an application asks for access (OAuth)
+export type AppScope = 'read' | 'decide' | 'write'
+export interface AppRequest { name?: string; site?: string; redirect_host?: string; local?: boolean; scopes?: AppScope[]; days?: number; hours?: number }
+async function answer<T>(r: Response): Promise<T> {
+  if (r.status === 401) onLogout()
+  const data = await r.json().catch(() => ({})) as T & { message?: string }
+  if (!r.ok) throw new ApiError(r.status, data.message || `The server answered ${r.status}`)
+  return data
+}
+export const appRequest = async (query: string) => answer<AppRequest>(await fetch(`/oauth/details${query}`, { headers }))
+export const answerApp = async (query: string, scope: AppScope | '') => (await answer<{ redirect: string }>(await fetch('/oauth/consent', { method: 'POST', headers, body: JSON.stringify({ query: query.replace(/^\?/, ''), scope }) }))).redirect

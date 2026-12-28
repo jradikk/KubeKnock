@@ -1331,7 +1331,7 @@
         }
       }
     },
-    "/api/v1/alerts/repeat": {
+    "/api/v1/alert-repeat": {
       "put": {
         "tags": [
           "AlertService"
@@ -1727,6 +1727,7 @@
           {
             "name": "namespace",
             "in": "query",
+            "description": "Empty: all that the caller may see.",
             "schema": {
               "type": "string"
             }

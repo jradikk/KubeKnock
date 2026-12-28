@@ -2,13 +2,14 @@ import { expect, test as base, type Page } from '@playwright/test'
 
 export async function login(page: Page) {
   await page.goto('/')
-  await page.getByLabel('Administrator token').fill(process.env.UI_TOKEN!)
-  await page.getByRole('button', { name: 'Log in with the token' }).click()
-  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
+  await page.getByLabel('Login', { exact: true }).fill('admin')
+  await page.getByLabel('Password', { exact: true }).fill(process.env.UI_TOKEN!)
+  await page.getByRole('button', { name: 'Log in', exact: true }).click()
+  await expect(page.getByRole('navigation', { name: 'Pages' })).toBeVisible()
 }
 
 export const open = async (page: Page, name: string) => {
-  await page.getByRole('navigation').getByRole('link', { name: new RegExp(`^${name}`) }).click()
+  await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: new RegExp(`^${name}`) }).click()
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
 }
 

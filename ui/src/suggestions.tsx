@@ -1,41 +1,55 @@
 import { useState } from 'react'
-import { call, type Rule, type Suggestion, type WorkloadInfo } from './api'
-import { Ago, Choice, Empty, Loading, Page, Problem, can, count, directionName, peerKind, peerText, periods, portsText, useAction, useApp, useData, workload } from './lib'
-import { RuleEditor } from './rules'
+import { call, type Suggestion } from './api'
+import { ChooseCluster, Empty, Glyph, Link, Loading, Note, Page, Problem, can, count, fullTime, many, useAction, useApp, useData } from './lib'
+import { RuleFields, draftOf, ruleOf, type Draft } from './rulefields'
+
+const keyOf = (s: Suggestion) => `${s.rule?.scope?.namespace}/${s.rule?.name}`
 
 export function Suggestions() {
   const { me, clusters, cluster } = useApp()
   const where = cluster || (clusters.length === 1 ? clusters[0].name : '')
-  const [namespace, setNamespace] = useState(new URLSearchParams(location.search).get('namespace') ?? '')
-  const [since, setSince] = useState('604800s')
-  const [skipped, setSkipped] = useState<Set<string>>(new Set())
-  const [edit, setEdit] = useState<Rule>()
+  const namespace = new URLSearchParams(location.search).get('namespace') ?? ''
+  const { data, error, reload } = useData<{ suggestions?: Suggestion[]; more?: boolean }>(where ? 'suggestions' : null, { cluster: where, namespace, since: '604800s' })
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [open, setOpen] = useState('')
+  const [done, setDone] = useState('')
+  const [problems, setProblems] = useState<string[]>([])
   const act = useAction()
-  const wl = useData<{ workloads?: WorkloadInfo[] }>(where ? `clusters/${encodeURIComponent(where)}/workloads` : null)
-  const { data, error, reload } = useData<{ suggestions?: Suggestion[]; more?: boolean }>(where && namespace ? 'suggestions' : null, { cluster: where, namespace, since })
-  const names = [...new Set([...(wl.data?.workloads ?? []).map(w => w.namespace!), ...(namespace ? [namespace] : [])])].sort()
-  const list = data?.suggestions ?? []
-  const chosen = list.filter(s => !skipped.has(s.rule!.name!))
-  const editor = can(me, 'ROLE_EDITOR', where, namespace)
-  const save = async () => {
-    await act.run(async () => { for (const s of chosen) await call('POST', 'rules', {}, { rule: s.rule, comment: 'From a suggestion' }) })
+  const list = data?.suggestions ?? [], mine = list.filter(s => can(me, 'ROLE_EDITOR', where, s.rule?.scope?.namespace)), chosen = mine.filter(s => picked.has(keyOf(s)))
+  const draft = (s: Suggestion) => drafts[keyOf(s)] ?? draftOf(s.rule!)
+  const every = mine.length > 0 && chosen.length === mine.length
+  const toggle = (k: string) => { setDone(''); setPicked(p => { const n = new Set(p); if (!n.delete(k)) n.add(k); return n }) }
+  const save = () => act.run(async () => {
+    const bad: string[] = [], left = new Set<string>()
+    for (const s of chosen) {
+      try { await call('POST', 'rules', {}, { rule: ruleOf(draft(s), s.rule!), comment: 'From a suggestion' }) } catch (e) { bad.push(`${draft(s).applies} to ${draft(s).peer}: ${(e as Error).message}`); left.add(keyOf(s)) }
+    }
+    const n = chosen.length - bad.length
+    setProblems(bad)
+    setPicked(left)
+    setOpen('')
+    setDone(n ? `Saved ${many(n, 'rule')} in ${where}.` : '')
     reload()
-  }
-  return <Page title="Suggestions" intro="Draft rules for traffic that passed without a rule. Nothing is saved until you do it.">
-    <div className="filters">
-      <Choice label="Namespace" value={namespace} onChange={n => { setNamespace(n); setSkipped(new Set()) }} options={[['', 'Choose a namespace'], ...names.map(n => [n, n] as [string, string])]} />
-      <Choice label="Period" value={since} onChange={setSince} options={periods} />
-    </div>
-    <Problem>{error ?? wl.error ?? act.error}</Problem>
-    {!where ? <Empty title="Choose a cluster">Suggestions are made for one cluster at a time.</Empty> : !namespace ? <Empty title="Choose a namespace" /> : !data ? !error && <Loading />
-      : !list.length ? <Empty title="Nothing to suggest">Rules cover everything that passed in this period.</Empty> : <>
-        <p>Check each one: a rule also allows what should not have happened.{data.more && ' There was more traffic than could be read. Come back after saving these.'}</p>
-        <table><thead><tr><th><span className="hidden">Select</span></th><th>Workload</th><th>Connection</th><th>Ports</th><th className="num">Connections</th><th>Last seen</th><th><span className="hidden">Actions</span></th></tr></thead><tbody>{list.map(({ rule: r, connections, lastSeen }) => <tr key={r!.name}>
-          <td><input type="checkbox" aria-label={`Select ${r!.name}`} checked={!skipped.has(r!.name!)} onChange={() => setSkipped(s => { const n = new Set(s); if (!n.delete(r!.name!)) n.add(r!.name!); return n })} /></td>
-          <td><b>{workload(r!.scope?.workload)}</b><small>{r!.scope?.workload?.kind}</small></td><td><span className="muted">{directionName(r!.direction)}</span> <b>{peerText(r!.peer)}</b><small>{peerKind(r!.peer)}</small></td>
-          <td>{portsText(r!.ports)}</td><td className="num">{count(connections)}</td><td><Ago t={lastSeen} /></td><td>{editor && <button onClick={() => setEdit(r)}>Edit and save</button>}</td>
-        </tr>)}</tbody></table>
-        {editor && <footer className="bottom"><button className="primary" disabled={act.busy || !chosen.length} onClick={save}>Save {chosen.length} {chosen.length === 1 ? 'rule' : 'rules'}</button></footer>}</>}
-    {edit && <RuleEditor rule={edit} onClose={() => setEdit(undefined)} onSaved={() => { setEdit(undefined); reload() }} />}
+  })
+  const groups = [...new Set(list.map(s => s.rule?.scope?.namespace ?? ''))].sort()
+  return <Page title="Suggestions" intro="Draft rules for traffic that passed without a rule. Nothing is saved until you save it."
+    actions={mine.length > 0 && <div className="row"><button type="button" onClick={() => setPicked(every ? new Set() : new Set(mine.map(keyOf)))}>{every ? 'Clear selection' : 'Select all'}</button><button type="button" className="primary" disabled={act.busy || !chosen.length} onClick={save}>{chosen.length ? `Save ${many(chosen.length, 'rule')}` : 'Save rules'}</button></div>}>
+    <Note>{done}</Note>
+    <Problem>{error}</Problem>
+    {problems.length > 0 && <Problem><ul>{problems.map(p => <li key={p}>{p}</li>)}</ul></Problem>}
+    {!where ? <ChooseCluster page="Suggestions" /> : !data ? !error && <Loading /> : !list.length ? <Empty title={`No suggestions for this ${namespace ? 'namespace' : 'cluster'}`}>Drafts appear when traffic passes without a rule.</Empty> : <>
+      <p className="muted small">Check each one: a rule also allows what should not have happened.{data.more && ' There was more traffic than could be read. Come back after saving these.'}</p>
+      <div className="groups">{groups.map(ns => <section key={ns} aria-label={`Namespace ${ns}`}><h2 className="group-name">{ns}</h2>{list.filter(s => (s.rule?.scope?.namespace ?? '') === ns).map(s => {
+        const k = keyOf(s), d = draft(s), may = mine.includes(s), to = d.direction === 'DIRECTION_INGRESS' ? 'from ' : ''
+        return <div key={k} className={open === k ? 'draft open' : 'draft'}>
+          <div className="line"><label className="check pick"><input type="checkbox" aria-label={`Select ${d.applies} ${to || 'to '}${d.peer}`} checked={picked.has(k) && may} disabled={!may} onChange={() => toggle(k)} /></label>
+            <div className="what mono"><span className="name">{d.applies}</span><Glyph look="draft" /><span>{to}{d.peer}<span className="muted">:{d.ports || 'Any'}</span></span></div>
+            <span className="seen muted small" title={`Last seen ${fullTime(s.lastSeen)}`}>{count(s.connections)} {s.connections === '1' ? 'connection' : 'connections'}, 7 days</span>
+            {may && <button type="button" aria-expanded={open === k} onClick={() => setOpen(open === k ? '' : k)}>{open === k ? 'Done' : 'Edit'}</button>}</div>
+          {open === k && <div className="fields"><RuleFields draft={d} old={s.rule!} set={p => setDrafts(all => ({ ...all, [k]: { ...(all[k] ?? d), ...p } }))} /></div>}
+        </div>
+      })}</section>)}</div></>}
+    {where && namespace && <p className="small">Only the namespace {namespace} is shown. <Link to="/suggestions">Show all namespaces</Link></p>}
   </Page>
 }

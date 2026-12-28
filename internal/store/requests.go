@@ -342,14 +342,17 @@ func closeCovered(ctx context.Context, tx pgx.Tx, by Actor) error {
 }
 
 func closeRequest(ctx context.Context, tx pgx.Tx, by Actor, r *requestRow, state apiv1.RequestState, rule string) error {
-	if _, err := tx.Exec(ctx, "UPDATE requests SET state = $2, decided_by = $3, decided_at = now(), comment = $4, rule_id = $5 WHERE id::text = $1", r.Id, int16(state), by.Name, by.Reason, rule); err != nil {
+	var peer string
+	var port int32
+	if err := tx.QueryRow(ctx, `UPDATE requests SET state = $2, decided_by = $3, decided_at = now(), comment = $4, rule_id = $5 WHERE id::text = $1 RETURNING peer, port`,
+		r.Id, int16(state), by.Name, by.Reason, rule).Scan(&peer, &port); err != nil {
 		return err
 	}
 	if err := announce(ctx, tx, RequestResolved, r.Id); err != nil {
 		return err
 	}
 	return audit(ctx, tx, by, "request.close", r.Cluster+"/"+r.Namespace+"/"+r.Workload.Kind+"/"+r.Workload.Name,
-		map[string]string{"id": r.Id, "state": state.String(), "rule": rule, "reason": by.Reason})
+		map[string]string{"id": r.Id, "state": state.String(), "peer": hold.PeerText(peer, uint32(port)), "direction": r.Direction.String(), "rule": rule, "reason": by.Reason})
 }
 
 // Decision is what an approver chose.

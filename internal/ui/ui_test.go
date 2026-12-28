@@ -8,13 +8,13 @@ import (
 )
 
 func TestHandler(t *testing.T) {
-	h := handler(fstest.MapFS{"index.html": {Data: []byte("app")}, "assets/a-1.js": {Data: []byte("js")}, "icon.svg": {Data: []byte("<svg/>")}, ".gitkeep": {}})
+	h := handler(fstest.MapFS{"index.html": {Data: []byte("app")}, "assets/a-1.js": {Data: []byte("js")}, "icon.png": {Data: []byte("png")}, ".gitkeep": {}})
 	for path, want := range map[string]struct {
 		code        int
 		body, cache string
 	}{
 		"/": {200, "app", ""}, "/index.html": {200, "app", ""}, "/approvals": {200, "app", ""}, "/.gitkeep": {200, "app", ""}, "/assets/a-1.js": {200, "js", "immutable"}, "/assets": {200, "app", ""},
-		"/assets/old.js": {404, "", ""}, "/api/v2/x": {404, "", ""}, "/auth/x": {404, "", ""}, "/icon.svg": {200, "<svg/>", ""}, "/../../etc/passwd": {200, "app", ""},
+		"/assets/old.js": {404, "", ""}, "/api/v2/x": {404, "", ""}, "/auth/x": {404, "", ""}, "/icon.png": {200, "png", ""}, "/oauth/authorize": {200, "app", ""}, "/oauth/token": {404, "", ""}, "/.well-known/x": {404, "", ""}, "/mcp": {404, "", ""}, "/../../etc/passwd": {200, "app", ""},
 	} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))

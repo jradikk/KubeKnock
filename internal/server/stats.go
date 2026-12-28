@@ -138,8 +138,8 @@ func (a *API) GetOverview(ctx context.Context, q *apiv1.GetOverviewRequest) (*ap
 
 // SuggestRules implements StatsService.
 func (a *API) SuggestRules(ctx context.Context, q *apiv1.SuggestRulesRequest) (*apiv1.SuggestRulesResponse, error) {
-	if q.Cluster == "" || q.Namespace == "" {
-		return nil, invalid("suggestions need a cluster and a namespace")
+	if q.Cluster == "" {
+		return nil, invalid("suggestions need a cluster")
 	}
 	from, err := since(q.Since, 7*day)
 	if err != nil {
@@ -184,7 +184,7 @@ func suggest(l []*apiv1.ConnectionStat) []*apiv1.SuggestedRule {
 		out = append(out, s)
 	}
 	slices.SortFunc(out, func(a, b *apiv1.SuggestedRule) int {
-		return cmp.Or(strings.Compare(a.Rule.Scope.Workload.Name, b.Rule.Scope.Workload.Name), strings.Compare(a.Rule.Name, b.Rule.Name))
+		return cmp.Or(strings.Compare(a.Rule.Scope.Namespace, b.Rule.Scope.Namespace), strings.Compare(a.Rule.Scope.Workload.Name, b.Rule.Scope.Workload.Name), strings.Compare(a.Rule.Name, b.Rule.Name))
 	})
 	return out
 }

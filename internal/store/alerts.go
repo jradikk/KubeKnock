@@ -14,6 +14,7 @@ import (
 
 	"kubeknock/internal/convert"
 	apiv1 "kubeknock/internal/gen/api/v1"
+	"kubeknock/internal/hold"
 	"kubeknock/internal/policy"
 	"kubeknock/internal/rules"
 )
@@ -368,7 +369,7 @@ const notYet = "(s.at IS NULL OR s.at < now() - $2::interval AND s.at < "
 func waitingRequests(ctx context.Context, tx pgx.Tx, limit int32, repeat time.Duration) ([]AlertItem, error) {
 	const subject = "cluster || '/' || namespace || '/' || workload_kind || '/' || workload_name"
 	rows, err := tx.Query(ctx, `SELECT w.* FROM (SELECT `+subject+` AS subject, cluster, namespace, workload_name, count(*) AS n, min(first_seen) AS first, max(last_seen) AS last,
-			array_agg(peer || CASE WHEN port > 0 THEN ' port ' || port ELSE '' END ORDER BY last_seen DESC) AS peers
+			array_agg(peer ORDER BY last_seen DESC, id) AS peers, array_agg(port ORDER BY last_seen DESC, id) AS ports
 		FROM requests WHERE state = 1 AND first_seen <= now() - make_interval(secs => $1) GROUP BY cluster, namespace, workload_kind, workload_name) w
 		LEFT JOIN alert_sent s ON s.kind = 1 AND s.subject = w.subject WHERE `+notYet+`w.last) ORDER BY w.first`, float64(limit), repeat)
 	if err != nil {
@@ -376,14 +377,13 @@ func waitingRequests(ctx context.Context, tx pgx.Tx, limit int32, repeat time.Du
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (i AlertItem, err error) {
 		var first, last time.Time
-		err = row.Scan(&i.subject, &i.Cluster, &i.Namespace, &i.Workload, &i.Count, &first, &last, &i.To)
+		var peers []string
+		var ports []int32
+		err = row.Scan(&i.subject, &i.Cluster, &i.Namespace, &i.Workload, &i.Count, &first, &last, &peers, &ports)
 		i.Since = &first
-		for k, p := range i.To {
-			if p == "" {
-				i.To[k] = "more destinations"
-			}
+		for k, p := range peers[:min(len(peers), 3)] {
+			i.To = append(i.To, hold.PeerText(p, uint32(ports[k])))
 		}
-		i.To = i.To[:min(len(i.To), 3)]
 		return i, err
 	})
 }

@@ -135,7 +135,7 @@ service AlertService {
     option (google.api.http) = {get: "/api/v1/alerts"};
   }
   rpc SetAlertRepeat(SetAlertRepeatRequest) returns (SetAlertRepeatResponse) {
-    option (google.api.http) = {put: "/api/v1/alerts/repeat" body: "*"};
+    option (google.api.http) = {put: "/api/v1/alert-repeat" body: "*"};
   }
   rpc SetAlert(SetAlertRequest) returns (SetAlertResponse) {
     option (google.api.http) = {put: "/api/v1/alerts/{alert.kind}" body: "*"};
@@ -655,6 +655,7 @@ message AgentHealth {
 }
 message SuggestRulesRequest {
   string cluster = 1;
+  // Empty: all that the caller may see.
   string namespace = 2;
   // As for connections, but missing means seven days.
   google.protobuf.Duration since = 3;

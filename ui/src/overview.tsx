@@ -1,81 +1,103 @@
 import { useState } from 'react'
-import type { Overview } from './api'
-import { Choice, Empty, Loading, Page, Problem, count, periods, useApp, useData, verdicts, workload } from './lib'
+import type { Overview, Request } from './api'
+import { Empty, Link, Loading, Page, Problem, Segments, count, day, directionName, many, peerText, periods, portText, since as sinceText, upper, useApp, useData, verdicts, when, workload } from './lib'
 
-const hour = 3600_000
-const W = 960, H = 200, left = 52, bottom = 22, top = 8
-
-// niceMax rounds up to 1, 2 or 5 times a power of ten.
-function niceMax(n: number) {
-  const p = 10 ** Math.floor(Math.log10(Math.max(n, 1)))
-  return [1, 2, 5, 10].map(m => m * p).find(m => m >= n)!
+const minute = 60_000, hour = 60 * minute
+// How many bars a period has, and how long each is.
+const shapes: Record<string, { n: number; size: number; per: string; each: string }> = {
+  '3600s': { n: 12, size: 5 * minute, per: 'per 5 minutes', each: '5 minutes' },
+  '86400s': { n: 24, size: hour, per: 'per hour', each: '1 hour' },
+  '604800s': { n: 28, size: 6 * hour, per: 'per 6 hours', each: '6 hours' },
+  '2592000s': { n: 30, size: 24 * hour, per: 'per day', each: '1 day' },
 }
-const short = (n: number) => (n >= 1e6 ? `${n / 1e6}M` : n >= 1e4 ? `${n / 1e3}K` : n.toLocaleString('en'))
+type Bar = { t: number; v: number[] } // v in the order of verdicts
+
+function toBars(data: Overview, since: string): Bar[] {
+  const { n, size } = shapes[since], step = Number.parseInt(data.step ?? '3600s') * 1000
+  // The last bar ends with the entry that is being counted now.
+  const end = (Math.floor(Date.now() / step) + 1) * step, first = end - n * size
+  const bars = Array.from({ length: n }, (_, i) => ({ t: first + i * size, v: verdicts.map(() => 0) }))
+  for (const h of data.hours ?? []) {
+    const bar = bars[Math.floor((Date.parse(h.hour!) - first) / size)], k = verdicts.findIndex(v => v.id === h.verdict)
+    if (bar && k >= 0) bar.v[k] += Number(h.count)
+  }
+  return bars
+}
+
+// nice rounds up to a number that reads well at the end of an axis.
+function nice(n: number) {
+  const p = 10 ** Math.floor(Math.log10(Math.max(n, 1)))
+  return [1, 2, 3, 4, 5, 6, 8, 10].map(m => m * p).find(m => m >= n)!
+}
+
+function Bars({ bars, ks, low, at, setAt }: { bars: Bar[]; ks: [number, number]; low?: boolean; at?: number; setAt: (i?: number) => void }) {
+  const max = nice(Math.max(...bars.map(b => b.v[ks[0]] + b.v[ks[1]])))
+  const px = (v: number) => (v ? `max(2px, ${(v / max) * 97}%)` : 0)
+  return <div className="chart">
+    <div className="legend">{(low ? [...ks].reverse() : ks).map(k => <span key={k}><i aria-hidden="true" className={`c-${verdicts[k].look}`} />{verdicts[k].label}<strong>{count(bars.reduce((a, b) => a + b.v[k], 0))}</strong></span>)}</div>
+    <div className="plot" aria-hidden="true">
+      <div className={low ? 'bars low' : 'bars'} onMouseLeave={() => setAt()}>{bars.map((b, i) => <div key={b.t} className={i === at ? 'at' : undefined} onMouseEnter={() => setAt(i)}>
+        {[ks[1], ks[0]].map(k => b.v[k] > 0 && <i key={k} className={`c-${verdicts[k].look}`} style={{ height: px(b.v[k]) }} />)}</div>)}</div>
+      <div className="scale"><span>{count(max)}</span><span>0</span></div>
+    </div>
+  </div>
+}
 
 function Chart({ data, since }: { data: Overview; since: string }) {
   const [at, setAt] = useState<number>()
-  const hours = parseInt(since) / 3600
-  const step = hours > 168 ? 24 : hours > 48 ? 6 : 1 // hours in one column
-  const end = Math.floor(Date.now() / hour) + 1, n = Math.ceil(hours / step) + 1, first = end - n * step
-  const cols = Array.from({ length: n }, (_, i) => ({ t: (first + i * step) * hour, v: verdicts.map(() => 0) }))
-  for (const h of data.hours ?? []) {
-    const c = cols[Math.floor((Date.parse(h.hour!) / hour - first) / step)], k = verdicts.findIndex(v => v.id === h.verdict)
-    if (c && k >= 0) c.v[k] += Number(h.count)
-  }
-  const sum = (v: number[]) => v.reduce((a, b) => a + b, 0)
-  const max = niceMax(Math.max(...cols.map(c => sum(c.v)))), band = (W - left) / n, width = Math.min(24, Math.max(2, band - 2)), scale = (H - top - bottom) / max
-  const label = (t: number) => new Date(t).toLocaleString('en-GB', step > 1 ? { day: 'numeric', month: 'short' } : { hour: '2-digit', minute: '2-digit' })
-  const every = Math.ceil(n / 8)
-  return <figure>
-    <figcaption>Connections {step === 1 ? 'per hour' : step === 24 ? 'per day' : 'per 6 hours'}</figcaption>
-    <ul className="legend">{verdicts.map(v => <li key={v.id}><i className={`dot ${v.css}`} />{v.label}</li>)}</ul>
-    <div className="chart" onMouseLeave={() => setAt(undefined)}>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Connections over time. The same numbers are in the table below.">
-        {[0, 0.5, 1].map(f => { const y = H - bottom - f * max * scale; return max * f % 1 === 0 && <g key={f}><line className="gridline" x1={left} x2={W} y1={y} y2={y} /><text x={left - 8} y={y + 4} textAnchor="end">{short(max * f)}</text></g> })}
-        {cols.map((c, i) => {
-          let y = H - bottom
-          const x = left + i * band + (band - width) / 2, last = c.v.findLastIndex(v => v > 0)
-          return <g key={c.t} onMouseEnter={() => setAt(i)}>
-            <rect className={i === at ? 'band on' : 'band'} x={left + i * band} y={top} width={band} height={H - top - bottom} />
-            {c.v.map((v, k) => {
-              if (!v) return null
-              const h = Math.max(1, v * scale - (k === last ? 0 : 2)), r = k === last ? Math.min(4, h, width / 2) : 0
-              y -= Math.max(1, v * scale)
-              const y0 = y + Math.max(1, v * scale) - h
-              return <path key={k} className={verdicts[k].css} d={`M${x} ${y0 + h}V${y0 + r}q0 ${-r} ${r} ${-r}h${width - 2 * r}q${r} 0 ${r} ${r}V${y0 + h}z`} />
-            })}
-            {i % every === 0 && <text x={left + (i + 0.5) * band} y={H - 6} textAnchor="middle">{label(c.t)}</text>}
-          </g>
-        })}
-      </svg>
-      {at !== undefined && <div className={`tooltip ${at > n / 2 ? 'flip' : ''}`}>
-        <b>{new Date(cols[at].t).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</b>{verdicts.map((v, k) => <span key={v.id}><i className={`dot ${v.css}`} />{v.label}<b>{count(cols[at].v[k])}</b></span>)}</div>}
-    </div>
-    <details><summary>Show as a table</summary><div className="scroll"><table><thead><tr><th>From</th>{verdicts.map(v => <th key={v.id} className="num">{v.label}</th>)}</tr></thead>
-      <tbody>{cols.filter(c => sum(c.v)).map(c => <tr key={c.t}><td>{new Date(c.t).toLocaleString('en-GB')}</td>{c.v.map((v, k) => <td key={k} className="num">{count(v)}</td>)}</tr>)}</tbody></table></div></details>
-  </figure>
+  const bars = toBars(data, since), { size, per, each } = shapes[since], b = at === undefined ? undefined : bars[at]
+  const axis = (t: number) => (since === '3600s' || since === '86400s' ? when(t) : day(t))
+  const start = (t: number) => (size >= 24 * hour ? day(t) : when(t, true))
+  return <section className="wide col" aria-label={`Connections ${per}`}>
+    <div className="between"><h2>Connections {per}</h2><span className="muted small num">{b ? `${start(b.t)}: ${count(b.v[0])} allowed, ${count(b.v[1])} without a rule, ${count(b.v[2])} held, ${count(b.v[3])} denied` : `Each bar is ${each}`}</span></div>
+    <Bars bars={bars} ks={[0, 1]} at={at} setAt={setAt} />
+    <Bars bars={bars} ks={[3, 2]} low at={at} setAt={setAt} />
+    <div className="axis" aria-hidden="true"><span>{axis(bars[0].t)}</span><span>{axis(bars[bars.length / 2].t)}</span><span>Now</span></div>
+    <details><summary>Show as a table</summary><div className="scroll"><table className="t w560"><thead><tr><th scope="col">From</th>{verdicts.map(v => <th key={v.id} scope="col">{v.label}</th>)}</tr></thead>
+      <tbody>{bars.map(b => <tr key={b.t}><th scope="row">{start(b.t)}</th>{b.v.map((n, k) => <td key={k} className="num">{count(n)}</td>)}</tr>)}</tbody></table></div></details>
+  </section>
+}
+
+function Waiting({ pending }: { pending: number }) {
+  const { cluster } = useApp()
+  const { data } = useData<{ requests?: Request[] }>(pending ? 'requests' : null, { cluster, limit: 4 }, 15000)
+  if (!pending) return <section className="narrow waiting none" aria-label="Waiting requests"><h2>Nothing is waiting</h2><p className="muted">Every connection so far is covered by a rule or has been handled.</p></section>
+  const list = data?.requests ?? []
+  return <section className="narrow waiting" aria-label="Waiting requests">
+    <div className="row"><strong className="big">{count(pending)}</strong><h2>{pending === 1 ? <>request is waiting<br />for a decision</> : <>requests are waiting<br />for a decision</>}</h2></div>
+    <ul className="lines">{list.map(r => <li key={r.id} className="mono"><span className="name">{workload(r.workload, r.namespace)}</span><span className="to">{directionName(r.direction)} {peerText(r.peer)}{r.peer && `:${portText(r)}`}</span></li>)}
+      {pending > list.length && list.length > 0 && <li className="more small">and {count(pending - list.length)} more</li>}</ul>
+    <Link className="button orange" to="/approvals">Review requests</Link>
+  </section>
+}
+
+export function agentsText(c?: { agents?: number; agentsSilent?: number }) {
+  const all = c?.agents ?? 0, silent = c?.agentsSilent ?? 0
+  return !all ? 'No agent yet' : silent ? `${count(all - silent)} of ${count(all)} healthy` : all === 1 ? 'Healthy' : `All ${count(all)} healthy`
 }
 
 export function OverviewPage() {
-  const { cluster, clusters, go } = useApp()
+  const { cluster, clusters } = useApp()
   const [since, setSince] = useState('86400s')
   const { data, error } = useData<Overview>('overview', { cluster, since }, 15000)
   if (!clusters.length) return <Page title="Overview"><Empty title="No cluster is registered">An administrator can register one under Settings.</Empty></Page>
-  return <Page title="Overview">
-    <div className="filters"><Choice label="Period" value={since} onChange={setSince} options={periods} /></div>
+  const talkers = (data?.topTalkers ?? []).slice(0, 5), most = Math.max(1, ...talkers.map(t => Number(t.count)))
+  return <Page title="Overview" wide actions={<Segments label="Period" value={since} onChange={setSince} options={periods} />}>
     <Problem>{error}</Problem>
     {!data ? !error && <Loading /> : <>
-      <dl className="tiles">
-        {verdicts.map(v => <div key={v.id}><dt><i className={`dot ${v.css}`} />{v.label}</dt><dd>{count(data.totals?.find(t => t.verdict === v.id)?.count)}</dd></div>)}
-        <div><dt>Waiting for approval</dt><dd><a href="/approvals" onClick={e => { e.preventDefault(); go('/approvals') }}>{count(data.pendingRequests)}</a></dd></div>
-      </dl>
-      <Chart data={data} since={since} />
-      <div className="halves">
-        <section><h2>Top talkers</h2>{!data.topTalkers?.length ? <p className="muted">No connections in this period.</p> : <table><thead><tr><th>Workload</th><th className="num">Connections</th></tr></thead><tbody>{data.topTalkers.map((t, i) =>
-          <tr key={i}><td><b>{workload(t.workload, t.namespace)}</b><small>{t.workload?.kind}{!cluster && ` in ${t.cluster}`}</small></td><td className="num">{count(t.count)}</td></tr>)}</tbody></table>}</section>
-        <section><h2>Agents</h2>{!data.clusters?.length ? <p className="muted">Shown to those with a role for a whole cluster.</p> : <table><thead><tr><th>Cluster</th><th>Agents</th><th className="num">Protected pods</th><th>State</th></tr></thead><tbody>{data.clusters.map(c =>
-          <tr key={c.cluster}><td><b>{c.cluster}</b></td><td>{c.agents ?? 0}</td><td className="num">{count(c.podsProtected)}</td><td>{!c.agents ? <span className="tag warn">⚠ No agent</span> : <>
-            {!!c.agentsSilent && <span className="tag warn">⚠ {c.agentsSilent} silent</span>}{!!c.podsFailed && <span className="tag warn">⚠ {c.podsFailed} pods failed</span>}{!c.agentsSilent && !c.podsFailed && <span className="tag good">✓ Healthy</span>}</>}</td></tr>)}</tbody></table>}</section>
+      <div className="split even"><Chart data={data} since={since} /><Waiting pending={data.pendingRequests ?? 0} /></div>
+      <div className="split">
+        <section className="wide col" aria-label="Busiest workloads"><h2>Busiest workloads</h2>{!talkers.length ? <p className="muted">No connections in this period.</p> : <div className="scroll"><table className="t w560"><thead><tr><th scope="col" style={{ width: '42%' }}>Workload</th><th scope="col" style={{ width: '16%' }}>Cluster</th><th scope="col" style={{ width: '28%' }}>Connections</th><th scope="col">Stopped</th></tr></thead>
+          <tbody>{talkers.map((t, i) => <tr key={i}><th scope="row" className="mono name">{workload(t.workload, t.namespace)}</th><td>{t.cluster}</td>
+            <td><div className="row"><span className="num" style={{ width: 62 }}>{count(t.count)}</span><span aria-hidden="true" className="meter"><i style={{ width: `${(Number(t.count) / most) * 100}%` }} /></span></div></td><td className="num">{count(t.stopped)}</td></tr>)}</tbody></table></div>}</section>
+        <section className="narrow col" aria-label="Agents"><div className="between"><h2>Agents</h2><Link to="/settings#clusters">All agents</Link></div>
+          {!data.clusters?.length ? <p className="muted">Shown to people with a role for a whole cluster.</p> : <ul className="lines agents">{data.clusters.map(c => {
+            const silent = (c.agentList ?? []).filter(a => a.silent), shown = (c.agentList ?? []).slice(0, 48)
+            return <li key={c.cluster}><div className="between"><strong>{c.cluster}</strong><span>{agentsText(c)}</span></div>
+              <div className="nodes" aria-hidden="true">{[...shown].reverse().map((a, i) => <i key={i} className={a.silent ? 'silent' : undefined} title={a.name} />)}</div>
+              {silent.length > 0 && <span className="small warn">{silent[0].name} last reported {sinceText(silent[0].lastSeen)}{silent.length > 1 && `, and ${count(Number(c.agentsSilent) - 1)} more`}</span>}
+              {!!c.podsFailed && <span className="small warn">{upper(many(c.podsFailed, 'pod'))} without protection</span>}</li>
+          })}</ul>}</section>
       </div></>}
   </Page>
 }

@@ -47,6 +47,7 @@ import (
 var admin = store.Actor{Name: "admin", Source: "api"}
 
 type world struct {
+	dsn  string // of the database
 	t    *testing.T
 	st   *store.Store
 	key  *ecdsa.PrivateKey
@@ -57,12 +58,13 @@ type world struct {
 }
 
 func newWorld(t *testing.T) *world {
-	st, err := store.Open(t.Context(), pgtest.Start(t))
+	dsn := pgtest.Start(t)
+	st, err := store.Open(t.Context(), dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(st.Close)
-	w := &world{t: t, st: st, ca: filepath.Join(t.TempDir(), "ca.crt")}
+	w := &world{t: t, dsn: dsn, st: st, ca: filepath.Join(t.TempDir(), "ca.crt")}
 	if w.key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader); err != nil {
 		t.Fatal(err)
 	}
