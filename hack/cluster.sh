@@ -55,10 +55,15 @@ k3s_up() {
   sysctl net.ipv4.ip_forward net.ipv6.conf.all.forwarding | tr -d ' ' | sudo tee "$(dirname "$OWNER_FILE")/sysctl" >/dev/null
   sudo ip -6 addr replace $NODE_IP6/64 dev "$NODE_DEV" nodad
   sudo install -m755 "$TOOLS/cache/k3s" /usr/local/bin/k3s
+  # Without the search domains of this machine, which pods would otherwise ask for each
+  # name that they look up. In airgap, each of these questions waits for a timeout.
+  local dns=/run/systemd/resolve/resolv.conf resolv; resolv="$(dirname "$OWNER_FILE")/resolv.conf"
+  [ -e $dns ] || dns=/etc/resolv.conf
+  grep '^nameserver' $dns | sudo tee "$resolv" >/dev/null
   sudo env INSTALL_K3S_SKIP_DOWNLOAD=true INSTALL_K3S_SKIP_ENABLE=true sh "$TOOLS/cache/k3s-install.sh" server \
     --disable=traefik,servicelb,metrics-server,local-storage \
     --node-ip="$NODE_IP,$NODE_IP6" --cluster-cidr=10.42.0.0/16,fd6b:6e6f:42::/56 --service-cidr=10.43.0.0/16,fd6b:6e6f:43::/112 \
-    --flannel-ipv6-masq --write-kubeconfig-mode=600 "${cni_args[@]}" >"$STATE/$PROFILE/install.log" 2>&1
+    --resolv-conf="$resolv" --flannel-ipv6-masq --write-kubeconfig-mode=600 "${cni_args[@]}" >"$STATE/$PROFILE/install.log" 2>&1
   [ "$PROFILE" != airgap ] || { gap_up; sudo systemctl daemon-reload; }
   sudo systemctl start k3s
   "$ROOT/hack/netguard.sh" cancel

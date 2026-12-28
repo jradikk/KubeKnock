@@ -19,7 +19,7 @@ k3d_up() {
   local cache="$TOOLS/cache/images-flannel.tar" vol=()   # the same k3s, so the same images
   [ -s "$cache" ] && vol=(--volume "$cache:/var/lib/rancher/k3s/agent/images/cache.tar:ro@all")
   "$ROOT/hack/netguard.sh" start
-  $D network create --ipv6 --subnet 172.30.0.0/24 --subnet fd6b:6e6f:3::/64 $K3D_NET >/dev/null
+  $D network create --ipv6 --subnet 172.30.0.0/24 --gateway 172.30.0.1 --subnet fd6b:6e6f:3::/64 --gateway fd6b:6e6f:3::1 $K3D_NET >/dev/null
   "$ROOT/hack/netguard.sh" cancel
   for c in $(k3d_clusters); do
     "$ROOT/hack/netguard.sh" start
