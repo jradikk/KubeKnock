@@ -9,8 +9,17 @@ sudo apt-get update -qq
 for p in "linux-tools-$(uname -r)" "linux-modules-extra-$(uname -r)"; do
   ! apt-cache show "$p" >/dev/null 2>&1 || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$p"
 done
-sudo bpftool -j prog >/dev/null || die "bpftool does not work, so the checks would prove nothing"
-for m in nfnetlink_queue nft_queue nft_ct nft_socket nft_reject_inet nf_conntrack_netlink inet_diag; do sudo modprobe "$m" || die "the kernel has no $m"; done
+# Ubuntu's bpftool only starts the one for exactly this kernel, which not every kernel of
+# GitHub has. The one of another kernel works too.
+if ! sudo bpftool -j prog >/dev/null 2>&1; then
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends linux-tools-generic
+  tool="$(find /usr/lib/linux-tools* -name bpftool | sort -V | tail -n 1)"
+  [ -n "$tool" ] || die "there is no bpftool for kernel $(uname -r)"
+  sudo ln -sf "$(readlink -f "$tool")" /usr/local/sbin/bpftool
+fi
+err="$(sudo bpftool -j prog 2>&1 >/dev/null)" || die "bpftool does not work, so the checks would prove nothing: $err"
+missing=""; for m in nfnetlink_queue nft_queue nft_ct nft_socket nft_reject_inet nf_conntrack_netlink inet_diag; do sudo modprobe "$m" || missing="$missing $m"; done
+[ -z "$missing" ] || die "kernel $(uname -r) has no$missing"
 # As in setup-host.sh: Docker must not block the networks of the clusters.
 sudo mkdir -p /etc/docker; [ -s /etc/docker/daemon.json ] || echo '{}' | sudo tee /etc/docker/daemon.json >/dev/null
 new="$(sudo jq '. + {"ip-forward-no-drop": true}' /etc/docker/daemon.json)"; echo "$new" | sudo tee /etc/docker/daemon.json >/dev/null
