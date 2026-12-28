@@ -19,4 +19,4 @@ Last update: 2026-12-27
 - `hack/netguard.sh` must be armed before any change to host networking.
 - `*.githubusercontent.com` refuses connections at times, for hours. The reset comes from outside the VM. `hack/tools.sh` keeps its downloads in `.tools/cache`, so only a clean clone needs that host.
 - Ubuntu upgrades itself once a day (`systemctl list-timers apt-daily-upgrade.timer`). That restarts `systemd-networkd`, which removes the IPv6 address that the test cluster has on the network card, and the check of the host then fails, as it should. Do not run the tests at that time.
-- The upgrade of 2026-12-27 installed kernel 7.0.0-48, which starts with the next reboot. All results are from 7.0.0-28.
+- The VM stopped on 2026-12-27 at about 14:35 UTC, during a run, and started again on 2026-12-28 with kernel 7.0.0-48. The log has no sign of a crash. After a restart of the VM, `make setup-host` turns the swap file on again.
