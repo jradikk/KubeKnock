@@ -110,7 +110,9 @@ KubeKnock works next to your CNI and does not replace it. It is tested with Flan
 
 ## Limits
 
-- Host names come from the DNS answers that a pod gets. KubeKnock does not read the traffic itself, so rules cannot name HTTP paths or methods, and two host names on the same address, as with some CDNs, cannot be told apart.
+- Every new connection is checked, also one that goes straight to an address such as `1.1.1.1` without DNS. It then shows up without a host name, and rules for host names do not allow it.
+- Host names come from the DNS answers that a pod gets. KubeKnock does not read the traffic itself, so rules cannot name HTTP paths or methods.
+- **Shared addresses and domain fronting.** Many sites can share one address, as on a CDN. If you allow `good.example.com`, a pod that has looked it up can also reach `evil.example.com` on the same address. It can even name the good site when it connects and ask for the other one inside the encrypted traffic, which is called domain fronting. For software that you don't trust, be careful with host names on shared CDNs.
 - Pods on the network of the node, and privileged ones, cannot be protected. The UI marks them, and [a cluster policy](docs/admission.md) can refuse them.
 - In a protected namespace, new connections are blocked while the agent of that node is down. Open ones go on. [This can be changed](docs/configuration.md#while-an-agent-is-down).
 - Behind Istio ambient, an incoming connection waits for at most 10 seconds.
